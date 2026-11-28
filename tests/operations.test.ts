@@ -74,6 +74,26 @@ it('operações: aceitar, planejar sem reservar e executar gera relatório e led
   expect((await s.call(s.path+'/finances/ledger')).data.filter((e:any)=>e.entryType==='mission_completion')).toHaveLength(1);
  }finally{s.db.close()}
 });
+it('operações: Elite mantém nível e XP depois de participar de outra missão',async()=>{
+ const s=await fixture();try{
+  const operatorId=s.ids[0];
+  s.db.prepare("UPDATE online_operators SET profile_json=json_set(profile_json,'$.level',4,'$.xp',0) WHERE game_id=? AND id=?").run(s.g.id,operatorId);
+  const started=await s.start();
+  expect(started.status).toBe(201);
+  await s.advance(1,'first-stage');
+  const first=(await s.call(s.path+'/personnel')).data.operators;
+  expect(first.find((o:any)=>o.id===operatorId)).toMatchObject({level:4,xp:0});
+  expect(first.find((o:any)=>o.id===s.ids[1]).xp).toBe(10);
+  await s.advance(3,'close-mission');
+  const after=(await s.call(s.path+'/personnel')).data.operators;
+  expect(after.find((o:any)=>o.id===operatorId)).toMatchObject({level:4,xp:0});
+  expect(after.find((o:any)=>o.id===s.ids[1]).xp).toBe(60);
+  const reports=(await s.call(s.path+'/missions/'+started.data.missionId+'/reports')).data;
+  const closing=reports.find((report:any)=>report.outcome==='completed');
+  expect(closing).toBeDefined();
+  expect(closing).not.toHaveProperty('promotions');
+ }finally{s.db.close()}
+});
 it('operações: decisão crítica interrompe mesmo sem preferência e fallback ocorre uma vez',async()=>{
  const s=await fixture();try{
   s.db.prepare('UPDATE online_contracts SET risk=100 WHERE id=?').run(s.contract.id);
