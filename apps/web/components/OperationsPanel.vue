@@ -504,6 +504,15 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
    <div v-if="closingReport.reputationDelta!==undefined"><dt>Reputação</dt><dd>{{closingReport.reputationDelta>0?'+':''}}{{closingReport.reputationDelta}}</dd></div>
    <div v-if="returnCrew.length&&returnCrew.every(operator=>operator.availability)"><dt>Disponíveis no retorno</dt><dd>{{readyAtReturn}} de {{returnCrew.length}}</dd></div>
   </dl>
+  <section v-if="closingReport.promotions?.length" class="mission-promotions" aria-label="Promoções">
+   <h4>Promoções</h4>
+   <ul>
+    <li v-for="promotion in closingReport.promotions" :key="promotion.operatorId">
+     <span>{{promotion.name}}</span>
+     <OperatorRank :level="promotion.level" />
+    </li>
+   </ul>
+  </section>
   <details class="card-details">
    <summary>Acerto financeiro</summary>
    <div class="report-detail-body">
@@ -569,6 +578,10 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 </template>
 
 <style scoped>
+.mission-promotions ul{list-style:none;padding:0;margin:.35rem 0}
+.mission-promotions li{display:flex;align-items:center;flex-wrap:wrap;gap:.25rem .55rem;padding:.2rem 0}
+.mission-promotions li>span:first-child{overflow-wrap:anywhere}
+
 .contract-toolbar,.contract-region,.planner-heading{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
 .contract-toolbar,.contract-region,.contract-filters{margin-bottom:var(--space-3)}
 .contract-toolbar input{flex:1;min-width:0;min-height:46px;padding:8px 12px;border:1px solid var(--command-line);border-radius:10px;background:var(--command-surface);color:inherit}

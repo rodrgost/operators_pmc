@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {maximumOperatorLevel} from '../utils/operatorRank'
 import type {RosterAction} from '../utils/rosterRecommendation'
 const {feedbackTarget,captureAction}=useActionFeedback()
 const props=defineProps<{game:any;destination?:{section:string}|null}>()
@@ -206,7 +207,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     </details>
    </template>
    <div class="personnel-grid compact-roster">
-    <article v-for="o in group.operators" :key="o.id" data-action-card :id="'personnel-o-'+o.id" class="panel operator-card">
+    <article v-for="o in group.operators" :key="o.id" data-action-card :id="'personnel-o-'+o.id" class="panel operator-card" :data-operator-level="Math.min(o.level,maximumOperatorLevel)">
      <OperatorCardIdentity :person="o" :specialty="specs[o.specialization]" show-xp><CardNews :game-id="game.id" :news-key="'operators.roster:'+o.id" :label="o.name" /></OperatorCardIdentity>
      <div class="roster-state">
       <StateBadge :status="o.availability" :label="o.employment?states[o.availability]||'Indisponível':'Vínculo encerrado'" />
@@ -232,7 +233,8 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
       <section class="operator-sheet">
        <h3>{{o.name}}</h3>
        <template v-if="operatorView==='profile'">
-        <p>{{specs[o.specialization]}} · Nível {{o.level}} · XP {{o.xp}}<template v-if="o.callsign"> · {{o.callsign}}</template></p>
+        <p>{{specs[o.specialization]}}<template v-if="o.callsign"> · {{o.callsign}}</template></p>
+        <OperatorRank :level="o.level" :xp="o.xp" show-xp />
         <PendingOrderNotice :orders="scheduled(o.id)" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
         <p v-if="o.employment">{{money(o.employment.salary_cents)}} / semana · próximo salário {{dateAt(o.employment.next_pay_turn)}}<br>Vínculo até {{dateAt(o.employment.end_turn)}}</p>
         <p v-if="o.reservation&&o.reservation.kind!=='mission'">{{activityLabels[o.reservation.kind]}} · conclusão prevista para {{dateAt(o.reservation.end_turn)}}</p>
@@ -299,7 +301,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
   <p v-if="data.candidates.length&&!candidates.length" class="empty">Nenhum candidato encontrado. <button type="button" class="secondary action-block" @click="search='';specialty=''">Limpar filtros</button></p>
   <p v-if="!data.candidates.length" class="empty">O mercado renova no próximo fechamento semanal.</p>
   <div class="personnel-grid compact-candidates">
-   <article v-for="c in candidates" :key="c.id" data-action-card :id="'personnel-c-'+c.id" class="panel operator-card">
+   <article v-for="c in candidates" :key="c.id" data-action-card :id="'personnel-c-'+c.id" class="panel operator-card" :data-operator-level="Math.min(c.level,maximumOperatorLevel)">
     <OperatorCardIdentity :person="c" :specialty="specs[c.specialization]"><CardNews :game-id="game.id" :news-key="'operators.recruitment:'+c.id" :label="c.name" /></OperatorCardIdentity>
     <div class="candidate-facts">
      <span><small>Salário semanal</small><strong>{{money(c.salaryCents)}}</strong></span>

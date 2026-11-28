@@ -60,6 +60,7 @@ it('operações: aceitar, planejar sem reservar e executar gera relatório e led
    const promoted=after.find((o:any)=>o.id===operator.id);
    expect(promoted.level).toBe(before.indexOf(operator)+2);
    expect(promoted.xp).toBe(0);
+   expect(reports.find((r:any)=>r.outcome==='completed').promotions).toContainEqual({operatorId:operator.id,name:operator.name,level:promoted.level});
    expect(promoted.attributes).toEqual(Object.fromEntries(Object.entries<number>(operator.attributes).map(([attribute,value])=>[attribute,value+3])));
   }
   expect((s.db.prepare('SELECT count(*) AS n FROM online_reservations').get() as any).n).toBe(0);

@@ -49,6 +49,7 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
   const crew=o.assignments.filter(a=>a.mission_id===m.id);const ids=crew.map(a=>a.operator_id).sort();
   p.reservations=p.reservations.filter(r=>!(r.kind==='mission'&&r.source_id===m.id));
   for(const d of o.decisions.filter(d=>d.mission_id===m.id&&d.status==='pending')){d.status='cancelled';d.resolved_turn=turn;}
+  const promotions:{operatorId:string;name:string;level:number}[]=[];
   for(const id of ids){
    const op=p.operators.find(o=>o.id===id);if(!op)continue;
    const profile=JSON.parse(op.profile_json);
@@ -57,6 +58,7 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
     if(profile.xp>=config.xpToNextLevel[profile.level-1]){
      profile.level++;
      profile.xp=0;
+     promotions.push({operatorId:id,name:profile.name,level:profile.level});
      for(const key of Object.keys(profile.attributes))profile.attributes[key]=clamp(profile.attributes[key]+config.levelAttributeGain);
     }
     op.profile_json=JSON.stringify(profile);
@@ -74,7 +76,7 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
    operatorId:op.id,name:JSON.parse(op.profile_json).name,availability:availability(p,op,turn),
    health:op.health,fatigue:op.fatigue,morale:op.morale,
   }));
-  report(m,status,earlyPartial?'Missão encerrada com sucesso parcial':status==='completed'?'Missão concluída':status==='withdrawn'?'Retirada concluída':'Missão fracassada',earlyPartial?'A equipe encerrou a evacuação com parte do objetivo cumprida.':reportNarrative(status,[m.id,turn,'final']),{}, {earlyPartial,successPoints:m.success_points,requiredSuccessPoints:config.minimumSuccessPoints,maximumSuccessPoints:config.stages.length*2,rewardCents:c.reward_cents,paymentCents:payment,reputationDelta:reputation-previousReputation,reputationAfter:reputation,totalPaidCents:m.paid_cents,advanceCents:m.advance_cents,crewAtReturn,evacuationChoice});
+  report(m,status,earlyPartial?'Missão encerrada com sucesso parcial':status==='completed'?'Missão concluída':status==='withdrawn'?'Retirada concluída':'Missão fracassada',earlyPartial?'A equipe encerrou a evacuação com parte do objetivo cumprida.':reportNarrative(status,[m.id,turn,'final']),{}, {earlyPartial,successPoints:m.success_points,requiredSuccessPoints:config.minimumSuccessPoints,maximumSuccessPoints:config.stages.length*2,rewardCents:c.reward_cents,paymentCents:payment,reputationDelta:reputation-previousReputation,reputationAfter:reputation,totalPaidCents:m.paid_cents,advanceCents:m.advance_cents,crewAtReturn,evacuationChoice,promotions:promotions.length?promotions:undefined});
   event('mission_'+status,status==='completed'?'Missão concluída':status==='withdrawn'?'Equipe retornou':'Missão fracassada',c.title+' · consulte o relatório.',true);
  }
  for(const c of o.contracts)if(['available','accepted'].includes(c.status)&&contractDeadline(c)<=turn){const accepted=c.status==='accepted';c.status='expired';event('contract_expired',accepted?'Prazo de mobilização encerrado':'Oferta expirada',c.title);}
