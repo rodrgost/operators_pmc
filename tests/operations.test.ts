@@ -33,7 +33,9 @@ it('operações: aceitar, planejar sem reservar e executar gera relatório e led
   for(const operator of before){
    const row=s.db.prepare('SELECT profile_json FROM online_operators WHERE game_id=? AND id=?').get(s.g.id,operator.id);
    const profile=JSON.parse(String(row?.profile_json));
-   profile.xp=profile.level*100-1;
+   const level=before.indexOf(operator)+1;
+   profile.level=level;
+   profile.xp=[240,540,1200][level-1]-(level===1?60:1);
    s.db.prepare('UPDATE online_operators SET profile_json=? WHERE game_id=? AND id=?').run(JSON.stringify(profile),s.g.id,operator.id);
   }
   await s.action('/contracts/'+s.contract.id+'/accept','accept');
@@ -56,7 +58,8 @@ it('operações: aceitar, planejar sem reservar e executar gera relatório e led
   const {operators:after}=(await s.call(s.path+'/personnel')).data;
   for(const operator of before){
    const promoted=after.find((o:any)=>o.id===operator.id);
-   expect(promoted.level).toBe(operator.level+1);
+   expect(promoted.level).toBe(before.indexOf(operator)+2);
+   expect(promoted.xp).toBe(0);
    expect(promoted.attributes).toEqual(Object.fromEntries(Object.entries<number>(operator.attributes).map(([attribute,value])=>[attribute,value+3])));
   }
   expect((s.db.prepare('SELECT count(*) AS n FROM online_reservations').get() as any).n).toBe(0);

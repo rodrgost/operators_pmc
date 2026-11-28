@@ -49,8 +49,18 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
   const crew=o.assignments.filter(a=>a.mission_id===m.id);const ids=crew.map(a=>a.operator_id).sort();
   p.reservations=p.reservations.filter(r=>!(r.kind==='mission'&&r.source_id===m.id));
   for(const d of o.decisions.filter(d=>d.mission_id===m.id&&d.status==='pending')){d.status='cancelled';d.resolved_turn=turn;}
-  for(const id of ids){const op=p.operators.find(o=>o.id===id);if(!op)continue;const profile=JSON.parse(op.profile_json);if(status==='completed')profile.xp+=config.xpCompletion;
-   while(profile.level<config.maximumLevel&&profile.xp>=profile.level*config.levelXpStep){profile.level++;for(const key of Object.keys(profile.attributes))profile.attributes[key]=clamp(profile.attributes[key]+config.levelAttributeGain);}op.profile_json=JSON.stringify(profile);
+  for(const id of ids){
+   const op=p.operators.find(o=>o.id===id);if(!op)continue;
+   const profile=JSON.parse(op.profile_json);
+   if(profile.level<config.maximumLevel){
+    if(status==='completed')profile.xp+=config.xpCompletion;
+    if(profile.xp>=config.xpToNextLevel[profile.level-1]){
+     profile.level++;
+     profile.xp=0;
+     for(const key of Object.keys(profile.attributes))profile.attributes[key]=clamp(profile.attributes[key]+config.levelAttributeGain);
+    }
+    op.profile_json=JSON.stringify(profile);
+   }
    history.push({id:'mission:'+m.id+':'+id,turn,event_type:'mission_'+status,title:'Missão '+(status==='completed'?'concluída':status==='withdrawn'?'retirada':'fracassada'),data_json:JSON.stringify({operatorId:id,missionId:m.id})});
   }
   for(let i=0;i<ids.length;i++)for(let j=i+1;j<ids.length;j++){let f=p.familiarity.find(f=>f.operator_low===ids[i]&&f.operator_high===ids[j]);if(!f){f={operator_low:ids[i],operator_high:ids[j],score:0};p.familiarity.push(f);}f.score=clamp(f.score+config.missionFamiliarity);}
@@ -137,7 +147,14 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
   let outcome=rolledOutcome;
   const effectiveRisk=c.risk*action.risk*(profile.traits.includes('cautious')?config.cautiousTraitRisk:profile.traits.includes('impulsive')?config.impulsiveTraitRisk:1);
   const complication=complicationDraw<probability(effectiveRisk/config.riskDivisor,difficultyProfile.missionComplications);
-  for(const {op} of operators){op.fatigue=clamp(op.fatigue+config.stageFatigue-equipment.fatigueReduction);const profile=JSON.parse(op.profile_json);profile.xp+=outcome==='success'?config.xpSuccess:outcome==='partial'?config.xpPartial:0;op.profile_json=JSON.stringify(profile);}
+  const stageXp=outcome==='success'?config.xpSuccess:outcome==='partial'?config.xpPartial:0;
+  for(const {op} of operators){
+   op.fatigue=clamp(op.fatigue+config.stageFatigue-equipment.fatigueReduction);
+   const profile=JSON.parse(op.profile_json);
+   if(profile.level>=config.maximumLevel)continue;
+   profile.xp+=stageXp;
+   op.profile_json=JSON.stringify(profile);
+  }
   if(complication){const victim=operators[parseInt(h.slice(16,20),16)%operators.length].op;victim.health=Math.max(5,victim.health-Math.max(1,Math.round((config.injuryMin+parseInt(h.slice(20,24),16)%(config.injuryMax-config.injuryMin+1))*(1-equipment.injuryReduction))));if(outcome==='success')outcome='complication';}
   const stage=operationStage(c.type,m.stage_index);
    const name=stage?.name??config.stages[m.stage_index];
