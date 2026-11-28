@@ -22,23 +22,24 @@ it('pessoal: especialidade diferencia atributos e a qualidade principal influenc
  }
  const first=await recruit(1,0),second=await recruit(2,0);
  expect(second.attributes.stealth-first.attributes.stealth).toBe(3);
- expect([first.xp,second.xp]).toEqual([0,100]);
+ expect([first.xp,second.xp]).toEqual([0,0]);
  expect([first.salary,second.salary]).toEqual([40_000,55_000]);
  const higherSecondary=await recruit(1,0,[0,0,0,5]);
  const higherPrimary=await recruit(1,0,[0,20]);
  expect(higherSecondary.salary).toBe(first.salary);
  expect(higherPrimary.salary).toBe(55_000);
  expect(higherPrimary.bonus).toBe(higherPrimary.salary);
- const strongestVeteran=await recruit(8,0,[0,20,0,0,0,0,0,100]);
- expect(strongestVeteran.salary).toBe(270_000);
- expect(strongestVeteran.xp).toBe(700);
+ const veteran=await recruit(3,0,[0,20,0,0,0,0,0,100]);
+ expect(veteran.level).toBe(3);
+ expect(veteran.xp).toBe(0);
+ expect((await recruit(4,0)).level).toBe(1);
 });
-it('pessoal: contratação de oferta antiga completa o XP do nível e mantém os atributos da oferta',async()=>{
+it('pessoal: contratação limita o nível, inicia com zero XP e mantém os atributos da oferta',async()=>{
  const s=await campaign();try{
   const candidate=(await view(s)).candidates[0];
-  s.db.prepare("UPDATE online_recruitment SET profile_json=json_set(profile_json,'$.level',8,'$.xp',0) WHERE id=?").run(candidate.id);
+  s.db.prepare("UPDATE online_recruitment SET profile_json=json_set(profile_json,'$.level',8,'$.xp',700) WHERE id=?").run(candidate.id);
   expect((await hire(s)).status).toBe(201);
-  expect((await view(s)).operators[0]).toMatchObject({level:8,xp:700,attributes:candidate.attributes,employment:{salary_cents:candidate.salaryCents}});
+  expect((await view(s)).operators[0]).toMatchObject({level:3,xp:0,attributes:candidate.attributes,employment:{salary_cents:candidate.salaryCents}});
  }finally{s.db.close()}
 });
 it('pessoal: mercado determinístico, contratação idempotente e projeção sem seed',async()=>{

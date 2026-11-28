@@ -33,7 +33,9 @@ it('operações: aceitar, planejar sem reservar e executar gera relatório e led
   for(const operator of before){
    const row=s.db.prepare('SELECT profile_json FROM online_operators WHERE game_id=? AND id=?').get(s.g.id,operator.id);
    const profile=JSON.parse(String(row?.profile_json));
-   profile.xp=profile.level*100-1;
+   const level=before.indexOf(operator)+1;
+   profile.level=level;
+   profile.xp=[240,540,1200][level-1]-(level===1?60:1);
    s.db.prepare('UPDATE online_operators SET profile_json=? WHERE game_id=? AND id=?').run(JSON.stringify(profile),s.g.id,operator.id);
   }
   await s.action('/contracts/'+s.contract.id+'/accept','accept');
@@ -56,7 +58,9 @@ it('operações: aceitar, planejar sem reservar e executar gera relatório e led
   const {operators:after}=(await s.call(s.path+'/personnel')).data;
   for(const operator of before){
    const promoted=after.find((o:any)=>o.id===operator.id);
-   expect(promoted.level).toBe(operator.level+1);
+   expect(promoted.level).toBe(before.indexOf(operator)+2);
+   expect(promoted.xp).toBe(0);
+   expect(reports.find((r:any)=>r.outcome==='completed').promotions).toContainEqual({operatorId:operator.id,name:operator.name,level:promoted.level});
    expect(promoted.attributes).toEqual(Object.fromEntries(Object.entries<number>(operator.attributes).map(([attribute,value])=>[attribute,value+3])));
   }
   expect((s.db.prepare('SELECT count(*) AS n FROM online_reservations').get() as any).n).toBe(0);
@@ -68,6 +72,26 @@ it('operações: aceitar, planejar sem reservar e executar gera relatório e led
   expect(Object.values(operation.recentReports[1].assessment.skillSpecialists)).toHaveLength(3);
   expect(JSON.stringify(operation.recentReports)).not.toMatch(/difficulty|complicationDraw|capacity|audit_json/);
   expect((await s.call(s.path+'/finances/ledger')).data.filter((e:any)=>e.entryType==='mission_completion')).toHaveLength(1);
+ }finally{s.db.close()}
+});
+it('operações: Elite mantém nível e XP depois de participar de outra missão',async()=>{
+ const s=await fixture();try{
+  const operatorId=s.ids[0];
+  s.db.prepare("UPDATE online_operators SET profile_json=json_set(profile_json,'$.level',4,'$.xp',0) WHERE game_id=? AND id=?").run(s.g.id,operatorId);
+  const started=await s.start();
+  expect(started.status).toBe(201);
+  await s.advance(1,'first-stage');
+  const first=(await s.call(s.path+'/personnel')).data.operators;
+  expect(first.find((o:any)=>o.id===operatorId)).toMatchObject({level:4,xp:0});
+  expect(first.find((o:any)=>o.id===s.ids[1]).xp).toBe(10);
+  await s.advance(3,'close-mission');
+  const after=(await s.call(s.path+'/personnel')).data.operators;
+  expect(after.find((o:any)=>o.id===operatorId)).toMatchObject({level:4,xp:0});
+  expect(after.find((o:any)=>o.id===s.ids[1]).xp).toBe(60);
+  const reports=(await s.call(s.path+'/missions/'+started.data.missionId+'/reports')).data;
+  const closing=reports.find((report:any)=>report.outcome==='completed');
+  expect(closing).toBeDefined();
+  expect(closing).not.toHaveProperty('promotions');
  }finally{s.db.close()}
 });
 it('operações: decisão crítica interrompe mesmo sem preferência e fallback ocorre uma vez',async()=>{

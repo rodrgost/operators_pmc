@@ -313,3 +313,9 @@ input,select,textarea,form input,.personnel-label select,.advance-row select,.ca
   align-items:stretch;
  }
 }
+
+[data-operator-level="1"]{--operator-rank-color:#c4c9ce}
+[data-operator-level="2"]{--operator-rank-color:#89c4ff}
+[data-operator-level="3"]{--operator-rank-color:#c7a7ff}
+[data-operator-level="4"]{--operator-rank-color:#f0c66d}
+.panel.operator-card[data-operator-level]{border-inline-start:3px solid var(--operator-rank-color)}

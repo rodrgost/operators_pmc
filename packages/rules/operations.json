@@ -124,9 +124,9 @@
   "leaderMinimumHealth": 40,
   "withdrawalMinimumHealth": 15,
   "maximumMissionFatigue": 95,
-  "levelXpStep": 100,
+  "xpToNextLevel": [240, 540, 1200],
   "levelAttributeGain": 3,
-  "maximumLevel": 10,
+  "maximumLevel": 4,
   "cautiousTraitRisk": 0.9,
   "impulsiveTraitRisk": 1.1,
   "autonomy": [
