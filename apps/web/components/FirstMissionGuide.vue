@@ -1,15 +1,14 @@
 <script setup lang="ts">
 import {firstMissionGuide,type PreparationStep} from '../utils/firstMission'
-const props=defineProps<{command:any;employed?:number;compact?:boolean;concise?:boolean;disabled?:boolean}>()
+const props=defineProps<{command:any;employed?:number;concise?:boolean;disabled?:boolean}>()
 const emit=defineEmits<{navigate:[destination:string,section?:string]}>()
 const guide=computed(()=>firstMissionGuide(props.command,props.employed))
 const sections:Record<string,string>={recruit:'recruitment',squad:'squads',kits:'catalog',mission:''}
 function open(step:PreparationStep){emit('navigate',step.tab,sections[step.id]||'')}
 </script>
 <template>
- <section v-if="guide" :class="['first-mission',{compact,concise}]" aria-label="Roteiro da primeira missão">
-  <template v-if="compact"><div><strong>Primeira missão · {{guide.completed}}/{{guide.total}}</strong><p>{{guide.next.title}}</p></div><button class="secondary action-block" :disabled="disabled" @click="emit('navigate','overview')">Ver roteiro →</button></template>
-  <template v-else-if="concise">
+ <section v-if="guide" :class="['first-mission',{concise}]" aria-label="Roteiro da primeira missão">
+  <template v-if="concise">
    <div class="guide-heading"><h2>Primeira missão</h2><span class="tag">{{guide.completed}}/{{guide.total}}</span></div>
    <button class="primary action-block" :disabled="disabled" @click="emit('navigate',guide.next.tab,guide.next.section)">{{guide.next.action}}</button>
    <details class="guide-steps">

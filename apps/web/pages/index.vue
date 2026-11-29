@@ -232,7 +232,6 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
  <div class="content"><nav v-if="areaTabs.length" class="title-nav" aria-label="Áreas da seção"><div v-for="item in areaTabs" :key="item[0]" class="title-nav-item" :role="tab===item[0]?'heading':undefined" :aria-level="tab===item[0]?1:undefined"><button type="button" :class="{active:tab===item[0]}" :aria-current="tab===item[0]?'page':undefined" :disabled="busy||personnelWorking" @click="navigate(item[0])">{{item[1]}}<NavigationBadge v-if="game" :status="navigationNews.status(game.id,item[0])" /></button></div></nav><div v-if="!areaTabs.length" class="title-nav"><h1 class="title-nav-item"><span class="title-nav-label active">{{nav.find(n=>n[0]===tab)?.[2]}}</span></h1></div>
  <template v-if="game">
  <p v-if="game.status==='financial_crisis'" class="company-crisis" role="status">Atenção financeira · Revise o caixa e os compromissos em Finanças.</p>
- <FirstMissionGuide v-if="['operations','operators','infrastructure'].includes(tab)&&missionContext?.gameId!==game.id" :command="command" :employed="personnelSummary.employed||0" compact :disabled="busy||personnelWorking" @navigate="navigate" />
  <div v-if="tab==='overview'" class="command-overview">
   <section v-if="commandDeadlines.length||command?.pendingOrders?.length||companyAlerts.length" class="panel command-attention">
    <h2>Pendências</h2>

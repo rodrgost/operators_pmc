@@ -108,7 +108,7 @@ watch(mode,closeFacility)
    <button
     v-for="facility in facilityMap" :id="'logistics-m-'+facility.type" :key="facility.type"
     type="button" class="facility-room" :class="{'facility-room-operations':facility.type==='operations'}"
-    :style="{gridArea:facility.type}" data-action-card
+    data-action-card
     aria-haspopup="dialog" @click="selectedFacility=facility.type"
    >
     <span class="facility-room-top">
@@ -255,9 +255,6 @@ watch(mode,closeFacility)
 .facility-map {
  display:grid;
  grid-template-columns:repeat(3,minmax(0,1fr));
- grid-template-areas:
-  "administration operations depot"
-  "training operations infirmary";
  gap:var(--space-4);
  padding:var(--space-4);
  border:1px solid var(--command-line);
@@ -334,14 +331,14 @@ watch(mode,closeFacility)
 @media(max-width:840px){
  .facility-map{
   grid-template-columns:repeat(2,minmax(0,1fr));
-  grid-template-areas:"administration operations" "depot depot" "training infirmary";
   gap:var(--space-2);
   padding:var(--space-2);
  }
 }
-@media(max-width:400px){
- .facility-room-metric{flex-wrap:wrap}
+@media(max-width:480px){
+ .facility-map{grid-template-columns:minmax(0,1fr)}
 }
+.facility-room-metric>span{min-width:0;overflow-wrap:anywhere}
 .kit-toolbar{display:flex;gap:var(--space-2);align-items:end}
 .kit-toolbar .personnel-label{min-width:0;flex:1;margin-bottom:var(--space-2)}
 .kit-toolbar .kit-quantity{flex:0 0 96px}
