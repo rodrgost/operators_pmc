@@ -9,7 +9,7 @@ export function financialForecast(turn:number,cashCents:number,personnel:Personn
  let salaryCents=0,headquartersCents=0;
  return Array.from({length:28},(_,index)=>{
   const current=turn+index+1;
-  for(const c of contracts)if(c.status==='active'&&c.start_turn<current&&c.next_pay_turn<=current&&c.next_pay_turn<=c.end_turn){salaryCents+=c.salary_cents;c.next_pay_turn+=28;}
+  for(const c of contracts)if(c.status==='active'&&c.start_turn<current&&c.next_pay_turn<=current){salaryCents+=c.salary_cents;c.next_pay_turn+=28;}
   if(l){
    for(const m of l.modules)if(m.target_level&&m.due_turn<=current){m.level=m.target_level;m.target_level=null;}
    if(current%28===0&&current>l.headquarters.last_bill_turn&&current>l.headquarters.activated_turn){headquartersCents+=weeklyMaintenance(l);l.headquarters.last_bill_turn=current;}

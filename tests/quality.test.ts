@@ -32,8 +32,6 @@ async function campaign(chunk:number){const s=await fixture();let sequence=0;con
  expect(car.status).toBe(201);
  await drive(10);
  for(let week=0;week<12;week++){
-  const turn=(await s.state()).currentTurn;p=(await s.call(s.path+'/personnel')).data;
-  for(const op of p.operators){if(op.employment&&op.employment.end_turn-turn<=28)expect((await s.action('/operators/'+op.id+'/renew-contract','renew-'+week+'-'+op.id,{weeks:4})).status).toBe(200);}
   p=(await s.call(s.path+'/personnel')).data;
   for(const op of p.operators.filter((o:any)=>!o.reservation&&o.employment)){if(op.health<60||op.fatigue>=50){const r=await s.action('/operators/'+op.id+'/activities','care-'+week+'-'+op.id,{type:op.health<60?'recovery':'rest'});expect([200,422]).toContain(r.status)}}
   const inventory=(await s.call(s.path+'/equipment/inventory')).data;let services=0;

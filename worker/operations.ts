@@ -7,7 +7,7 @@ import {z} from 'zod';
 import {countries,organizations} from '../packages/rules/index.ts';
 import {type Database,type Statement,type Campaign,ApiError,mutate,getGame,projection} from './persistence.ts';
 import {ensurePersonnel,readPersonnel,personnelWrites,directives,commandSchema} from './personnel.ts';
-import {availability,employment,type Personnel,type Digest} from '../packages/engine/personnel.ts';
+import {availability,type Personnel,type Digest} from '../packages/engine/personnel.ts';
 import {config,contractDeadline,mobilizationTurns,offers,emptyOperations,liveStatuses,evacuationDecision,isEvacuationDecision,shockDecision,isShockDecision,type Operations} from '../packages/engine/operations.ts';
 import {campaignDuration} from '../packages/rules/campaign-time.ts';
 const id=z.string().min(1).max(180);
@@ -92,7 +92,7 @@ export function validatePlan(g:Campaign,p:Personnel,o:Operations,c:any,command:a
  const ids=[...command.memberIds,...command.reinforcementIds];assert(new Set(ids).size===ids.length,'DUPLICATE_OPERATOR','Não repita operadores na formação.');assert(ids.length<=config.maxMembers,'FORMATION_TOO_LARGE','Formação acima do limite.');
  assert(command.memberIds.every((id:string)=>p.members.some(m=>m.squad_id===squad.id&&m.operator_id===id)),'INVALID_MEMBER','Membros permanentes devem integrar a equipe selecionada.');
  assert(ids.length>=c.minimum_operators,'FORMATION_TOO_SMALL','Formação insuficiente para o contrato.');assert(o.missions.filter(m=>liveStatuses.includes(m.status)).length<(logistics?moduleCapacity(logistics,'operations'):config.capacity),'OPERATIONS_CAPACITY','Não há vaga de operação simultânea.');
- const crew=ids.map((id:string)=>{const op=p.operators.find(o=>o.id===id);assert(op&&availability(p,op,g.state.turn)==='available','OPERATOR_UNAVAILABLE','Um operador está sem vínculo, inapto ou reservado.');assert(employment(p,id,g.state.turn)?.end_turn>=g.state.turn+config.maxMissionTurns,'CONTRACT_TOO_SHORT','Renove o vínculo para cobrir a duração máxima da missão.');return op;});
+ const crew=ids.map((id:string)=>{const op=p.operators.find(o=>o.id===id);assert(op&&availability(p,op,g.state.turn)==='available','OPERATOR_UNAVAILABLE','Um operador está sem vínculo, inapto ou reservado.');return op;});
  const apt=(id:string)=>ids.includes(id)&&crew.some((op:any)=>op.id===id);
  const leader=command.leaderId??(apt(squad.leader_id)?squad.leader_id:apt(squad.deputy_id)?squad.deputy_id:null);assert(leader&&apt(leader),'INVALID_LEADER','Selecione um líder apto presente na formação.');
  const deputy=command.deputyId===undefined?squad.deputy_id:command.deputyId;assert(!deputy||(apt(deputy)&&deputy!==leader),'INVALID_DEPUTY','Substituto deve estar presente e ser diferente do líder.');

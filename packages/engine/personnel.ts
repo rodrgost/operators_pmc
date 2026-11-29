@@ -57,7 +57,7 @@ export async function market(seed:string,week:number,reputation:number,digest:Di
  }));
  return uniqueCandidateNames(candidates,operators);
 }
-export function employment(p:Personnel,id:string,turn:number){return p.contracts.find(c=>c.operator_id===id&&c.status==='active'&&c.start_turn<=turn&&c.end_turn>turn)}
+export function employment(p:Personnel,id:string,turn:number){return p.contracts.find(c=>c.operator_id===id&&c.status==='active'&&c.start_turn<=turn)}
 export function injurySeverity(health:number){
  return health<balance.minimumHealth?'serious':health<100?'minor':null;
 }
@@ -109,10 +109,9 @@ export async function personnelTurn(original:Personnel,turn:number,cash:number,s
  const p:Personnel=structuredClone(original),ledger:any[]=[],events:any[]=[],history:any[]=[];
  const add=(type:string,title:string,description:string,important=false)=>{events.push({type,title,description,important});};
  const record=(id:string,type:string,title:string,data:any)=>history.push({id,turn,event_type:type,title,data_json:JSON.stringify(data)});
- // Final accrued wage is due at the end boundary before the employment becomes expired.
  for(const c of p.contracts){
   const op=p.operators.find(o=>o.id===c.operator_id);if(!op)continue;
-  const due=c.status==='active'&&c.next_pay_turn<=turn&&c.next_pay_turn<=c.end_turn;
+  const due=c.status==='active'&&c.next_pay_turn<=turn;
   if(due){c.arrears_cents+=c.salary_cents;c.next_pay_turn+=28;}
   if(c.arrears_cents>0&&cash>=c.arrears_cents){
    const amount=c.arrears_cents;cash-=amount;c.arrears_cents=0;
@@ -120,7 +119,6 @@ export async function personnelTurn(original:Personnel,turn:number,cash:number,s
    op.morale=clamp(op.morale+balance.paidMorale);op.loyalty=clamp(op.loyalty+balance.paidLoyalty);
    add('salary_paid','Salário pago',JSON.parse(op.profile_json).name+' · pagamento confirmado.');record('salary:'+c.id+':'+turn,'salary_paid','Salário pago',{operatorId:op.id,amountCents:amount});
   }else if(due){op.morale=clamp(op.morale-balance.missedPayMorale);op.loyalty=clamp(op.loyalty-balance.missedPayLoyalty);add('salary_unpaid','Salário em atraso',JSON.parse(op.profile_json).name+' · caixa insuficiente.');record('unpaid:'+c.id+':'+turn,'salary_unpaid','Salário em atraso',{operatorId:op.id,arrearsCents:c.arrears_cents});}
-  if(c.status==='active'&&c.end_turn<=turn){c.status='expired';add('employment_expired','Vínculo encerrado',JSON.parse(op.profile_json).name+' aguarda renovação.');record('expired:'+c.id,'employment_expired','Vínculo encerrado',{operatorId:op.id});}
  }
  for(const r of p.reservations.filter(r=>r.kind==='rest')){
   const op=p.operators.find(o=>o.id===r.operator_id);if(!op)continue;
