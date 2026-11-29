@@ -18,12 +18,12 @@ describe('prévia dos kits da missão',()=>{
   expect(preview.effects.tech).toEqual({lines:[],reduced:false})
  })
 
- it('mantém a carga extra mesmo se os suprimentos acabarem durante a missão',()=>{
-  const inventory=[kit('truck','logistics',1,10),kit('aid','medical',1,10),kit('combat','combat',1)]
-  const preview=missionKitEffects(inventory,['truck','aid','combat'],'escort',new Set())
+ it('aplica o limite do veículo e prevê kits sem suprimentos na execução',()=>{
+  const inventory=[kit('aid','medical',1,10),kit('combat','combat'),kit('radio-a','communication'),kit('radio-b','communication')]
+  const ids=inventory.map(item=>item.id)
+  const preview=missionKitEffects(inventory,ids,'escort',new Set(),'car-1')
   expect(preview).toMatchObject({load:7,limit:10})
-  expect(preview.effects.truck.lines).toEqual(['+4 no limite de carga'])
   expect(preview.effects.aid.lines).toEqual([])
-  expect(missionKitEffects(inventory,['aid','combat'],'escort',new Set())).toMatchObject({load:5,limit:6})
+  expect(missionKitEffects(inventory,ids,'escort',new Set())).toMatchObject({load:7,limit:6})
  })
 })

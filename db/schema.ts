@@ -114,8 +114,10 @@ export const vehicles=sqliteTable('online_vehicles',{
  condition:integer('condition').notNull(),
  status:text('status').notNull(),
  due:integer('due_turn'),
+ missionId:text('mission_id'),
 },t=>[
  primaryKey({columns:[t.gameId,t.id]}),
+ uniqueIndex('one_vehicle_per_mission').on(t.gameId,t.missionId).where(sql`${t.missionId} IS NOT NULL`),
  check('vehicle_condition',sql`${t.condition} BETWEEN 0 AND 100`),
  check('vehicle_status_due',sql`(${t.status}='available' AND ${t.due} IS NULL) OR (${t.status} IN ('in_delivery','maintenance') AND ${t.due} IS NOT NULL)`),
 ]);

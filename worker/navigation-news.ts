@@ -17,6 +17,7 @@ export function eventSections(type:string):string[]{
  else if(type.startsWith('salary_'))add('finance.ledger','finance.summary','operators.roster');
  else if(type.startsWith('hq_'))add('infrastructure.headquarters',...(type.includes('maintenance')?['finance.ledger','finance.summary']:[]));
  else if(type==='vehicle_delivered'||type==='vehicle_maintenance_completed')add('infrastructure.garage');
+ else if(type==='logistics_kits_retired')add('infrastructure.garage','finance.ledger','finance.summary');
  else if(type==='equipment_ready')add('infrastructure.inventory');
  else if(type.startsWith('contract'))add('contracts');
  else if(['mission_completed','mission_failed','mission_withdrawn'].includes(type))add('operations.history','operators.roster','operators.squads','infrastructure.inventory','finance.ledger','finance.summary');

@@ -4,10 +4,12 @@ interface Model {
  name:string
  priceCents:number
  deliveryTurns:number
+ loadBonus:number
+ fatigueReduction:number
 }
 interface FleetVehicle extends Model {
  condition:number
- status:'in_delivery'|'available'|'maintenance'
+ status:'in_delivery'|'available'|'maintenance'|'in_mission'
  dueTurn:number|null
  maintenanceCostCents:number
 }
@@ -32,7 +34,7 @@ const emit=defineEmits<{
  maintenance:[vehicle:FleetVehicle]
  cancel:[id:string]
 }>()
-const statuses={available:'Disponível',in_delivery:'Em entrega',maintenance:'Em manutenção'}
+const statuses={available:'Disponível',in_delivery:'Em entrega',maintenance:'Em manutenção',in_mission:'Em missão'}
 const purchases=(id:string)=>props.orders.filter(order=>order.kind==='vehicle_purchase'&&order.command.catalogId===id)
 const maintenance=(id:string)=>props.orders.filter(order=>order.kind==='vehicle_maintenance'&&order.target===id)
 const spendable=computed(()=>props.cashCents-props.orders.reduce((total,order)=>total+order.costCents,0))
@@ -45,7 +47,7 @@ const spendable=computed(()=>props.cashCents-props.orders.reduce((total,order)=>
   <div v-else class="personnel-grid">
    <article v-for="vehicle in garage.fleet" :key="vehicle.id" :id="'garage-fleet-'+vehicle.id" class="panel" data-action-card>
     <h4>{{vehicle.name}}</h4>
-    <p>{{statuses[vehicle.status]}} · condição {{vehicle.condition}}%</p>
+    <p>{{vehicle.status==='available'&&vehicle.condition===0?'Requer manutenção':statuses[vehicle.status]}} · condição {{vehicle.condition}}%</p>
     <p v-if="vehicle.dueTurn!==null">Disponível em {{dateAt(vehicle.dueTurn)}}</p>
     <PendingOrderNotice :orders="maintenance(vehicle.id)" :disabled="locked" @remove="emit('cancel',$event)" />
     <button v-if="vehicle.status==='available'&&!maintenance(vehicle.id).length" type="button" class="secondary action-block"
@@ -59,6 +61,7 @@ const spendable=computed(()=>props.cashCents-props.orders.reduce((total,order)=>
   <div class="personnel-grid">
    <article v-for="model in garage.catalog" :key="model.id" :id="'garage-model-'+model.id" class="panel" data-action-card>
     <h4>{{model.name}}</h4>
+    <p>+{{model.loadBonus}} de carga · −{{model.fatigueReduction}} de fadiga na primeira e na última etapa</p>
     <p>{{money(model.priceCents)}} · entrega em {{formatCampaignDuration(model.deliveryTurns)}}</p>
     <button type="button" class="primary action-block" :disabled="locked||arrears||spendable<model.priceCents"
      @click="emit('purchase',model)">Revisar compra</button>

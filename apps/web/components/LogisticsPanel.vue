@@ -212,7 +212,7 @@ watch(mode,closeFacility)
  </template>
  <template v-else-if="mode==='catalog'">
   <div class="kit-toolbar">
-   <label class="personnel-label">Categoria<GameLabelSelect v-model="category" kind="kit" all="Todas" /></label>
+   <label class="personnel-label">Categoria<GameLabelSelect v-model="category" kind="kit" all="Todas" :exclude="['logistics']" /></label>
    <label class="personnel-label kit-quantity">Quantidade<input v-model.number="quantity" type="number" min="1" max="10"></label>
   </div>
   <p class="kit-capacity">Armazenagem · {{data.load}} / {{data.loadCapacity}}</p>

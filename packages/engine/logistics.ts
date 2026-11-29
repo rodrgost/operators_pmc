@@ -1,13 +1,14 @@
 import config from '../rules/logistics.json' with {type:'json'};
-import {completeVehicleOrders,type Vehicle} from './garage.ts';
+import {completeVehicleOrders,vehicleType,type Vehicle} from './garage.ts';
 import type {Personnel} from './personnel.ts';
 export {config};
 export interface Logistics {headquarters:any;modules:any[];equipment:any[];vehicles:Vehicle[];assignments:any[];progress:any[];activities:any[]}
 export const catalog=config.categories.flatMap(c=>[1,2,3].map(q=>({id:c.id+'-'+q,category:c.id,name:c.name+' '+['I','II','III'][q-1],quality:q,weight:c.weight,priceCents:c.priceCents*q*q,deliveryTurns:config.deliveryTurns})));
+export const purchasableKits=catalog.filter(kit=>kit.category!=='logistics');
 export const itemType=(item:any)=>catalog.find(c=>c.id===item.catalog_id)!;
 export function moduleLevel(l:Logistics|undefined,type:string){return l?.modules.find(m=>m.type===type)?.level??(type==='intelligence'?0:1)}
 export function moduleCapacity(l:Logistics|undefined,type:string){return config.modules.find(m=>m.id===type)!.capacities[moduleLevel(l,type)-(type==='intelligence'?0:1)]}
-export function equipmentLoad(l:Logistics){return l.equipment.filter(k=>k.status!=='destroyed').reduce((n,k)=>n+itemType(k).weight,0)}
+export function equipmentLoad(l:Logistics){return l.equipment.filter(k=>k.status!=='destroyed'&&(itemType(k).category!=='logistics'||k.mission_id)).reduce((n,k)=>n+itemType(k).weight,0)}
 export function weeklyMaintenance(l:Logistics){return config.modules.reduce((n,m)=>n+m.weeklyBaseCents*moduleLevel(l,m.id),0)+Math.max(0,equipmentLoad(l)-moduleCapacity(l,'depot'))*config.overflowWeeklyCents}
 export function ensureIntelligenceModule(l:Logistics){
  if(!l.modules.some(m=>m.type==='intelligence'))l.modules.push({type:'intelligence',level:0,target_level:null,due_turn:null});
@@ -16,7 +17,22 @@ export function moduleUpgradeScale(type:string,level:number){return type==='inte
 export function seedLogistics(turn:number):Logistics{return {headquarters:{name:'Sede central',activated_turn:turn,arrears_cents:0,last_bill_turn:Math.floor(turn/28)*28},modules:config.modules.map(m=>({type:m.id,level:m.id==='intelligence'?0:1,target_level:null,due_turn:null})),equipment:[],vehicles:[],assignments:[],progress:[],activities:[]}}
 export function ready(k:any){return k.status==='available'&&k.condition>=config.minimumCondition&&k.supplies>=config.minimumSupplies}
 export function missionLoad(kits:any[]){return kits.reduce((n,k)=>n+itemType(k).weight,0)}
-export function missionLoadCapacity(kits:any[]){return Math.min(config.maximumMissionLoad,config.baseMissionLoad+Math.floor(kits.filter(k=>itemType(k).category==='logistics').sort((a,b)=>itemType(b).quality-itemType(a).quality).reduce((n,k,i)=>n+itemType(k).quality*config.logisticsLoadBonus/(1+i),0)))}
+export function transportLoadCapacity(catalogId?:string){
+ return Math.min(config.maximumMissionLoad,config.baseMissionLoad+(catalogId?vehicleType(catalogId)?.loadBonus??0:0))
+}
+export function retireLogisticsKits(l:Logistics,turn:number){
+ const ledger=[]
+ for(const kit of l.equipment){
+  const model=itemType(kit)
+  if(model.category!=='logistics'||kit.mission_id||kit.task==='retired')continue
+  if(kit.status==='destroyed'&&!l.assignments.some(a=>a.equipment_id===kit.id&&a.returned_turn===turn))continue
+  kit.status='destroyed'
+  kit.task='retired'
+  kit.due_turn=null
+  ledger.push({sourceId:'retire-kit:'+kit.id,entryType:'logistics_kit_refund',turn,amountCents:model.priceCents})
+ }
+ return ledger
+}
 type EquipmentService='maintenance'|'resupply'|'refurbish';
 export function isEquipmentService(task:string):task is EquipmentService{return task==='maintenance'||task==='resupply'||task==='refurbish'}
 export function serviceCost(k:any,task:EquipmentService):number{
@@ -26,7 +42,7 @@ export function serviceCost(k:any,task:EquipmentService):number{
 }
 export function logisticsStart(l:Logistics,turn:number){const events:any[]=[];
  for(const m of l.modules)if(m.target_level&&m.due_turn<=turn){m.level=m.target_level;m.target_level=null;m.due_turn=null;events.push({type:'hq_upgrade_completed',title:'Melhoria concluída',description:config.modules.find(c=>c.id===m.type)!.name+' agora no nível '+m.level+'.',important:false})}
- for(const k of l.equipment)if(k.due_turn!==null&&k.due_turn<=turn){
+ for(const k of l.equipment)if(k.due_turn!==null&&k.due_turn<=turn&&itemType(k).category!=='logistics'){
   if(k.task==='maintenance'||k.task==='refurbish')k.condition=100;
   if(k.task==='resupply'||k.task==='refurbish')k.supplies=100;
   k.status='available';k.due_turn=null;k.task=null;
