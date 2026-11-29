@@ -33,19 +33,45 @@ export function logisticsStart(l:Logistics,turn:number){const events:any[]=[];
  }
  return events;
 }
-export function stageEquipment(l:Logistics,missionId:string,stage:number,type:string,crew:any[]){
- const kits=l.assignments.filter(a=>a.mission_id===missionId&&a.status==='assigned').map(a=>l.equipment.find(k=>k.id===a.equipment_id)).filter(k=>k&&k.condition>0&&k.supplies>0).sort((a,b)=>itemType(b).quality-itemType(a).quality||a.id.localeCompare(b.id));let capacity=0,injuryReduction=0,fatigueReduction=0;const counts:Record<string,number>={};
- const used:any[]=[];for(const k of kits){const item=itemType(k),rule=config.categories.find(c=>c.id===item.category)!;k.status='in_use';const duplicate=counts[item.category]??0;counts[item.category]=duplicate+1;
-  const specialist=crew.some(a=>JSON.parse(a.snapshot_json).specialization===rule.specialization)?1.2:1;
-  const factor=item.quality*(k.condition/100)*(k.supplies/100)*specialist/(1+duplicate);
+type StageKit={id:string;catalog_id:string;condition:number;supplies:number}
+export function equipmentStageEffects<T extends StageKit>(equipment:readonly T[],stage:number,type:string,specializations:ReadonlySet<string>){
+ const kits=equipment.filter(k=>k.condition>0&&k.supplies>0)
+  .sort((a,b)=>itemType(b).quality-itemType(a).quality||a.id.localeCompare(b.id))
+ const counts:Record<string,number>={}
+ let capacity=0,injuryReduction=0,fatigueReduction=0
+ const cappedInjury=(value:number)=>Math.min(0.6,value)
+ const cappedFatigue=(value:number)=>Math.min(3,Math.floor(value))
+ const contributions=kits.map(kit=>{
+  const item=itemType(kit),rule=config.categories.find(c=>c.id===item.category)!
+  const duplicate=counts[item.category]??0
+  counts[item.category]=duplicate+1
+  const specialist=specializations.has(rule.specialization)?1.2:1
+  const factor=item.quality*(kit.condition/100)*(kit.supplies/100)*specialist/(1+duplicate)
+  const beforeInjury=cappedInjury(injuryReduction),beforeFatigue=cappedFatigue(fatigueReduction)
+  let kitCapacity=0
   if(rule.stages.includes(stage)){
-   if(rule.types.some(compatibleType=>compatibleType===type))capacity+=rule.capacityBonus*factor;
-   if(rule.injuryReduction)injuryReduction+=rule.injuryReduction*factor;
-   if(rule.fatigueReduction)fatigueReduction+=rule.fatigueReduction*factor;
+   if(rule.types.some(compatibleType=>compatibleType===type))kitCapacity=rule.capacityBonus*factor
+   injuryReduction+=(rule.injuryReduction??0)*factor
+   fatigueReduction+=(rule.fatigueReduction??0)*factor
   }
-  k.condition=Math.max(0,k.condition-config.stageWear);k.supplies=Math.max(0,k.supplies-config.stageConsumption);used.push({id:k.id,name:item.name,category:item.category,condition:k.condition,supplies:k.supplies});
- }
- return {capacity,injuryReduction:Math.min(0.6,injuryReduction),fatigueReduction:Math.min(3,Math.floor(fatigueReduction)),used};
+  capacity+=kitCapacity
+  return {kit,duplicate,capacity:kitCapacity,injuryReduction:cappedInjury(injuryReduction)-beforeInjury,fatigueReduction:cappedFatigue(fatigueReduction)-beforeFatigue}
+ })
+ return {capacity,injuryReduction:cappedInjury(injuryReduction),fatigueReduction:cappedFatigue(fatigueReduction),contributions}
+}
+export function stageEquipment(l:Logistics,missionId:string,stage:number,type:string,crew:any[]){
+ const kits=l.assignments.filter(a=>a.mission_id===missionId&&a.status==='assigned')
+  .map(a=>l.equipment.find(k=>k.id===a.equipment_id)).filter(Boolean)
+ const specializations=new Set<string>(crew.map(a=>JSON.parse(a.snapshot_json).specialization))
+ const {contributions,...effects}=equipmentStageEffects(kits,stage,type,specializations)
+ const used=contributions.map(({kit})=>{
+  const item=itemType(kit)
+  kit.status='in_use'
+  kit.condition=Math.max(0,kit.condition-config.stageWear)
+  kit.supplies=Math.max(0,kit.supplies-config.stageConsumption)
+  return {id:kit.id,name:item.name,category:item.category,condition:kit.condition,supplies:kit.supplies}
+ })
+ return {...effects,used}
 }
 export function returnEquipment(l:Logistics,missionId:string,turn:number){for(const a of l.assignments.filter(a=>a.mission_id===missionId&&a.status==='assigned')){const k=l.equipment.find(k=>k.id===a.equipment_id)!;a.status='returned';a.returned_turn=turn;k.status=k.condition===0?'destroyed':'available';k.mission_id=null;}}
 function trainingStep(value:number,progress:number,level:number){

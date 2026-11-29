@@ -13,7 +13,7 @@ const preparationSteps=[['team','Equipe'],['kits','Kits'],['plan','Plano'],['lau
 const readyKits=computed(()=>(data.value.logistics?.inventory??[]).filter((kit:any)=>kit.ready))
 const missingReadyKits=computed(()=>readiness.value.missingEquipment.filter(category=>!readyKits.value.some((kit:any)=>kit.category===category)))
 const kitOptions=computed(()=>kitSupplyOptions(missingReadyKits.value,data.value.logistics?.inventory??[],data.value.pendingOrders??[]))
-const blockedStep=computed(()=>readiness.value.teamIssues.length?'team':readiness.value.missingEquipment.length?'kits':null)
+const blockedStep=computed(()=>readiness.value.teamIssues.length?'team':!stepReady('kits')?'kits':null)
 function leavePreparation(destination:string,section:string,kit?:{category:string;catalogId?:string}){
  if(selectedContract.value)missionContext.value={gameId:props.game.id,contractId:selectedContract.value.id,title:selectedContract.value.title,type:selectedContract.value.type,requiredEquipment:selectedContract.value.requiredEquipment}
  emit('navigate',destination,section,kit)
@@ -32,7 +32,7 @@ async function backToContracts(){
  scrollCampaignElement(card)
  card?.querySelector<HTMLElement>('.contract-prepare')?.focus({preventScroll:true})
 }
-function stepReady(step:string){return step==='team'?readiness.value.teamIssues.length===0:step==='kits'?readiness.value.missingEquipment.length===0:step==='plan'?!!preview.value:false}
+function stepReady(step:string){return step==='team'?readiness.value.teamIssues.length===0:step==='kits'?readiness.value.missingEquipment.length===0&&!overloaded.value:step==='plan'?!!preview.value:false}
 const acceptReview=ref<any>(null)
 const reviewIntel=ref(false)
 function acceptOffer(contract:any){
@@ -72,6 +72,14 @@ const activeFilters=computed(()=>Number(!!filter.value)+Number(statusFilter.valu
 const intelContract=ref<any>(null),departure=ref<any>(null)
 const equipmentIds=ref<string[]>([])
 const squadId=ref(''),members=ref<string[]>([]),reinforcements=ref<string[]>([]),leader=ref(''),deputy=ref(''),posture=ref('balanced'),priority=ref('team_safety'),risk=ref('medium'),policy=ref('normal')
+const kitForecast=computed(()=>{
+ const formation=new Set([...members.value,...reinforcements.value])
+ const specializations=new Set<string>(people.value.operators
+  .filter((operator:any)=>formation.has(operator.id))
+  .map((operator:any)=>operator.specialization))
+ return missionKitEffects(readyKits.value,equipmentIds.value,selectedContract.value?.type??'',specializations)
+})
+const overloaded=computed(()=>kitForecast.value.load>kitForecast.value.limit)
 const pendingStore=useState<Record<string,any>>('operation-commands',()=>({}))
 const pending=computed({get:()=>pendingStore.value[props.game.id]??null,set:(value:any)=>{pendingStore.value={...pendingStore.value,[props.game.id]:value}}})
 const locked=computed(()=>busy.value||!!pending.value),base=()=>'/api/v1/games/'+props.game.id
@@ -314,11 +322,23 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
        <button type="button" class="secondary action-block" :disabled="locked" @click="leavePreparation('infrastructure',option.section,option)">{{option.action}}</button>
       </li>
      </ul>
+     <p v-if="data.logistics" role="status">
+      Carga {{kitForecast.load}} / {{kitForecast.limit}}<strong v-if="overloaded"> · Acima do limite</strong>
+     </p>
      <fieldset v-if="readyKits.length" :disabled="locked">
-      <legend>Kits aptos</legend>
+      <legend>Kits aptos · efeitos estimados</legend>
       <label v-for="k in readyKits" :key="k.id" class="member-check">
        <input v-model="equipmentIds" type="checkbox" :value="k.id">
-       <span><GameLabel kind="kit" :code="k.category" :label="k.name" /> · condição {{k.condition}} · suprimentos {{k.supplies}} · carga {{k.weight}}</span>
+       <span>
+        <GameLabel kind="kit" :code="k.category" :label="k.name" />
+        · {{selectedContract.requiredEquipment?.includes(k.category)?'Categoria obrigatória':'Opcional'}}
+        <br><small>Condição {{k.condition}} · suprimentos {{k.supplies}} · peso {{k.weight}}</small>
+        <template v-if="kitForecast.effects[k.id]?.lines.length">
+         <template v-for="line in kitForecast.effects[k.id].lines" :key="line"><br><small>{{line}}</small></template>
+        </template>
+        <template v-else><br><small>Sem benefício nesta missão</small></template>
+        <template v-if="kitForecast.effects[k.id]?.reduced"><br><small>Efeito reduzido por repetição</small></template>
+       </span>
       </label>
      </fieldset>
      <details class="card-details">
