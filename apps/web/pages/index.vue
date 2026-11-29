@@ -329,6 +329,9 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
   container-type:size;
   scroll-snap-type:y proximity;
  }
+ .contract-scroll-snap>.content>.title-nav{
+  scroll-snap-align:start;
+ }
  .personnel-scroll-snap :deep(.personnel-directory .operator-card[data-action-card]),
  .contract-scroll-snap :deep(.contract-snap-item),
  .operations-scroll-snap :deep(.active-operation-cards>.operation-card),
