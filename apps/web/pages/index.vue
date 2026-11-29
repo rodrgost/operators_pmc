@@ -228,7 +228,7 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
   </button>
  </header>
  <aside class="command-navigation"><button class="company-return" :disabled="busy||personnelWorking" @click="home" aria-label="Voltar às companhias">← Companhias</button><div class="workspace-label">CENTRO DE COMANDO</div><nav aria-label="Navegação principal"><button v-for="item in areaItems" :key="item[0]" :class="{active:area===item[0]}" :aria-current="area===item[0]?'page':undefined" :disabled="busy||personnelWorking" @click="navigate(item[0])"><span aria-hidden="true"><GameIcon :name="item[0]==='overview'?'command':item[0]" /></span>{{item[2]}}<NavigationBadge :status="newsForArea(item[0])" /></button></nav></aside>
- <main ref="scrollContainer" class="campaign-scroll" :class="{'personnel-scroll-snap':tab==='operators'&&!agendaOpen,'contract-scroll-snap':tab==='contracts'&&!agendaOpen}" tabindex="0" aria-label="Área da campanha">
+ <main ref="scrollContainer" class="campaign-scroll" :class="{'personnel-scroll-snap':tab==='operators'&&!agendaOpen,'contract-scroll-snap':tab==='contracts'&&!agendaOpen,'operations-scroll-snap':tab==='operations'&&!agendaOpen,'world-scroll-snap':tab==='world'&&!agendaOpen}" tabindex="0" aria-label="Área da campanha">
  <div class="content"><nav v-if="areaTabs.length" class="title-nav" aria-label="Áreas da seção"><div v-for="item in areaTabs" :key="item[0]" class="title-nav-item" :role="tab===item[0]?'heading':undefined" :aria-level="tab===item[0]?1:undefined"><button type="button" :class="{active:tab===item[0]}" :aria-current="tab===item[0]?'page':undefined" :disabled="busy||personnelWorking" @click="navigate(item[0])">{{item[1]}}<NavigationBadge v-if="game" :status="navigationNews.status(game.id,item[0])" /></button></div></nav><div v-if="!areaTabs.length" class="title-nav"><h1 class="title-nav-item"><span class="title-nav-label active">{{nav.find(n=>n[0]===tab)?.[2]}}</span></h1></div>
  <template v-if="game">
  <p v-if="game.status==='financial_crisis'" class="company-crisis" role="status">Atenção financeira · Revise o caixa e os compromissos em Finanças.</p>
@@ -325,17 +325,22 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
 
 <style scoped>
 @media(max-width:759px){
- .personnel-scroll-snap,.contract-scroll-snap{
+ .personnel-scroll-snap,.contract-scroll-snap,
+ .operations-scroll-snap,.world-scroll-snap{
   container-type:size;
   scroll-snap-type:y proximity;
  }
  .personnel-scroll-snap :deep(.personnel-directory .operator-card[data-action-card]),
- .contract-scroll-snap :deep(.contract-snap-item){
+ .contract-scroll-snap :deep(.contract-snap-item),
+ .operations-scroll-snap :deep(.active-operation-cards>.operation-card),
+ .world-scroll-snap :deep(.world-region-snap){
   scroll-snap-align:center;
  }
  /* Give the final card room to reach the center even when it is short. */
  .personnel-scroll-snap :deep(.personnel:has(.personnel-directory .operator-card[data-action-card]))::after,
- .contract-scroll-snap :deep(.compact-contracts:has(.contract-snap-item))::after{
+ .contract-scroll-snap :deep(.compact-contracts:has(.contract-snap-item))::after,
+ .operations-scroll-snap :deep(.active-operation-cards:has(.operation-card))::after,
+ .world-scroll-snap :deep(.country-view:has(.world-region-snap))::after{
   content:"";
   display:block;
   block-size:50cqh;

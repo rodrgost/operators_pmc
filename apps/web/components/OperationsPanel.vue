@@ -15,7 +15,7 @@ function updateBriefingPage(event:Event,id:string){
  if(briefingVisible===briefingPages.value.has(id))return
  if(briefingVisible){
   briefingPages.value.add(id)
-  navigationNews.markRead(props.game.id,'contracts.'+id+'.offer:new')
+  if(props.mode==='contracts')navigationNews.markRead(props.game.id,'contracts.'+id+'.offer:new')
  }else{
   briefingPages.value.delete(id)
   track.querySelector('.contract-briefing-page')?.scrollTo({top:0,behavior:'instant'})
@@ -27,7 +27,7 @@ function showBriefing(event:Event,id:string,open:boolean){
  track.scrollTo({left:open?track.clientWidth:0,behavior:'instant'})
  if(open){
   briefingPages.value.add(id)
-  navigationNews.markRead(props.game.id,'contracts.'+id+'.offer:new')
+  if(props.mode==='contracts')navigationNews.markRead(props.game.id,'contracts.'+id+'.offer:new')
  }else{
   briefingPages.value.delete(id)
   track.querySelector('.contract-briefing-page')?.scrollTo({top:0,behavior:'instant'})
@@ -56,7 +56,7 @@ function scheduleBriefingReset(){
  contractScrollTimer=setTimeout(resetInactiveBriefings,180)
 }
 onMounted(()=>{
- if(props.mode!=='contracts')return
+ if(props.mode!=='contracts'&&props.mode!=='operations')return
  contractScrollport=panelElement.value?.closest('.campaign-scroll')??null
  contractScrollport?.addEventListener('scroll',scheduleBriefingReset,{passive:true})
 })
@@ -303,7 +303,7 @@ watch(()=>[props.cardTarget,data.value,operationSection.value,props.active],()=>
  })
 },{flush:'post'})
 
-watch(operationSection,()=>{selectedMission.value=null;withdrawal.value=null})
+watch(operationSection,()=>{selectedMission.value=null;withdrawal.value=null;briefingPages.value.clear()})
 watch(()=>[props.game.id,props.game.stateVersion],async()=>{if(preview.value?.stateVersion!==props.game.stateVersion)preview.value=null;selectedMission.value=null;await refresh()})
 onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 
@@ -595,7 +595,10 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
  </template>
  </template>
  <template v-else-if="operationSection!=='decisions'">
-  <section v-if="!visibleMissions.length&&(operationSection==='history'||!(data.pendingOrders??[]).some((o:any)=>o.kind==='start'))" class="empty action-empty"><h3>{{operationSection==='history'?'Sua história ainda vai começar':'Prepare sua próxima operação'}}</h3><p>{{operationSection==='history'?'As missões encerradas aparecerão aqui com seus resultados.':'Escolha um contrato e prepare a equipe antes de iniciar a mobilização.'}}</p><button class="primary" :disabled="locked" @click="emit('navigate','contracts')">Encontrar contrato →</button></section><div class="personnel-grid"><article v-for="m in visibleMissions" :key="m.id" data-action-card tabindex="-1" :id="'operations-m-'+m.id" class="panel operator-card"><StateBadge :status="m.status" :label="statusNames[m.status]||m.status" /><h3><GameLabel kind="mission" :code="m.contractType ?? data.contracts.find((c:any)=>c.id===m.contractId)?.type" :label="m.contractTitle||data.contracts.find((c:any)=>c.id===m.contractId)?.title||'Missão registrada'" /><CardNews :game-id="game.id" :news-key="'operations.'+operationSection+':'+m.id" :label="m.contractTitle||'Missão'" /></h3>
+  <section v-if="!visibleMissions.length&&(operationSection==='history'||!(data.pendingOrders??[]).some((o:any)=>o.kind==='start'))" class="empty action-empty"><h3>{{operationSection==='history'?'Sua história ainda vai começar':'Prepare sua próxima operação'}}</h3><p>{{operationSection==='history'?'As missões encerradas aparecerão aqui com seus resultados.':'Escolha um contrato e prepare a equipe antes de iniciar a mobilização.'}}</p><button class="primary" :disabled="locked" @click="emit('navigate','contracts')">Encontrar contrato →</button></section><div class="personnel-grid operation-cards" :class="{'active-operation-cards':operationSection==='missions'}">
+<article v-for="m in visibleMissions" :key="m.id" data-action-card tabindex="-1" :id="'operations-m-'+m.id" class="operation-card">
+<div :class="m.crew.length?'contract-track':'operation-summary-only'" @scroll="updateBriefingPage($event,m.id)">
+<section class="panel operator-card" :inert="!!m.crew.length&&briefingPages.has(m.id)"><StateBadge :status="m.status" :label="statusNames[m.status]||m.status" /><h3><GameLabel kind="mission" :code="m.contractType ?? data.contracts.find((c:any)=>c.id===m.contractId)?.type" :label="m.contractTitle||data.contracts.find((c:any)=>c.id===m.contractId)?.title||'Missão registrada'" /><CardNews :game-id="game.id" :news-key="'operations.'+operationSection+':'+m.id" :label="m.contractTitle||'Missão'" /></h3>
 <div class="mission-progress-label"><strong>{{m.completedStages}} de {{m.totalStages}} etapas</strong><small>Início · {{dateAt(m.startedTurn)}}</small></div>
 <progress class="mission-progress" :value="m.completedStages" :max="m.totalStages" :aria-label="'Etapas concluídas de '+(m.contractTitle||'missão')" />
 <p v-if="m.status==='active'||m.status==='returning'" class="mission-next">
@@ -607,12 +610,17 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
  :decision="missionDecisions.get(m.id)" :orders="scheduled(missionDecisions.get(m.id).id)" :disabled="locked"
  @choose="resolveDecision(missionDecisions.get(m.id).id,$event)" @remove-order="run('/orders/'+$event+'/cancel')" />
 <MissionTurnBrief :mission="m" :game="game" :current-turn="data.currentTurn" />
-<details v-if="m.crew.length" class="card-details mission-crew">
- <summary>{{m.endedTurn===null?'Equipe atual':'Equipe no retorno'}} <span>{{m.crew.length}}</span></summary>
- <MissionSnapshot v-for="member in missionCrew(m)" :key="member.operatorId" :name="member.name" :caption="member.caption" :metrics="missionCrewMetrics(member.condition)" />
-</details>
 <div class="personnel-actions">
- <button class="primary" @click="details(m)">{{m.endedTurn==null?'Ver relatório':'Ver resultado'}}</button><button v-if="['active','awaiting_decision'].includes(m.status)" class="secondary" :disabled="locked||!!scheduled(m.id).length" @click="withdrawal=m">Solicitar retirada</button></div>  <PendingOrderNotice :orders="scheduled(m.id)" label-kind="mission" :label-code="m.contractType" :disabled="locked" @remove="run('/orders/'+$event+'/cancel')" /><FocusDialog v-if="selectedMission?.id===m.id" title="Relatórios da missão" :busy="busy" :error="error" @close="selectedMission=null"><section class="inline-action mission-reports">
+ <button class="primary" @click="details(m)">{{m.endedTurn==null?'Ver relatório':'Ver resultado'}}</button><button v-if="['active','awaiting_decision'].includes(m.status)" class="secondary" :disabled="locked||!!scheduled(m.id).length" @click="withdrawal=m">Solicitar retirada</button></div>  <PendingOrderNotice :orders="scheduled(m.id)" label-kind="mission" :label-code="m.contractType" :disabled="locked" @remove="run('/orders/'+$event+'/cancel')" />
+ <button v-if="m.crew.length" type="button" class="secondary action-block briefing-open" @click="showBriefing($event,m.id,true)">{{m.endedTurn==null?'Equipe atual':'Equipe no retorno'}} · {{m.crew.length}} →</button>
+</section>
+<section v-if="m.crew.length" class="panel operator-card contract-briefing-page" :inert="!briefingPages.has(m.id)" :aria-label="m.endedTurn==null?'Equipe atual':'Equipe no retorno'">
+ <button type="button" class="secondary briefing-back" @click="showBriefing($event,m.id,false)">← Resumo da operação</button>
+ <h3>{{m.endedTurn==null?'Equipe atual':'Equipe no retorno'}}</h3>
+ <MissionSnapshot v-for="member in missionCrew(m)" :key="member.operatorId" :name="member.name" :caption="member.caption" :metrics="missionCrewMetrics(member.condition)" />
+</section>
+</div>
+<FocusDialog v-if="selectedMission?.id===m.id" title="Relatórios da missão" :busy="busy" :error="error" @close="selectedMission=null"><section class="inline-action mission-reports">
  <p v-if="reportsLoading" role="status">Carregando relatórios…</p>
  <p v-else-if="!reports.length">Nenhum relatório disponível.</p>
 
@@ -722,7 +730,8 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .compact-contracts .operator-card{gap:var(--space-2)}
 .compact-contracts .contract-key-facts{margin:0}
 .contract-prepare{align-self:stretch;margin-top:var(--space-1)}
-.contract-snap-item,.contract-track{min-width:0}
+.contract-snap-item,.contract-track,.operation-card{min-width:0}
+.operation-summary-only>.panel{margin:0}
 .contract-track{
  display:grid;
  grid-template-columns:repeat(2,minmax(0,100%));
