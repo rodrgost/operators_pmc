@@ -5,6 +5,66 @@ const dateAt=(turn:number|null|undefined,includeYear=false)=>formatCampaignTurn(
 const navigationNews=useNavigationNews()
 const data=ref<any>({contracts:[],missions:[],decisions:[]}),people=ref<any>({operators:[],squads:[]}),busy=ref(false),error=ref(''),notice=ref(''),filter=ref(''),selectedContract=ref<any>(null),selectedMission=ref<any>(null),reports=ref<any[]>([]),preview=ref<any>(null),withdrawal=ref<any>(null)
 const panelElement=ref<HTMLElement|null>(null)
+const briefingPages=ref(new Set<string>())
+let contractScrollport:HTMLElement|null=null
+let contractScrollTimer:ReturnType<typeof setTimeout>|undefined
+
+function updateBriefingPage(event:Event,id:string){
+ const track=event.currentTarget as HTMLElement
+ const briefingVisible=track.scrollLeft>track.clientWidth/2
+ if(briefingVisible===briefingPages.value.has(id))return
+ if(briefingVisible){
+  briefingPages.value.add(id)
+  navigationNews.markRead(props.game.id,'contracts.'+id+'.offer:new')
+ }else{
+  briefingPages.value.delete(id)
+  track.querySelector('.contract-briefing-page')?.scrollTo({top:0,behavior:'instant'})
+ }
+}
+function showBriefing(event:Event,id:string,open:boolean){
+ const track=(event.currentTarget as HTMLElement).closest<HTMLElement>('.contract-track')
+ if(!track)return
+ track.scrollTo({left:open?track.clientWidth:0,behavior:'instant'})
+ if(open){
+  briefingPages.value.add(id)
+  navigationNews.markRead(props.game.id,'contracts.'+id+'.offer:new')
+ }else{
+  briefingPages.value.delete(id)
+  track.querySelector('.contract-briefing-page')?.scrollTo({top:0,behavior:'instant'})
+ }
+ nextTick(()=>track.querySelector<HTMLElement>(open?'.briefing-back':'.briefing-open')?.focus({preventScroll:true}))
+}
+function resetInactiveBriefings(){
+ if(!contractScrollport||props.active===false||!briefingPages.value.size)return
+ const bounds=contractScrollport.getBoundingClientRect()
+ const center=(bounds.top+bounds.bottom)/2
+ const tracks=Array.from(panelElement.value?.querySelectorAll<HTMLElement>('.contract-track')??[])
+ let nearest:HTMLElement|undefined
+ let distance=Infinity
+ for(const track of tracks){
+  const rect=track.getBoundingClientRect()
+  if(rect.bottom<=bounds.top||rect.top>=bounds.bottom)continue
+  const offset=Math.abs((rect.top+rect.bottom)/2-center)
+  if(offset<distance){nearest=track;distance=offset}
+ }
+ for(const track of tracks){
+  if(track!==nearest&&track.scrollLeft>0)track.scrollTo({left:0,behavior:'instant'})
+ }
+}
+function scheduleBriefingReset(){
+ clearTimeout(contractScrollTimer)
+ contractScrollTimer=setTimeout(resetInactiveBriefings,180)
+}
+onMounted(()=>{
+ if(props.mode!=='contracts')return
+ contractScrollport=panelElement.value?.closest('.campaign-scroll')??null
+ contractScrollport?.addEventListener('scroll',scheduleBriefingReset,{passive:true})
+})
+onBeforeUnmount(()=>{
+ clearTimeout(contractScrollTimer)
+ contractScrollport?.removeEventListener('scroll',scheduleBriefingReset)
+})
+
 const operationSection=ref('missions'),planError=ref('')
 const preparationStep=ref('team'),launchContract=ref(''),plannerElement=ref<HTMLElement|null>(null)
 const missionContext=useState<any>('mission-preparation',()=>null)
@@ -144,6 +204,12 @@ const contracts=computed(()=>data.value.contracts.filter((c:any)=>(!filter.value
 function contractRank(c:any){return c.status==='accepted'?0:(data.value.pendingOrders??[]).some((o:any)=>o.target===c.id&&o.kind==='accept')?1:c.status==='available'?2:3}
 const agendaContract=computed(()=>props.agendaContractId?data.value.contracts.find((contract:any)=>contract.id===props.agendaContractId):null)
 const visibleContracts=computed(()=>agendaContract.value?[agendaContract.value]:contracts.value)
+watch(visibleContracts,items=>{
+ const ids=new Set(items.map((contract:any)=>contract.id))
+ for(const id of briefingPages.value){
+  if(!ids.has(id))briefingPages.value.delete(id)
+ }
+})
 function openContract(contract:any){
  navigationNews.markRead(props.game.id,'contracts.'+contract.id+'.offer:new')
  emit('clear-agenda-contract')
@@ -477,41 +543,47 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 
   <section v-if="!visibleContracts.length" class="empty action-empty"><h3>Nenhum contrato encontrado</h3><template v-if="search||filter||regionId||statusFilter!=='board'"><p>Tente ampliar os filtros para consultar outras ofertas.</p><button class="secondary" :disabled="locked" @click="search='';filter='';statusFilter='board';emit('clear-region')">Limpar filtros →</button></template><template v-else><p>Novas ofertas chegam em {{dateAt(nextCampaignWeek(game.currentTurn))}}. Enquanto isso, prepare os operadores, a equipe e os kits.</p><button class="secondary" :disabled="locked" @click="emit('navigate','overview')">Preparar companhia →</button></template></section>
    <div class="personnel-grid compact-contracts">
-    <article v-for="c in visibleContracts" :key="c.id" data-action-card :id="'operations-c-'+c.id" class="panel operator-card" :class="{'contract-rival-active':c.status==='rival_active'}">
-     <div class="card-status-line">
-      <span class="eyebrow"><GameLabel kind="mission" :code="c.type" /></span>
-      <StateBadge :status="scheduled(c.id).length?'planned':c.status" :label="scheduled(c.id).length?'Ação agendada':statusNames[c.status]||c.status" />
-     </div>
-     <h3>{{c.title}}<CardNews :game-id="game.id" :news-key="'contracts.'+c.id+'.offer:new'" :label="c.title" /><NavigationBadge v-if="!navigationNews.status(game.id,'contracts.'+c.id+'.offer')" :status="navigationNews.status(game.id,'contracts.'+c.id+'.intelligence')" /></h3>
-     <p class="contract-location">
-      {{c.countryName}}<template v-if="c.status==='accepted'||c.status==='available'"> · {{c.status==='accepted'?'Mobilizar até':'Aceitar até'}} {{dateAt(c.mobilizationDueTurn??c.expiresTurn)}}</template>
-     </p>
-     <p v-if="c.diplomacy">{{diplomaticSummary(c)}}</p>
-     <p v-if="c.objective">{{c.objective}}</p>
-     <button v-if="c.operationalReport" type="button" class="secondary action-block" @click="intelContract=c">{{c.operationalReport.stale?'Ver relatório operacional anterior':'Ver relatório operacional'}}</button>
-     <p v-if="c.rival" class="contract-rival-company"><OrganizationEmblem :id="c.rival.id" /><strong>{{c.rival.name}}</strong></p>
-     <p v-if="c.status==='available'&&c.previousRewardCents!=null" class="contract-reopened">Reaberto após falha de rival · antes {{money(c.previousRewardCents)}}</p>
-     <div class="contract-key-facts">
-      <span><small>Pagamento máximo</small><strong>{{money(c.rewardCents)}}</strong></span>
-      <span><small>Equipe mínima</small><strong>{{c.minimumOperators}} operadores</strong></span>
-     </div>
-     <p v-if="c.requiredEquipment.length" class="contract-equipment">Kits · <KitList :categories="c.requiredEquipment" /></p>
-     <button v-if="(c.status==='accepted'||(c.status==='available'&&scheduled(c.id,'accept').length))&&!scheduled(c.id,'start').length&&!scheduled(c.id,'cancel').length" type="button" class="primary contract-prepare" :disabled="locked" @click="openContract(c)">Planejar missão</button>
-     <button v-else-if="c.status==='available'&&!c.diplomacy?.restricted&&!scheduled(c.id).length" type="button" class="primary contract-prepare" :disabled="locked" @click="openContract(c)">Preparar missão</button>
-     <details class="card-details contract-briefing" @toggle="($event.currentTarget as HTMLDetailsElement).open&&navigationNews.markRead(game.id,'contracts.'+c.id+'.offer:new')">
-      <summary>Briefing e estimativas <NavigationBadge :status="navigationNews.status(game.id,'contracts.'+c.id+'.intelligence')" /></summary>
-      <ContractEstimates :contract="c" />
-      <p v-if="c.briefing">{{c.briefing}}</p>
-      <p v-if="c.context">{{c.context}}</p>
-      <p><OrganizationEmblem :id="c.clientId" />{{c.source==='commercial'?'Oferta comercial':'Demanda emergente'}} · {{c.clientName}}</p>
-      <p>Fonte da estimativa de risco: {{c.intelSource}}<br>Adiantamento: {{money(c.advanceCents)}}</p>
-      <div class="personnel-actions contract-actions">
-       <button type="button" class="secondary" @click="intelContract=c">Inteligência e análises <NavigationBadge :status="navigationNews.status(game.id,'contracts.'+c.id+'.intelligence')" /></button>
-       <button v-if="c.originEventId" type="button" class="secondary" @click="emit('open-world',{regionId:c.regionId,eventId:c.originEventId})">Consultar notícia de origem</button>
-       <button v-if="c.status==='accepted'&&!scheduled(c.id,'start').length&&!scheduled(c.id,'cancel').length" type="button" class="secondary" :disabled="locked" @click="run('/contracts/'+c.id+'/cancel')">Cancelar aceite · sem custo</button>
-      </div>
-     </details>
+    <article v-for="c in visibleContracts" :key="c.id" data-action-card :id="'operations-c-'+c.id" class="contract-snap-item">
+     <div class="contract-track" @scroll="updateBriefingPage($event,c.id)">
+      <section class="panel operator-card contract-summary-page" :class="{'contract-rival-active':c.status==='rival_active'}" :inert="briefingPages.has(c.id)">
+       <div class="card-status-line">
+        <span class="eyebrow"><GameLabel kind="mission" :code="c.type" /></span>
+        <StateBadge :status="scheduled(c.id).length?'planned':c.status" :label="scheduled(c.id).length?'Ação agendada':statusNames[c.status]||c.status" />
+       </div>
+       <h3>{{c.title}}<CardNews :game-id="game.id" :news-key="'contracts.'+c.id+'.offer:new'" :label="c.title" /><NavigationBadge v-if="!navigationNews.status(game.id,'contracts.'+c.id+'.offer')" :status="navigationNews.status(game.id,'contracts.'+c.id+'.intelligence')" /></h3>
+       <p class="contract-location">
+        {{c.countryName}}<template v-if="c.status==='accepted'||c.status==='available'"> · {{c.status==='accepted'?'Mobilizar até':'Aceitar até'}} {{dateAt(c.mobilizationDueTurn??c.expiresTurn)}}</template>
+       </p>
+       <p v-if="c.diplomacy">{{diplomaticSummary(c)}}</p>
+       <p v-if="c.objective">{{c.objective}}</p>
+       <button v-if="c.operationalReport" type="button" class="secondary action-block" @click="intelContract=c">{{c.operationalReport.stale?'Ver relatório operacional anterior':'Ver relatório operacional'}}</button>
+       <p v-if="c.rival" class="contract-rival-company"><OrganizationEmblem :id="c.rival.id" /><strong>{{c.rival.name}}</strong></p>
+       <p v-if="c.status==='available'&&c.previousRewardCents!=null" class="contract-reopened">Reaberto após falha de rival · antes {{money(c.previousRewardCents)}}</p>
+       <div class="contract-key-facts">
+        <span><small>Pagamento máximo</small><strong>{{money(c.rewardCents)}}</strong></span>
+        <span><small>Equipe mínima</small><strong>{{c.minimumOperators}} operadores</strong></span>
+       </div>
+       <p v-if="c.requiredEquipment.length" class="contract-equipment">Kits · <KitList :categories="c.requiredEquipment" /></p>
+       <button v-if="(c.status==='accepted'||(c.status==='available'&&scheduled(c.id,'accept').length))&&!scheduled(c.id,'start').length&&!scheduled(c.id,'cancel').length" type="button" class="primary contract-prepare" :disabled="locked" @click="openContract(c)">Planejar missão</button>
+       <button v-else-if="c.status==='available'&&!c.diplomacy?.restricted&&!scheduled(c.id).length" type="button" class="primary contract-prepare" :disabled="locked" @click="openContract(c)">Preparar missão</button>
+       <button type="button" class="secondary action-block briefing-open" @click="showBriefing($event,c.id,true)">Briefing e estimativas → <NavigationBadge :status="navigationNews.status(game.id,'contracts.'+c.id+'.intelligence')" /></button>
      <PendingOrderNotice :orders="scheduled(c.id)" label-kind="mission" :label-code="c.type" :disabled="locked" @remove="run('/orders/'+$event+'/cancel')" />
+      </section>
+      <section class="panel operator-card contract-briefing-page" :inert="!briefingPages.has(c.id)" :aria-label="'Briefing e estimativas · '+c.title">
+       <button type="button" class="secondary briefing-back" @click="showBriefing($event,c.id,false)">← Resumo da missão</button>
+       <h3>Briefing e estimativas</h3>
+       <ContractEstimates :contract="c" />
+       <p v-if="c.briefing">{{c.briefing}}</p>
+       <p v-if="c.context">{{c.context}}</p>
+       <p><OrganizationEmblem :id="c.clientId" />{{c.source==='commercial'?'Oferta comercial':'Demanda emergente'}} · {{c.clientName}}</p>
+       <p>Fonte da estimativa de risco: {{c.intelSource}}<br>Adiantamento: {{money(c.advanceCents)}}</p>
+       <div class="personnel-actions contract-actions">
+        <button type="button" class="secondary" @click="intelContract=c">Inteligência e análises <NavigationBadge :status="navigationNews.status(game.id,'contracts.'+c.id+'.intelligence')" /></button>
+        <button v-if="c.originEventId" type="button" class="secondary" @click="emit('open-world',{regionId:c.regionId,eventId:c.originEventId})">Consultar notícia de origem</button>
+        <button v-if="c.status==='accepted'&&!scheduled(c.id,'start').length&&!scheduled(c.id,'cancel').length" type="button" class="secondary" :disabled="locked" @click="run('/contracts/'+c.id+'/cancel')">Cancelar aceite · sem custo</button>
+       </div>
+      </section>
+     </div>
      <FocusDialog v-if="intelContract?.id===c.id" title="Inteligência e análises" :busy="busy" :error="error" @close="intelContract=null">
       <section class="inline-action">
        <h2><GameLabel kind="mission" :code="intelContract.type" :label="intelContract.title" /></h2>
@@ -650,7 +722,27 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .compact-contracts .operator-card{gap:var(--space-2)}
 .compact-contracts .contract-key-facts{margin:0}
 .contract-prepare{align-self:stretch;margin-top:var(--space-1)}
-.compact-contracts .contract-briefing{margin:0}
+.contract-snap-item,.contract-track{min-width:0}
+.contract-track{
+ display:grid;
+ grid-template-columns:repeat(2,minmax(0,100%));
+ overflow-x:auto;
+ overscroll-behavior-x:contain;
+ scroll-snap-type:x mandatory;
+ scrollbar-width:none;
+}
+.contract-track>.panel{
+ min-width:0;
+ margin:0;
+ scroll-snap-align:start;
+}
+.contract-briefing-page{
+ min-height:0;
+ overflow-y:auto;
+ contain:size;
+}
+.contract-briefing-page>*{flex-shrink:0}
+.briefing-back{align-self:start}
 .planner-heading{margin-bottom:var(--space-2);color:#b6c9d1}
 .mission-planner>h2{margin:0 0 var(--space-1)}
 .mission-planner .preparation-nav{margin:var(--space-3) 0}
