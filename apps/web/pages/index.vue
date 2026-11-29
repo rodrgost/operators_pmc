@@ -46,7 +46,6 @@ const deletingCompany=ref<any>(null),deleteName=ref('')
 const registrationCountryId=ref('valdoria'),registrationCountries=ref<any[]>([])
 const difficulty=ref('normal'),difficultyOptions=ref<any[]>([])
 const selectedDifficulty=computed(()=>difficultyOptions.value.find(p=>p.id===difficulty.value))
-const nav=[['overview','◈','Comando'],['world','◎','Mundo'],['operators','♙','Operadores'],['contracts','▤','Contratos'],['operations','⌁','Operações'],['finance','▥','Finanças'],['infrastructure','⌂','Sede e logística']]
 const currency=(value:number,precise=false)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'USD',minimumFractionDigits:precise?2:0,maximumFractionDigits:precise?2:0}).format(value/100)
 function formatGameDate(value:string){return campaignDateTime(new Date(value),true)}
 const dateAt=(turn:number)=>formatCampaignTurn(game.value,turn)
@@ -200,7 +199,7 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
  <section v-if="deletingCompany" class="delete-company-backdrop"><form class="panel delete-company-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-company-title" @submit.prevent="removeCompany"><h2 id="delete-company-title">Excluir companhia?</h2><p>Você excluirá <strong>{{deletingCompany.name}}</strong> e todo o progresso, operadores, missões e histórico desta campanha. Esta ação é imediata e não pode ser desfeita.</p><label>Digite o nome da companhia para confirmar<input v-model="deleteName" :disabled="busy" autocomplete="off" autofocus></label><p v-if="error" class="error" role="alert">{{error}}</p><div class="heading-actions action-row"><button type="button" class="secondary" :disabled="busy" @click="deletingCompany=null">Cancelar</button><button type="submit" class="danger" :disabled="busy||deleteName!==deletingCompany.name">{{busy?'Excluindo…':'Excluir definitivamente'}}</button></div></form></section>
  </main>
 </div>
-<div v-else class="shell planned-shell">
+<div v-else class="shell planned-shell" :class="{'has-campaign-area-nav':areaTabs.length>1}">
  <header class="account-bar">
   <div class="account-identity">
    <details class="company-details">
@@ -228,8 +227,10 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
   </button>
  </header>
  <aside class="command-navigation"><button class="company-return" :disabled="busy||personnelWorking" @click="home" aria-label="Voltar às companhias">← Companhias</button><div class="workspace-label">CENTRO DE COMANDO</div><nav aria-label="Navegação principal"><button v-for="item in areaItems" :key="item[0]" :class="{active:area===item[0]}" :aria-current="area===item[0]?'page':undefined" :disabled="busy||personnelWorking" @click="navigate(item[0])"><span aria-hidden="true"><GameIcon :name="item[0]==='overview'?'command':item[0]" /></span>{{item[2]}}<NavigationBadge :status="newsForArea(item[0])" /></button></nav></aside>
+ <nav v-if="areaTabs.length>1" class="title-nav campaign-area-nav" aria-label="Áreas da seção"><div v-for="item in areaTabs" :key="item[0]" class="title-nav-item" :role="tab===item[0]?'heading':undefined" :aria-level="tab===item[0]?1:undefined"><button type="button" :class="{active:tab===item[0]}" :aria-current="tab===item[0]?'page':undefined" :disabled="busy||personnelWorking" @click="navigate(item[0])">{{item[1]}}<NavigationBadge v-if="game" :status="navigationNews.status(game.id,item[0])" /></button></div></nav>
  <main ref="scrollContainer" class="campaign-scroll" :class="{'personnel-scroll-snap':tab==='operators'&&!agendaOpen,'contract-scroll-snap':tab==='contracts'&&!agendaOpen,'operations-scroll-snap':tab==='operations'&&!agendaOpen,'world-scroll-snap':tab==='world'&&!agendaOpen}" tabindex="0" aria-label="Área da campanha">
- <div class="content"><nav v-if="areaTabs.length" class="title-nav" aria-label="Áreas da seção"><div v-for="item in areaTabs" :key="item[0]" class="title-nav-item" :role="tab===item[0]?'heading':undefined" :aria-level="tab===item[0]?1:undefined"><button type="button" :class="{active:tab===item[0]}" :aria-current="tab===item[0]?'page':undefined" :disabled="busy||personnelWorking" @click="navigate(item[0])">{{item[1]}}<NavigationBadge v-if="game" :status="navigationNews.status(game.id,item[0])" /></button></div></nav><div v-if="!areaTabs.length" class="title-nav"><h1 class="title-nav-item"><span class="title-nav-label active">{{nav.find(n=>n[0]===tab)?.[2]}}</span></h1></div>
+ <div class="content">
+  <h1 v-if="!areaTabs.length" class="sr-only">{{areaItems.find(item=>item[0]===area)?.[2]}}</h1>
  <template v-if="game">
  <p v-if="game.status==='financial_crisis'" class="company-crisis" role="status">Atenção financeira · Revise o caixa e os compromissos em Finanças.</p>
  <div v-if="tab==='overview'" class="command-overview">
@@ -323,14 +324,33 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
 </template>
 
 <style scoped>
+.planned-shell.has-campaign-area-nav{
+ grid-template-rows:auto auto minmax(0,1fr) auto auto;
+ grid-template-areas:"account" "area-tabs" "campaign" "turn" "navigation";
+}
+.planned-shell>.campaign-area-nav{
+ grid-area:area-tabs;
+ width:100%;
+ max-width:1080px;
+ min-width:0;
+ margin:0 auto;
+ padding-inline:20px;
+}
+@media(min-width:1000px){
+ .planned-shell.has-campaign-area-nav{
+  grid-template-rows:auto auto minmax(0,1fr) auto;
+  grid-template-areas:"navigation account" "navigation area-tabs" "navigation campaign" "navigation turn";
+ }
+ .planned-shell>.campaign-area-nav{padding-inline:38px}
+}
 @media(max-width:759px){
  .personnel-scroll-snap,.contract-scroll-snap,
  .operations-scroll-snap,.world-scroll-snap{
   container-type:size;
   scroll-snap-type:y proximity;
  }
- .contract-scroll-snap>.content>.title-nav{
-  scroll-snap-align:start;
+ :global(.contract-scroll-snap:has(.mission-planner)){
+  scroll-snap-type:none;
  }
  .personnel-scroll-snap :deep(.personnel-directory .operator-card[data-action-card]),
  .contract-scroll-snap :deep(.contract-snap-item),
