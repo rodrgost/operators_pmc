@@ -8,8 +8,8 @@ const requestId=z.string().min(1).max(100).regex(/^[a-zA-Z0-9_-]+$/);
 const id=z.string().min(1).max(180);
 const weeks=z.union([z.literal(4),z.literal(8),z.literal(12)]);
 const base={requestId,expectedVersion:z.number().int().nonnegative()};
-export const hireSchema=z.object({...base,candidateId:id,weeks}).strict();
-export const renewSchema=z.object({...base,weeks}).strict();
+export const hireSchema=z.object({...base,candidateId:id,weeks:weeks.optional()}).strict();
+export const renewSchema=z.object({...base,weeks:weeks.optional()}).strict();
 export const activitySchema=z.object({...base,type:z.enum(['rest','training','recovery']),attribute:z.enum(['combat','stealth','technical','perception','endurance','leadership']).default('combat')}).strict();
 export const commandSchema=z.object(base).strict();
 export const memberSchema=z.object({...base,operatorId:id}).strict();
@@ -73,8 +73,11 @@ export async function ensurePersonnel(db:Database,id:string,owner:string,digest:
 export function personnelProjection(g:Campaign,p:Personnel,l?:Logistics){
  const routine=baseRoutine(p,g.state.turn+1);
  const resting=new Set(routine.resting),training=new Set(routine.training.flat());
- const operators=p.operators.map(op=>({id:op.id,baseActivity:resting.has(op.id)?'rest':training.has(op.id)?'team_training':null,...JSON.parse(op.profile_json),health:op.health,injurySeverity:injurySeverity(op.health),shakenTurns:shockTurnsRemaining(JSON.parse(op.profile_json),g.state.turn),fatigue:op.fatigue,recoveryTurns:Math.ceil((100-op.health)/(l?logisticsConfig.infirmaryHealing[moduleLevel(l,'infirmary')-1]:recoveryHealthPerTurn)),trainingEstimates:l?Object.fromEntries(['combat','stealth','technical','perception','endurance','leadership'].map(attribute=>[attribute,trainingEstimate(l,op,attribute,g.state.turn)])):null,restTurns:op.fatigue>0?restTurns(op.fatigue):0,morale:op.morale,loyalty:op.loyalty,hiredTurn:op.hired_turn,availability:availability(p,op,g.state.turn),employment:employment(p,op.id,g.state.turn)??null,lastEmployment:p.contracts.filter(c=>c.operator_id===op.id).sort((a,b)=>b.end_turn-a.end_turn)[0]??null,arrearsCents:p.contracts.filter(c=>c.operator_id===op.id).reduce((n,c)=>n+c.arrears_cents,0),minimumTreatmentEndTurn:l?.activities.find(a=>a.operator_id===op.id&&a.status==='active'&&a.kind==='recovery')?.minimum_end_turn??null,reservation:p.reservations.find(r=>r.operator_id===op.id)??null}));
- return {restFatiguePerTurn,recoveryHealthPerTurn:l?logisticsConfig.infirmaryHealing[moduleLevel(l,'infirmary')-1]:recoveryHealthPerTurn,squadNameSuggestions:catalog.squadNames,stateVersion:g.stateVersion,currentTurn:g.state.turn,operators,candidates:p.candidates.filter(c=>!c.hired).map(c=>({id:c.id,...JSON.parse(c.profile_json),salaryCents:c.salary_cents,signingBonusCents:c.bonus_cents,expiresTurn:(c.week+1)*28})),squads:p.squads.filter(s=>!JSON.parse(s.directives_json).disbanded).map(s=>squadProjection(p,s,g.state.turn)),familiarity:p.familiarity,capacity:moduleCapacity(l,'administration'),facilityRules:l?{trainingCostCents:logisticsConfig.trainingCostCents,treatmentCostCents:logisticsConfig.treatmentCostCents,activityTurns:logisticsConfig.trainingTurns,seriousRecoveryTurns:logisticsConfig.seriousRecoveryTurns}:null,trainingCapacity:l?moduleCapacity(l,'training'):null,recoveryCapacity:l?moduleCapacity(l,'infirmary'):null,trainingProgress:l?.progress??[],headquartersArrearsCents:l?.headquarters.arrears_cents??0,employed:operators.filter(o=>o.employment).length,weeklySalaryCents:p.contracts.filter(c=>c.status==='active'&&c.start_turn<=g.state.turn&&c.end_turn>g.state.turn).reduce((n,c)=>n+c.salary_cents,0),arrearsCents:p.contracts.reduce((n,c)=>n+c.arrears_cents,0),nextMarketTurn:(Math.floor(g.state.turn/28)+1)*28};
+ const operators=p.operators.map(op=>{
+  const contract=employment(p,op.id,g.state.turn);
+  return {id:op.id,baseActivity:resting.has(op.id)?'rest':training.has(op.id)?'team_training':null,...JSON.parse(op.profile_json),health:op.health,injurySeverity:injurySeverity(op.health),shakenTurns:shockTurnsRemaining(JSON.parse(op.profile_json),g.state.turn),fatigue:op.fatigue,recoveryTurns:Math.ceil((100-op.health)/(l?logisticsConfig.infirmaryHealing[moduleLevel(l,'infirmary')-1]:recoveryHealthPerTurn)),trainingEstimates:l?Object.fromEntries(['combat','stealth','technical','perception','endurance','leadership'].map(attribute=>[attribute,trainingEstimate(l,op,attribute,g.state.turn)])):null,restTurns:op.fatigue>0?restTurns(op.fatigue):0,morale:op.morale,loyalty:op.loyalty,hiredTurn:op.hired_turn,availability:availability(p,op,g.state.turn),employment:contract?{...contract,end_turn:null}:null,lastEmployment:p.contracts.filter(c=>c.operator_id===op.id).sort((a,b)=>b.start_turn-a.start_turn)[0]??null,arrearsCents:p.contracts.filter(c=>c.operator_id===op.id).reduce((n,c)=>n+c.arrears_cents,0),minimumTreatmentEndTurn:l?.activities.find(a=>a.operator_id===op.id&&a.status==='active'&&a.kind==='recovery')?.minimum_end_turn??null,reservation:p.reservations.find(r=>r.operator_id===op.id)??null};
+ });
+ return {restFatiguePerTurn,recoveryHealthPerTurn:l?logisticsConfig.infirmaryHealing[moduleLevel(l,'infirmary')-1]:recoveryHealthPerTurn,squadNameSuggestions:catalog.squadNames,stateVersion:g.stateVersion,currentTurn:g.state.turn,operators,candidates:p.candidates.filter(c=>!c.hired).map(c=>({id:c.id,...JSON.parse(c.profile_json),salaryCents:c.salary_cents,signingBonusCents:c.bonus_cents,expiresTurn:(c.week+1)*28})),squads:p.squads.filter(s=>!JSON.parse(s.directives_json).disbanded).map(s=>squadProjection(p,s,g.state.turn)),familiarity:p.familiarity,capacity:moduleCapacity(l,'administration'),facilityRules:l?{trainingCostCents:logisticsConfig.trainingCostCents,treatmentCostCents:logisticsConfig.treatmentCostCents,activityTurns:logisticsConfig.trainingTurns,seriousRecoveryTurns:logisticsConfig.seriousRecoveryTurns}:null,trainingCapacity:l?moduleCapacity(l,'training'):null,recoveryCapacity:l?moduleCapacity(l,'infirmary'):null,trainingProgress:l?.progress??[],headquartersArrearsCents:l?.headquarters.arrears_cents??0,employed:operators.filter(o=>o.employment).length,weeklySalaryCents:p.contracts.filter(c=>c.status==='active'&&c.start_turn<=g.state.turn).reduce((n,c)=>n+c.salary_cents,0),arrearsCents:p.contracts.reduce((n,c)=>n+c.arrears_cents,0),nextMarketTurn:(Math.floor(g.state.turn/28)+1)*28};
 }
 function assert(condition:unknown,code:string,message:string):asserts condition{if(!condition)throw new ApiError(422,code,message);}
 export async function personnelAction(db:Database,id:string,owner:string,kind:string,target:string|undefined,command:any,digest:Digest){
@@ -91,6 +94,7 @@ export async function personnelAction(db:Database,id:string,owner:string,kind:st
   let activityUndone=false,refundedCents=0,dueTurn:number|undefined;
   const op=(operatorId:string)=>{const found=p.operators.find(o=>o.id===operatorId);assert(found,'OPERATOR_NOT_FOUND','Operador não encontrado nesta campanha.');return found;};
   const active=(operatorId:string)=>{op(operatorId);assert(employment(p,operatorId,g.state.turn),'EMPLOYMENT_REQUIRED','Operador sem vínculo ativo.');};
+  // Legacy SQL requires end_turn > start_turn; active employment is governed by status.
   if(kind==='hire'){
    const c=p.candidates.find(c=>c.id===command.candidateId&&!c.hired);assert(c,'CANDIDATE_UNAVAILABLE','Candidato indisponível ou oferta expirada.');
    assert(p.contracts.filter(c=>c.status==='active').length<moduleCapacity(l,'administration'),'CAPACITY','Capacidade administrativa atingida.');
@@ -100,16 +104,35 @@ export async function personnelAction(db:Database,id:string,owner:string,kind:st
    profile.level=Math.min(profile.level,maximumCandidateLevel);
    profile.xp=0;
    p.operators.push({id:entityId,profile_json:JSON.stringify(profile),health:balance.initialHealth,fatigue:balance.initialFatigue,morale:balance.initialMorale,loyalty:balance.initialLoyalty,hired_turn:g.state.turn});
-   p.contracts.push({id:'employment-'+command.requestId,operator_id:entityId,salary_cents:c.salary_cents,start_turn:g.state.turn,end_turn:g.state.turn+command.weeks*28,next_pay_turn:g.state.turn+28,arrears_cents:0,status:'active'});
+   p.contracts.push({id:'employment-'+command.requestId,operator_id:entityId,salary_cents:c.salary_cents,start_turn:g.state.turn,end_turn:g.state.turn+1,next_pay_turn:g.state.turn+28,arrears_cents:0,status:'active'});
    next.state.cashCents-=c.bonus_cents;ledger.push({sourceId:'hire:'+command.requestId,entryType:'signing_bonus',turn:g.state.turn,amountCents:-c.bonus_cents});
   }else if(kind==='renew'){
    op(target!);assert(!p.contracts.some(c=>c.operator_id===target&&c.arrears_cents>0),'SALARY_ARREARS','Quite as dívidas salariais antes de renovar.');
    const existing=employment(p,target!,g.state.turn);
-   if(existing)existing.end_turn+=command.weeks*28;
-   else {const previous=p.contracts.filter(c=>c.operator_id===target).sort((a,b)=>b.end_turn-a.end_turn)[0];assert(previous,'EMPLOYMENT_REQUIRED','Vínculo anterior não encontrado.');
+   if(!existing){const previous=p.contracts.filter(c=>c.operator_id===target).sort((a,b)=>b.start_turn-a.start_turn)[0];assert(previous?.status==='expired','EMPLOYMENT_REQUIRED','Somente vínculos expirados no sistema anterior podem ser reativados.');
     assert(p.contracts.filter(c=>c.status==='active').length<moduleCapacity(l,'administration'),'CAPACITY','Capacidade administrativa atingida.');
-    p.contracts.push({id:'employment-'+command.requestId,operator_id:target,salary_cents:previous.salary_cents,start_turn:g.state.turn,end_turn:g.state.turn+command.weeks*28,next_pay_turn:g.state.turn+28,arrears_cents:0,status:'active'});
+    p.contracts.push({id:'employment-'+command.requestId,operator_id:target,salary_cents:previous.salary_cents,start_turn:g.state.turn,end_turn:g.state.turn+1,next_pay_turn:g.state.turn+28,arrears_cents:0,status:'active'});
    }
+  }else if(kind==='dismiss'){
+   active(target!);
+   assert(!p.reservations.some(r=>r.operator_id===target),'OPERATOR_BUSY','Conclua a missão ou encerre a atividade antes de dispensar o operador.');
+   const membership=p.members.find(m=>m.operator_id===target);
+   const pending=await db.prepare(`SELECT 1 FROM online_pending_orders
+    WHERE game_id=? AND status='pending' AND (
+     (scope='personnel' AND target=?) OR
+     (scope='personnel' AND target=? AND kind LIKE 'squad_%') OR
+     json_extract(command_json,'$.operatorId')=? OR
+     EXISTS (SELECT 1 FROM json_each(command_json,'$.memberIds') WHERE value=?) OR
+     EXISTS (SELECT 1 FROM json_each(command_json,'$.reinforcementIds') WHERE value=?)
+    ) LIMIT 1`).bind(id,target,membership?.squad_id??null,target,target,target).first();
+   assert(!pending,'PENDING_ORDER_CONFLICT','Remova as ordens agendadas que envolvem este operador ou sua equipe antes de dispensá-lo.');
+   const contract=employment(p,target!,g.state.turn);
+   contract.status='dismissed';
+   contract.end_turn=Math.max(contract.start_turn+1,g.state.turn);
+   p.members=p.members.filter(m=>m.operator_id!==target);
+   const squad=p.squads.find(s=>s.id===membership?.squad_id);
+   if(squad?.leader_id===target)squad.leader_id=null;
+   if(squad?.deputy_id===target)squad.deputy_id=null;
   }else if(['squad_create','squad_update','squad_member_add','squad_member_remove','squad_delete'].includes(kind)){
    const s=kind==='squad_create'?{id:'squad-'+command.requestId}:p.squads.find(s=>s.id===target);assert(s,'SQUAD_NOT_FOUND','Equipe não encontrada.');entityId=s.id;
    assert(!s.directives_json||!JSON.parse(s.directives_json).disbanded,'SQUAD_NOT_FOUND','Equipe não encontrada.');
@@ -180,14 +203,13 @@ export async function personnelAction(db:Database,id:string,owner:string,kind:st
     const minimum=type==='recovery'&&l&&injurySeverity(o.health)==='serious'?logisticsConfig.seriousRecoveryTurns:0;
     const healing=l?logisticsConfig.infirmaryHealing[moduleLevel(l,'infirmary')-1]:recoveryHealthPerTurn;
     const duration=type==='rest'?restTurns(o.fatigue):type==='recovery'?Math.max(minimum,Math.ceil((100-o.health)/healing)):l?logisticsConfig.trainingTurns:balance.activityTurns;
-    const c=employment(p,operatorId,g.state.turn);assert(c.end_turn>=g.state.turn+duration,'CONTRACT_TOO_SHORT','Renove o vínculo antes de iniciar esta atividade.');
     p.reservations.push({operator_id:operatorId,kind:type,source_id:command.requestId,start_turn:g.state.turn,end_turn:g.state.turn+duration});
     dueTurn=g.state.turn+duration;
     if(l){const previous=l.activities.find(a=>a.operator_id===operatorId);const activity={operator_id:operatorId,request_id:command.requestId,kind:type,attribute:command.attribute??'combat',started_turn:g.state.turn,minimum_end_turn:g.state.turn+minimum,status:'active'};if(previous)Object.assign(previous,activity);else l.activities.push(activity);}
    }
   }else throw new ApiError(404,'NOT_FOUND','Comando não encontrado.');
-  const actionResult={...projection(next),action:kind,operatorId:['hire','renew','activity','activity_cancel'].includes(kind)?entityId:undefined,squadId:kind.startsWith('squad_')?entityId:undefined,dueTurn,...(kind==='activity_cancel'?{activityUndone,refundedCents}:{})};
-  const title=kind==='hire'?'Operador contratado':kind==='renew'?'Vínculo renovado':kind==='squad_training'?'Treino conjunto iniciado':kind.startsWith('squad_')?'Equipe atualizada':kind==='activity_cancel'?(activityUndone?'Atividade desfeita':'Atividade interrompida'):'Atividade iniciada';
+  const actionResult={...projection(next),action:kind,operatorId:['hire','renew','dismiss','activity','activity_cancel'].includes(kind)?entityId:undefined,squadId:kind.startsWith('squad_')?entityId:undefined,dueTurn,...(kind==='activity_cancel'?{activityUndone,refundedCents}:{})};
+  const title=kind==='hire'?'Operador contratado':kind==='renew'?'Vínculo por prazo indeterminado':kind==='dismiss'?'Operador dispensado':kind==='squad_training'?'Treino conjunto iniciado':kind.startsWith('squad_')?'Equipe atualizada':kind==='activity_cancel'?(activityUndone?'Atividade desfeita':'Atividade interrompida'):'Atividade iniciada';
   history.push({id:'action:'+command.requestId,turn:g.state.turn,event_type:kind,title,data_json:JSON.stringify({operatorId:actionResult.operatorId,squadId:actionResult.squadId,command})});
   if(await mutate(db,g,next,(guard,args)=>[
    ...personnelWrites(db,g,p,guard,args,ledger,history),...(l?logisticsWrites(db,g,l,guard,args):[]),

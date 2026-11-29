@@ -258,6 +258,7 @@ export async function handleApi(request:Request,env:{DB:Database},execution:'que
    if(request.method==='POST'||request.method==='PATCH'||request.method==='DELETE'){
     const body=await request.json();
     if(path[2]==='recruitment'&&path[3]==='hire')return json(await personnelAction(db,id,owner,'hire',undefined,hireSchema.parse(body),digest),201);
+    if(request.method==='POST'&&path.length===5&&path[2]==='operators'&&path[4]==='dismiss')return json(await personnelAction(db,id,owner,'dismiss',path[3],commandSchema.parse(body),digest));
     if(path[2]==='operators'&&path[4]==='renew-contract')return json(await personnelAction(db,id,owner,'renew',path[3],renewSchema.parse(body),digest));
     if(path[2]==='operators'&&path[4]==='activities'&&path[5]==='cancel')return json(await personnelAction(db,id,owner,'activity_cancel',path[3],commandSchema.parse(body),digest));
     if(path[2]==='operators'&&path[4]==='activities')return json(await personnelAction(db,id,owner,'activity',path[3],activitySchema.parse(body),digest));

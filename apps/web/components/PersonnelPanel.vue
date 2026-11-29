@@ -7,7 +7,7 @@ const dateAt=(turn:number|null|undefined,includeYear=false)=>formatCampaignTurn(
 const navigationNews=useNavigationNews()
 const missionContext=useState<any>('mission-preparation',()=>null)
 const emit=defineEmits(['changed','processing'])
-const data=ref<any>({operators:[],candidates:[],squads:[],familiarity:[]}),busy=ref(false),error=ref(''),notice=ref(''),weeks=ref(4),confirmation=ref<any>(null),selected=ref<any>(null),history=ref<any[]>([])
+const data=ref<any>({operators:[],candidates:[],squads:[],familiarity:[]}),busy=ref(false),error=ref(''),notice=ref(''),confirmation=ref<any>(null),selected=ref<any>(null),history=ref<any[]>([])
 const pendingStore=useState<Record<string,any>>('personnel-commands',()=>({}))
 const pending=computed({get:()=>pendingStore.value[props.game.id]??null,set:(value:any)=>{pendingStore.value={...pendingStore.value,[props.game.id]:value}}})
 const comparisonOpen=ref(false)
@@ -69,22 +69,24 @@ const assignedTeams=computed(()=>{
  return teams
 })
 const scheduled=(target:string)=>(data.value.pendingOrders??[]).filter((o:any)=>o.target===target)
-type OperatorView=RosterAction|'profile'|'cancel'
+type OperatorView=RosterAction|'profile'|'cancel'|'dismiss'|'reactivate'
 const operatorView=ref<OperatorView>('profile')
-const actionLabels:Record<OperatorView,string>={profile:'Ficha do operador',renew:'Renovar vínculo',recovery:'Tratar',rest:'Descansar',cancel:'Gerenciar atividade'}
+const actionLabels:Record<OperatorView,string>={profile:'Ficha do operador',reactivate:'Reativar vínculo',dismiss:'Dispensar operador',recovery:'Tratar',rest:'Descansar',cancel:'Gerenciar atividade'}
 const activityLabels:Record<string,string>={rest:'Descanso',recovery:'Tratamento',training:'Treino'}
 function recoveryDuration(operator:any){
  const minimum=operator.injurySeverity==='serious'?data.value.facilityRules?.seriousRecoveryTurns??0:0
  return Math.max(operator.recoveryTurns,minimum)
 }
 const rosterActions=computed(()=>new Map<string,RosterAction|null>(data.value.operators.map((operator:any)=>[
- operator.id,rosterRecommendation(operator,data.value.currentTurn,recoveryDuration(operator),scheduled(operator.id).length>0),
+ operator.id,rosterRecommendation(operator,scheduled(operator.id).length>0),
 ])))
 const operatorOptions=computed<OperatorView[]>(()=>{
  const operator=selected.value
  if(!operator)return []
- const options:OperatorView[]=['renew']
+ const options:OperatorView[]=[]
+ if(!operator.employment&&operator.lastEmployment?.status==='expired')options.push('reactivate')
  if(operator.employment){
+  options.push('dismiss')
   if(operator.health<100)options.push('recovery')
   if(operator.fatigue>0)options.push('rest')
  }
@@ -97,7 +99,6 @@ function operatorStatus(operator:any){
  if(!operator.employment)return ''
  if(operator.baseActivity==='team_training')return 'Treino em equipe'
  if(operator.baseActivity==='rest')return 'Descanso automático'
- if(action==='renew')return 'Vínculo até '+dateAt(operator.employment.end_turn)
  if(action==='recovery'||action==='rest')return 'Duração prevista · '+formatCampaignDuration(action==='rest'?operator.restTurns:recoveryDuration(operator))
  return ''
 }
@@ -134,7 +135,8 @@ function commandNotice(response:any){
   return response.refundedCents?'Atividade desfeita. Estorno de '+money(response.refundedCents)+'.':'Atividade desfeita.'
  }
  if(['activity','squad_training'].includes(response.action))return 'Atividade iniciada. Conclusão prevista para '+dateAt(response.dueTurn)+'.'
- if(response.action==='renew')return 'Vínculo renovado, sem passagem de tempo.'
+ if(response.action==='renew')return 'Vínculo reativado por prazo indeterminado.'
+ if(response.action==='dismiss')return 'Operador dispensado. A vaga foi liberada.'
  if(response.action==='squad_delete')return 'Equipe desfeita. Os operadores continuam na companhia.'
  return 'Equipe salva. A organização é imediata e não avança o relógio.'
 }
@@ -210,7 +212,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     <article v-for="o in group.operators" :key="o.id" data-action-card :id="'personnel-o-'+o.id" class="panel operator-card" :data-operator-level="Math.min(o.level,maximumOperatorLevel)">
      <OperatorCardIdentity :person="o" :specialty="specs[o.specialization]" show-xp><CardNews :game-id="game.id" :news-key="'operators.roster:'+o.id" :label="o.name" /></OperatorCardIdentity>
      <div class="roster-state">
-      <StateBadge :status="o.availability" :label="o.employment?states[o.availability]||'Indisponível':'Vínculo encerrado'" />
+      <StateBadge :status="o.availability" :label="o.employment?states[o.availability]||'Indisponível':o.lastEmployment?.status==='dismissed'?'Dispensado':'Vínculo encerrado'" />
       <span v-if="o.shakenTurns>0">Abalado · {{formatCampaignDuration(o.shakenTurns)}}</span>
       <span v-if="scheduled(o.id).length">Ordem agendada</span>
      </div>
@@ -238,7 +240,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
         <p>{{specs[o.specialization]}}<template v-if="o.callsign"> · {{o.callsign}}</template></p>
         <OperatorRank :level="o.level" :xp="o.xp" show-xp />
         <PendingOrderNotice :orders="scheduled(o.id)" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
-        <p v-if="o.employment">{{money(o.employment.salary_cents)}} / semana · próximo salário {{dateAt(o.employment.next_pay_turn)}}<br>Vínculo até {{dateAt(o.employment.end_turn)}}</p>
+        <p v-if="o.employment">{{money(o.employment.salary_cents)}} / semana · próximo salário {{dateAt(o.employment.next_pay_turn)}}<br>Vínculo por prazo indeterminado</p>
         <p v-if="o.reservation&&o.reservation.kind!=='mission'">{{activityLabels[o.reservation.kind]}} · conclusão prevista para {{dateAt(o.reservation.end_turn)}}</p>
         <div class="action-row">
          <button v-for="option in operatorOptions" :key="option" type="button" class="secondary" :disabled="locked" @click="details(o,option)">{{actionLabels[option]}}</button>
@@ -257,22 +259,20 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
        </template>
 
        <template v-else>
-        <template v-if="operatorView==='renew'">
-         <p v-if="o.employment">Vínculo atual até {{dateAt(o.employment.end_turn)}}.</p>
-         <p v-else>Vínculo encerrado.</p>
-         <p v-if="o.arrearsCents" class="debit">Quite {{money(o.arrearsCents)}} em salários antes de renovar.</p>
-         <p v-else-if="!o.employment&&data.employed>=data.capacity">Limite de vínculos atingido.</p>
-         <label class="personnel-label">Duração
-          <select v-model.number="weeks" :disabled="locked"><option :value="4">4 semanas</option><option :value="8">8 semanas</option><option :value="12">12 semanas</option></select>
-         </label>
-         <p>Novo prazo · {{dateAt((o.employment?.end_turn??data.currentTurn)+weeks*28)}} · sem bônus.</p>
+        <template v-if="operatorView==='dismiss'">
+         <p>Dispensar {{o.name}} agora? Isso libera a vaga e remove o operador da equipe. O histórico e os salários em atraso são preservados.</p>
+         <p v-if="o.reservation||scheduled(o.id).length">Conclua a missão ou encerre as atividades e ordens agendadas antes de dispensar.</p>
+        </template>
+        <template v-else-if="operatorView==='reactivate'">
+         <p>Reativar {{o.name}} por prazo indeterminado, sem novo bônus de contratação?</p>
+         <p v-if="o.arrearsCents" class="debit">Quite {{money(o.arrearsCents)}} em salários antes de reativar.</p>
+         <p v-else-if="data.employed>=data.capacity">Limite de vínculos atingido.</p>
         </template>
         <template v-else-if="operatorView==='rest'||operatorView==='recovery'">
          <p v-if="operatorView==='rest'">Fadiga {{o.fatigue}}/100 · duração {{formatCampaignDuration(o.restTurns)}} · sem custo.</p>
          <p v-else>Saúde {{o.health}}/100 · duração {{formatCampaignDuration(recoveryDuration(o))}} · {{data.facilityRules?.treatmentCostCents?money(data.facilityRules.treatmentCostCents):'sem custo'}}.</p>
          <p v-if="operatorView==='recovery'&&o.injurySeverity==='serious'&&data.facilityRules">Tratamento mínimo de {{formatCampaignDuration(data.facilityRules.seriousRecoveryTurns)}}.</p>
          <p v-if="o.reservation||scheduled(o.id).length">Há uma atividade, missão ou ordem em aberto para este operador.</p>
-         <p v-else-if="o.employment.end_turn<data.currentTurn+(operatorView==='rest'?o.restTurns:recoveryDuration(o))">Renove o vínculo antes de iniciar esta atividade.</p>
          <p v-else>Conclusão estimada em {{dateAt(data.currentTurn+(operatorView==='rest'?o.restTurns:recoveryDuration(o)))}}.</p>
         </template>
         <template v-else-if="operatorView==='cancel'&&o.reservation">
@@ -281,8 +281,9 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
          <p v-else-if="!canUndo(o)">A interrupção preserva os ganhos obtidos, sem reembolso.</p>
         </template>
         <div class="action-row">
-         <button v-if="operatorView==='renew'" type="button" class="primary" :disabled="locked||!!o.arrearsCents||(!o.employment&&data.employed>=data.capacity)" @click="run('/operators/'+o.id+'/renew-contract',{weeks})">Confirmar renovação</button>
-         <button v-else-if="operatorView==='rest'||operatorView==='recovery'" type="button" class="primary" :disabled="locked||!!o.reservation||!!scheduled(o.id).length||o.employment.end_turn<data.currentTurn+(operatorView==='rest'?o.restTurns:recoveryDuration(o))" @click="run('/operators/'+o.id+'/activities',{type:operatorView})">{{operatorView==='rest'?'Confirmar descanso':'Confirmar tratamento'}}</button>
+         <button v-if="operatorView==='dismiss'" type="button" class="primary" :disabled="locked||!!o.reservation||!!scheduled(o.id).length" @click="run('/operators/'+o.id+'/dismiss',{})">Confirmar dispensa</button>
+         <button v-else-if="operatorView==='reactivate'" type="button" class="primary" :disabled="locked||!!o.arrearsCents||data.employed>=data.capacity" @click="run('/operators/'+o.id+'/renew-contract',{})">Confirmar reativação</button>
+         <button v-else-if="operatorView==='rest'||operatorView==='recovery'" type="button" class="primary" :disabled="locked||!!o.reservation||!!scheduled(o.id).length" @click="run('/operators/'+o.id+'/activities',{type:operatorView})">{{operatorView==='rest'?'Confirmar descanso':'Confirmar tratamento'}}</button>
          <button v-else-if="operatorView==='cancel'&&o.reservation" type="button" class="primary" :disabled="locked||!!scheduled(o.id).length||(!canUndo(o)&&(o.minimumTreatmentEndTurn??0)>data.currentTurn)" @click="run('/operators/'+o.id+'/activities/cancel',{})">{{canUndo(o)?(isJointTraining(o)?'Desfazer treino conjunto':'Desfazer atividade'):'Interromper atividade'}}</button>
          <button type="button" class="secondary" :disabled="busy" @click="details(o)">Voltar à ficha</button>
         </div>
@@ -312,7 +313,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
      <span v-if="fitWeights.length"><small>Adequação à missão</small><strong>{{missionFitScore(fitWeights,c.attributes)}}/100</strong></span>
     </div>
     <div class="candidate-actions action-row">
-     <button type="button" class="primary" :disabled="locked||!!c.scheduledOrderId||game.cashCents<c.signingBonusCents||data.employed>=data.capacity" @click="navigationNews.markRead(game.id,'operators.recruitment:'+c.id);confirmation={candidate:c,weeks}" :aria-expanded="confirmation?.candidate.id===c.id">{{c.scheduledOrderId?'Contratação agendada':'Revisar contratação'}}</button>
+     <button type="button" class="primary" :disabled="locked||!!c.scheduledOrderId||game.cashCents<c.signingBonusCents||data.employed>=data.capacity" @click="navigationNews.markRead(game.id,'operators.recruitment:'+c.id);confirmation={candidate:c}" :aria-expanded="confirmation?.candidate.id===c.id">{{c.scheduledOrderId?'Contratação agendada':'Revisar contratação'}}</button>
      <button type="button" class="secondary compare-toggle" :disabled="comparison.length>=2&&!comparisonIds.includes(c.id)" :aria-pressed="comparisonIds.includes(c.id)" :aria-label="(comparisonIds.includes(c.id)?'Remover da comparação: ':'Comparar ')+c.name" @click="compareCandidate(c.id)">{{comparisonIds.includes(c.id)?'Selecionado':'Comparar'}}</button>
     </div>
     <p v-if="!c.scheduledOrderId&&(data.employed>=data.capacity||game.cashCents<c.signingBonusCents)" class="form-hint">{{data.employed>=data.capacity?'Limite de vínculos atingido.':'Caixa insuficiente para o bônus.'}}</p>
@@ -323,7 +324,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
      <p v-if="fitWeights.length">A adequação usa os atributos da missão e serve para comparar perfis. O resultado também depende da equipe e das condições da operação.</p>
     </details>
     <PendingOrderNotice :orders="hireOrders(c.id)" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
-    <FocusDialog v-if="confirmation?.candidate.id===c.id&&!c.scheduledOrderId" title="Revisar contratação" :busy="busy" :error="error" @close="confirmation=null"><section class="inline-action hire-confirm"><label class="personnel-label">Duração do vínculo<select v-model.number="confirmation.weeks" :disabled="locked"><option :value="4">4 semanas</option><option :value="8">8 semanas</option><option :value="12">12 semanas</option></select></label><h3>Contratar {{confirmation.candidate.name}}?</h3><p>O bônus de {{money(confirmation.candidate.signingBonusCents)}} será cobrado ao confirmar o avanço. Salário: {{money(confirmation.candidate.salaryCents)}} por semana durante {{confirmation.weeks}} semanas. Compromisso total: {{money(confirmation.candidate.signingBonusCents+confirmation.candidate.salaryCents*confirmation.weeks)}}.</p><p>Saldo previsto após confirmação: {{money(game.cashCents-confirmation.candidate.signingBonusCents)}}.</p><div class="personnel-actions"><button class="primary" :disabled="locked" @click="run('/recruitment/hire',{candidateId:confirmation.candidate.id,weeks:confirmation.weeks})">Agendar contratação</button><button class="secondary" :disabled="locked" @click="confirmation=null">Cancelar</button></div></section></FocusDialog><small v-if="game.cashCents<c.signingBonusCents">Caixa insuficiente para assinatura.</small><small v-else-if="data.employed>=data.capacity">Capacidade administrativa atingida.</small>
+    <FocusDialog v-if="confirmation?.candidate.id===c.id&&!c.scheduledOrderId" title="Revisar contratação" :busy="busy" :error="error" @close="confirmation=null"><section class="inline-action hire-confirm"><h3>Contratar {{confirmation.candidate.name}}?</h3><p>O bônus de {{money(confirmation.candidate.signingBonusCents)}} será cobrado ao confirmar o avanço. Salário: {{money(confirmation.candidate.salaryCents)}} por semana. Vínculo por prazo indeterminado.</p><p>Saldo previsto após confirmação: {{money(game.cashCents-confirmation.candidate.signingBonusCents)}}.</p><div class="personnel-actions"><button class="primary" :disabled="locked" @click="run('/recruitment/hire',{candidateId:confirmation.candidate.id})">Agendar contratação</button><button class="secondary" :disabled="locked" @click="confirmation=null">Cancelar</button></div></section></FocusDialog><small v-if="game.cashCents<c.signingBonusCents">Caixa insuficiente para assinatura.</small><small v-else-if="data.employed>=data.capacity">Capacidade administrativa atingida.</small>
    </article>
   </div>
  </section>

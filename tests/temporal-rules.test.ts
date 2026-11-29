@@ -36,7 +36,7 @@ it('renovação, aceite e cancelamento são imediatos, sem custo de tempo, e ret
   const renewed=await s.call(s.path+'/operators/'+op.id+'/renew-contract',body);
   expect(renewed.data).toMatchObject({action:'renew',currentTurn:4});expect(renewed.data.queued).toBeUndefined();
   expect((await s.call(s.path+'/operators/'+op.id+'/renew-contract',body)).data).toEqual(renewed.data);
-  expect((await s.people()).operators[0].employment.end_turn).toBe(op.employment.end_turn+112);
+  expect((await s.people()).operators[0].employment.end_turn).toBeNull();
   const acceptBody={requestId:'accept',expectedVersion:(await s.state()).stateVersion};
   const accepted=await s.call(s.path+'/contracts/'+s.contract.id+'/accept',acceptBody);
   expect(accepted.data).toMatchObject({action:'accept',currentTurn:4});
@@ -179,11 +179,11 @@ it('ordens administrativas antigas mantêm confirmação e retry, sem perda de d
   expect((await s.call(s.path+'/contracts/'+s.contract.id+'/accept',body)).data).toEqual(old);
  }finally{s.db.close()}
 });
-it('cancelar contrato com envio planejado exige remover a ordem; renovar vínculo não bloqueia o plano',async()=>{
+it('cancelar contrato com envio planejado exige remover a ordem; dispensar operador escalado exige remover a ordem',async()=>{
  const s=await fixture();try{
   await s.action('/contracts/'+s.contract.id+'/accept','accept');await s.action('/contracts/'+s.contract.id+'/start','start',s.plan);
   expect((await s.action('/contracts/'+s.contract.id+'/cancel','cancel')).data.code).toBe('PENDING_ORDER_CONFLICT');
-  expect((await s.action('/operators/'+s.ids[0]+'/renew-contract','renew',{weeks:4})).data.action).toBe('renew');
+  expect((await s.action('/operators/'+s.ids[0]+'/dismiss','dismiss')).data.code).toBe('PENDING_ORDER_CONFLICT');
   expect((await s.pass('launch')).data.status).toBe('completed');
  }finally{s.db.close()}
 });

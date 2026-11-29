@@ -56,7 +56,7 @@ it('pessoal: mercado determinístico, contratação idempotente e projeção sem
   expect((await a.call(a.path+'/personnel',undefined,'intruder')).status).toBe(404);
  }finally{a.db.close();b.db.close()}
 });
-it('pessoal: salários reconciliam ledger, renovação preserva salário e mercado expira em 28',async()=>{
+it('pessoal: salários reconciliam ledger, vínculo permanece ativo e mercado expira em 28',async()=>{
  const s=await campaign();try{
   const old=await view(s);const hired=await hire(s);expect(hired.status).toBe(201);
   const initial=(await view(s)).operators[0],salary=initial.employment.salary_cents;
@@ -69,16 +69,21 @@ it('pessoal: salários reconciliam ledger, renovação preserva salário e merca
   const renew={requestId:'renew',expectedVersion:current.stateVersion,weeks:4};
   expect((await s.call(s.path+'/operators/'+initial.id+'/renew-contract',renew)).status).toBe(200);
   expect((await s.call(s.path+'/operators/'+initial.id+'/renew-contract',renew)).status).toBe(200);
-  expect((await view(s)).operators[0].employment.end_turn).toBe(224);
+  expect((await view(s)).operators[0].employment.end_turn).toBeNull();
  }finally{s.db.close()}
 });
-it('pessoal: último salário é pago uma vez e contrato expirado pode ser renovado',async()=>{
+it('pessoal: salário segue após o prazo legado e a dispensa encerra novas cobranças',async()=>{
  const s=await campaign();try{
-  await hire(s);for(let i=0;i<4;i++)expect((await advance(s,28,'week-'+i)).data.status).toBe('completed');
-  const p=await view(s),op=p.operators[0];expect(op.availability).toBe('contract_pending');
+  await hire(s);s.db.prepare('UPDATE online_employment SET end_turn=1 WHERE game_id=?').run(s.g.id);for(let i=0;i<4;i++)expect((await advance(s,28,'week-'+i)).data.status).toBe('completed');
+  const p=await view(s),op=p.operators[0];expect(op.employment.end_turn).toBeNull();
   expect((await s.call(s.path+'/finances/ledger')).data.filter((e:any)=>e.entryType==='salary_payment')).toHaveLength(4);
-  expect((await s.call(s.path+'/operators/'+op.id+'/renew-contract',{requestId:'renew-expired',expectedVersion:p.stateVersion,weeks:8})).status).toBe(200);
-  expect((await view(s)).operators[0].employment.end_turn).toBe(336);
+  const url=s.path+'/operators/'+op.id+'/dismiss',command={requestId:'dismiss',expectedVersion:p.stateVersion};
+  const result=await s.call(url,command);
+  expect(result.data).toMatchObject({action:'dismiss',operatorId:op.id,currentTurn:112});
+  expect((await s.call(url,command)).data).toEqual(result.data);
+  expect(await view(s)).toMatchObject({employed:0,weeklySalaryCents:0,operators:[{employment:null,lastEmployment:{status:'dismissed'}}]});
+  await advance(s,28,'after-dismiss');
+  expect((await s.call(s.path+'/finances/ledger')).data.filter((e:any)=>e.entryType==='salary_payment')).toHaveLength(4);
  }finally{s.db.close()}
 });
 it('pessoal: falta de caixa cria dívida sem débito fictício; quitação posterior é única',async()=>{
