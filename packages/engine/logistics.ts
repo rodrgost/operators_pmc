@@ -39,9 +39,9 @@ export function stageEquipment(l:Logistics,missionId:string,stage:number,type:st
   const specialist=crew.some(a=>JSON.parse(a.snapshot_json).specialization===rule.specialization)?1.2:1;
   const factor=item.quality*(k.condition/100)*(k.supplies/100)*specialist/(1+duplicate);
   if(rule.stages.includes(stage)){
-   if(rule.types.includes(type))capacity+=rule.capacityBonus*factor;
-   if(item.category==='medical')injuryReduction+=0.15*factor;
-   if(item.category==='logistics')fatigueReduction+=factor;
+   if(rule.types.some(compatibleType=>compatibleType===type))capacity+=rule.capacityBonus*factor;
+   if(rule.injuryReduction)injuryReduction+=rule.injuryReduction*factor;
+   if(rule.fatigueReduction)fatigueReduction+=rule.fatigueReduction*factor;
   }
   k.condition=Math.max(0,k.condition-config.stageWear);k.supplies=Math.max(0,k.supplies-config.stageConsumption);used.push({id:k.id,name:item.name,category:item.category,condition:k.condition,supplies:k.supplies});
  }

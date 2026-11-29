@@ -167,7 +167,8 @@
         2
       ],
       "types": [],
-      "capacityBonus": 0
+      "capacityBonus": 0,
+      "injuryReduction": 0.15
     },
     {
       "id": "technical",
@@ -214,7 +215,8 @@
         3
       ],
       "types": [],
-      "capacityBonus": 0
+      "capacityBonus": 0,
+      "fatigueReduction": 1
     }
   ],
   "requirements": {
