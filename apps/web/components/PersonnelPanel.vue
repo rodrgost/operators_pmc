@@ -11,7 +11,7 @@ const data=ref<any>({operators:[],candidates:[],squads:[],familiarity:[]}),busy=
 const pendingStore=useState<Record<string,any>>('personnel-commands',()=>({}))
 const pending=computed({get:()=>pendingStore.value[props.game.id]??null,set:(value:any)=>{pendingStore.value={...pendingStore.value,[props.game.id]:value}}})
 const comparisonOpen=ref(false)
-const specialty=ref(''),candidateSort=ref('salary'),search=ref(''),filtersOpen=ref(false),onlyCandidates=ref(false),comparisonIds=ref<string[]>([])
+const specialty=ref(''),candidateSort=ref('salary'),search=ref(''),onlyCandidates=ref(false),comparisonIds=ref<string[]>([])
 const candidates=computed(()=>candidateList(data.value.candidates,specialty.value,candidateSort.value,search.value))
 const routes=useState<Record<string,string>>('campaign-sections',()=>({}))
 const activeScope=useState('campaign-active-scope',()=> 'overview')
@@ -19,7 +19,6 @@ function applyDestination(section:string|undefined){
  onlyCandidates.value=section==='recruitment'
  search.value=''
  specialty.value=''
- filtersOpen.value=false
 }
 watch([()=>routes.value.operators,activeScope],([section,active],previous)=>{
  if(active==='operators'&&(section!==previous?.[0]||!previous?.[1]))applyDestination(section)
@@ -168,20 +167,23 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 <div class="personnel" :aria-busy="busy" @click.capture="captureAction($event)">
  <ActionFeedback :target="feedbackTarget" section="operators" :turn="game.currentTurn" v-model:error="error" v-model:notice="notice" />
  <div v-if="pending&&!busy" class="panel"><p>Há um comando aguardando confirmação. Repetir consulta a mesma solicitação.</p><button class="primary action-block" @click="run(pending.path,pending.body,pending.method)">Repetir comando</button></div>
- <div class="personnel-summary"><span>{{data.employed||0}} / {{data.capacity||12}} vínculos ativos</span><span>{{money(data.weeklySalaryCents||0)}} / semana</span><span v-if="data.arrearsCents" class="debit">Em atraso: {{money(data.arrearsCents)}}</span></div>
+ <p v-if="data.arrearsCents" class="debit">Em atraso: {{money(data.arrearsCents)}}</p>
+ <details class="card-list-options">
+  <summary>Busca e ações <NavigationBadge :status="navigationNews.status(game.id,'operators.recruitment')" /><small v-if="onlyCandidates">Só candidatos</small><small v-else-if="search.trim()||specialty">Filtros ativos</small></summary>
+ <div class="personnel-summary"><span>{{data.employed||0}} / {{data.capacity||12}} vínculos ativos</span><span>{{money(data.weeklySalaryCents||0)}} / semana</span></div>
  <div class="recruitment-toolbar personnel-toolbar">
   <input v-model="search" type="search" aria-label="Buscar operadores e candidatos" placeholder="Nome ou codinome">
-  <button type="button" class="secondary" :aria-expanded="filtersOpen" aria-controls="personnel-filters" @click="filtersOpen=!filtersOpen">Filtros{{specialty?' (1)':''}}</button>
  </div>
  <div class="personnel-tools action-row">
-  <button type="button" class="secondary candidate-only" :aria-pressed="onlyCandidates" @click="onlyCandidates=!onlyCandidates">Só candidatos <NavigationBadge :status="navigationNews.status(game.id,'operators.recruitment')" /></button>
+  <button type="button" class="secondary candidate-only" :aria-pressed="onlyCandidates" @click="onlyCandidates=!onlyCandidates">{{onlyCandidates?'Ver efetivo e candidatos':'Só candidatos'}} <NavigationBadge :status="navigationNews.status(game.id,'operators.recruitment')" /></button>
   <button v-if="!onlyCandidates" type="button" class="secondary" :disabled="locked" @click="edit()">Nova equipe</button>
  </div>
- <div v-show="filtersOpen" id="personnel-filters" class="company-filters">
+ <div class="company-filters">
   <label class="personnel-label">Especialidade<select v-model="specialty"><option value="">Todas</option><option v-for="(label,key) in specs" :key="key" :value="key">{{label}}</option></select></label>
   <label class="personnel-label">Ordenar candidatos<select v-model="candidateSort"><option value="salary">Menor salário</option><option value="bonus">Menor bônus</option><option value="level">Maior nível</option><option value="leadership">Maior liderança</option></select></label>
   <button v-if="specialty||search.trim()" type="button" class="secondary action-block" @click="search='';specialty=''">Limpar busca e filtros</button>
  </div>
+ </details>
  <section v-if="!onlyCandidates" class="personnel-directory" aria-labelledby="personnel-roster">
   <h2 id="personnel-roster">Efetivo <NavigationBadge :status="navigationNews.status(game.id,'operators.roster')" /></h2>
   <PendingOrderNotice :orders="(data.pendingOrders??[]).filter((order:any)=>order.kind==='squad_create')" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />

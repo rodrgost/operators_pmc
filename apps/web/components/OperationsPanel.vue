@@ -127,7 +127,6 @@ const visibleMissions=computed(()=>data.value.missions.filter((mission:any)=>{
 }))
 const boardStatuses=['available','accepted','rival_active']
 const statusFilter=ref('board'),search=ref('')
-const filtersOpen=ref(false)
 const activeFilters=computed(()=>Number(!!filter.value)+Number(statusFilter.value!=='board'))
 const intelContract=ref<any>(null),departure=ref<any>(null)
 const equipmentIds=ref<string[]>([])
@@ -523,15 +522,16 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     <button type="button" class="secondary action-block" @click="emit('clear-agenda-contract')">{{selectedContract?'Voltar à preparação':'Ver lista de contratos'}}</button>
    </div>
    <template v-else>
-   <div class="contract-toolbar">
-    <input v-model="search" type="search" aria-label="Buscar contratos" placeholder="Buscar contratos">
-    <button type="button" class="secondary" :aria-expanded="filtersOpen" aria-controls="contract-filters" @click="filtersOpen=!filtersOpen">Filtros{{activeFilters?' ('+activeFilters+')':''}}</button>
-   </div>
    <div v-if="regionId" class="contract-region">
     <span>{{regionName||data.contracts.find((c:any)=>c.regionId===regionId)?.regionName||'País selecionado'}}</span>
     <button type="button" class="secondary action-block" @click="emit('clear-region')">Ver todos os países</button>
    </div>
-   <div v-show="filtersOpen" id="contract-filters" class="contract-filters">
+   <details class="card-list-options">
+    <summary>Busca e filtros{{activeFilters?' ('+activeFilters+')':''}}</summary>
+   <div class="contract-toolbar">
+    <input v-model="search" type="search" aria-label="Buscar contratos" placeholder="Buscar contratos">
+   </div>
+   <div class="contract-filters">
     <label class="personnel-label">Situação
      <select v-model="statusFilter">
       <option value="board">Disponíveis, aceitos e com rivais</option><option value="all">Todas as situações</option><option value="available">Disponíveis</option><option value="accepted">Aceitos</option><option value="active">Missões da companhia</option><option value="rival_active">Em execução por rival</option>
@@ -539,6 +539,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     </label>
     <label class="personnel-label">Tipo<GameLabelSelect v-model="filter" kind="mission" all="Todos os tipos" /></label>
    </div>
+   </details>
    </template>
 
   <section v-if="!visibleContracts.length" class="empty action-empty"><h3>Nenhum contrato encontrado</h3><template v-if="search||filter||regionId||statusFilter!=='board'"><p>Tente ampliar os filtros para consultar outras ofertas.</p><button class="secondary" :disabled="locked" @click="search='';filter='';statusFilter='board';emit('clear-region')">Limpar filtros →</button></template><template v-else><p>Novas ofertas chegam em {{dateAt(nextCampaignWeek(game.currentTurn))}}. Enquanto isso, prepare os operadores, a equipe e os kits.</p><button class="secondary" :disabled="locked" @click="emit('navigate','overview')">Preparar companhia →</button></template></section>
