@@ -67,8 +67,9 @@ export function equipmentStageEffects<T extends StageKit>(equipment:readonly T[]
   const beforeInjury=cappedInjury(injuryReduction),beforeFatigue=cappedFatigue(fatigueReduction)
   let kitCapacity=0
   if(rule.stages.includes(stage)){
-   if(rule.types.some(compatibleType=>compatibleType===type))kitCapacity=rule.capacityBonus*factor
-   injuryReduction+=(rule.injuryReduction??0)*factor
+   const compatible=rule.types.some(compatibleType=>compatibleType===type)
+   if(compatible)kitCapacity=rule.capacityBonus*factor
+   if(compatible||rule.types.length===0)injuryReduction+=(rule.injuryReduction??0)*factor
    fatigueReduction+=(rule.fatigueReduction??0)*factor
   }
   capacity+=kitCapacity

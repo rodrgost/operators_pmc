@@ -40,7 +40,6 @@ const contributions=computed(()=>{
    </div>
   </dl>
   <p><strong>Acaso</strong> <span v-if="changedOutcome">{{outcomes[assessment.baseOutcome]}} → {{outcomes[assessment.rolledOutcome]}}</span><span v-else>Sem mudança no desfecho</span></p>
-  <p v-if="assessment.complication" class="negative"><strong>Complicação</strong> Um integrante perdeu saúde.</p>
   <details v-if="Object.keys(assessment.skillSpecialists).length" class="factor-specialists">
    <summary>Quem mais contribuiu por habilidade</summary>
    <dl class="factor-list">

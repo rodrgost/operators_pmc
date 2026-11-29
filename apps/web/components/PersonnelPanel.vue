@@ -74,7 +74,7 @@ const operatorView=ref<OperatorView>('profile')
 const actionLabels:Record<OperatorView,string>={profile:'Ficha do operador',renew:'Renovar vínculo',recovery:'Tratar',rest:'Descansar',cancel:'Gerenciar atividade'}
 const activityLabels:Record<string,string>={rest:'Descanso',recovery:'Tratamento',training:'Treino'}
 function recoveryDuration(operator:any){
- const minimum=operator.health<25?data.value.facilityRules?.seriousRecoveryTurns??0:0
+ const minimum=operator.injurySeverity==='serious'?data.value.facilityRules?.seriousRecoveryTurns??0:0
  return Math.max(operator.recoveryTurns,minimum)
 }
 const rosterActions=computed(()=>new Map<string,RosterAction|null>(data.value.operators.map((operator:any)=>[
@@ -211,12 +211,14 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
      <OperatorCardIdentity :person="o" :specialty="specs[o.specialization]" show-xp><CardNews :game-id="game.id" :news-key="'operators.roster:'+o.id" :label="o.name" /></OperatorCardIdentity>
      <div class="roster-state">
       <StateBadge :status="o.availability" :label="o.employment?states[o.availability]||'Indisponível':'Vínculo encerrado'" />
+      <span v-if="o.shakenTurns>0">Abalado · {{formatCampaignDuration(o.shakenTurns)}}</span>
       <span v-if="scheduled(o.id).length">Ordem agendada</span>
      </div>
      <div class="roster-facts">
       <dl class="roster-vitals">
-       <div><dt>Saúde</dt><dd>{{o.health}}/100</dd></div>
+       <div><dt>Saúde</dt><dd>{{o.health}}/100<span v-if="o.injurySeverity"> · {{o.injurySeverity==='serious'?'Ferimento grave':'Ferimento leve'}}</span></dd></div>
        <div><dt>Fadiga</dt><dd>{{o.fatigue}}/100</dd></div>
+       <div v-if="o.fatigue>0&&!o.reservation&&o.employment"><dt>Descanso completo</dt><dd>{{formatCampaignDuration(o.restTurns)}}</dd></div>
       </dl>
       <div class="operator-highlights"><span v-for="attribute in strongest(o)" :key="attribute.label">{{attribute.label}} <strong>{{attribute.value}}</strong></span></div>
      </div>
@@ -268,7 +270,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
         <template v-else-if="operatorView==='rest'||operatorView==='recovery'">
          <p v-if="operatorView==='rest'">Fadiga {{o.fatigue}}/100 · duração {{formatCampaignDuration(o.restTurns)}} · sem custo.</p>
          <p v-else>Saúde {{o.health}}/100 · duração {{formatCampaignDuration(recoveryDuration(o))}} · {{data.facilityRules?.treatmentCostCents?money(data.facilityRules.treatmentCostCents):'sem custo'}}.</p>
-         <p v-if="operatorView==='recovery'&&o.health<25&&data.facilityRules">Tratamento mínimo de {{formatCampaignDuration(data.facilityRules.seriousRecoveryTurns)}}.</p>
+         <p v-if="operatorView==='recovery'&&o.injurySeverity==='serious'&&data.facilityRules">Tratamento mínimo de {{formatCampaignDuration(data.facilityRules.seriousRecoveryTurns)}}.</p>
          <p v-if="o.reservation||scheduled(o.id).length">Há uma atividade, missão ou ordem em aberto para este operador.</p>
          <p v-else-if="o.employment.end_turn<data.currentTurn+(operatorView==='rest'?o.restTurns:recoveryDuration(o))">Renove o vínculo antes de iniciar esta atividade.</p>
          <p v-else>Conclusão estimada em {{dateAt(data.currentTurn+(operatorView==='rest'?o.restTurns:recoveryDuration(o)))}}.</p>

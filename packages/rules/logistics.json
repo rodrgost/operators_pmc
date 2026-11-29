@@ -139,7 +139,8 @@
         "extraction",
         "rescue"
       ],
-      "capacityBonus": 6
+      "capacityBonus": 6,
+      "injuryReduction": 0.1
     },
     {
       "id": "recon",
