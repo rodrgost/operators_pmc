@@ -733,14 +733,16 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .contract-snap-item,.contract-track,.operation-card{min-width:0}
 .operation-summary-only>.panel{margin:0}
 .contract-track{
- display:grid;
- grid-template-columns:repeat(2,minmax(0,100%));
+ display:flex;
+ inline-size:100%;
  overflow-x:auto;
  overscroll-behavior-x:contain;
  scroll-snap-type:x mandatory;
  scrollbar-width:none;
 }
 .contract-track>.panel{
+ box-sizing:border-box;
+ flex:0 0 100%;
  min-width:0;
  margin:0;
  scroll-snap-align:start;

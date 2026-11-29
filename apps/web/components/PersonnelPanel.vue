@@ -401,6 +401,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .personnel-directory .operator-card{gap:var(--space-2)}
 .personnel-card-profile{display:grid;gap:var(--space-1);min-width:0}
 .personnel-card-profile h4,.personnel-card-profile p,.roster-group-name,.personnel-card-profile dl,.squad-controls dl{margin:0}
+.personnel-card-profile .personnel-attributes{grid-template-columns:repeat(2,minmax(0,1fr))}
 .personnel-card-profile h4{font-size:var(--text-caption)}
 .personnel-card-profile p{font-size:var(--text-caption);color:#b6c9d1}
 .personnel-card-profile dt,.squad-controls dt{min-width:0;overflow-wrap:anywhere}
