@@ -105,13 +105,13 @@ const statusNames:any={rival_active:'Em execução por rival',rival_completed:'C
 const orderedReports=computed(()=>[...reports.value].sort((a,b)=>b.turn-a.turn||Number(b.id.split(':').at(-1))-Number(a.id.split(':').at(-1))))
 const closingReport=computed(()=>orderedReports.value.find(report=>report.paymentCents!==undefined))
 const closingCash=computed(()=>selectedMission.value?missionCashImpact(selectedMission.value.id,props.ledger??[]):null)
-const returnCrew=computed<{operatorId:string;name:string;availability?:string;health?:number;fatigue?:number;morale?:number}[]>(()=>closingReport.value?.crewAtReturn??[])
+const returnCrew=computed<{operatorId:string;name:string;availability?:string;shakenTurns?:number;injurySeverity?:string;health?:number;fatigue?:number;morale?:number}[]>(()=>closingReport.value?.crewAtReturn??[])
 const readyAtReturn=computed(()=>returnCrew.value.filter(operator=>operator.availability==='available').length)
 const progressReports=computed(()=>orderedReports.value.filter(report=>report!==closingReport.value).map(report=>({
  ...report,heading:missionReportTitle(report.title),result:missionReportOutcome(report.outcome),reason:missionStageReason(report),
 })))
 const executionReport=computed(()=>progressReports.value.find(report=>report.stageIndex===2&&['success','partial','failure','complication'].includes(report.outcome)))
-const closingReason=computed(()=>closingReport.value?missionClosingReason(
+const closingReason=computed(()=>closingReport.value?.shockWithdrawal?'A equipe se retirou após o abalo.':closingReport.value?missionClosingReason(
  closingReport.value,executionReport.value,progressReports.value.find(report=>report.outcome==='returning'),
 ):'')
 function diplomaticSummary(contract:any){
@@ -579,7 +579,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
   <details v-if="returnCrew.length" class="card-details">
    <summary>Equipe no retorno</summary>
    <MissionSnapshot v-for="operator in returnCrew" :key="operator.operatorId"
-    :name="operator.name" :caption="operator.availability?availabilityLabels[operator.availability]:undefined" :metrics="missionCrewMetrics(operator)" />
+    :name="operator.name" :caption="[operator.injurySeverity==='serious'?'Ferimento grave':undefined,operator.shakenTurns?'Abalado por '+formatCampaignDuration(operator.shakenTurns):undefined,operator.availability?availabilityLabels[operator.availability]:undefined].filter(Boolean).join(' · ')" :metrics="missionCrewMetrics(operator)" />
   </details>
   <details v-if="closingReport.evacuationChoice" class="card-details">
    <summary>Decisão de evacuação</summary>
@@ -608,10 +608,12 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
    <p v-if="report.stageDescription">{{report.stageDescription}}</p>
    <p v-if="report.reason"><strong>Motivo</strong> {{report.reason}}</p>
    <p>{{formatCampaignReport(report.description)}}</p>
+   <p v-if="report.injury"><strong>{{report.injury.severity==='serious'?'Ferimento grave':'Ferimento leve'}}</strong> · {{report.injury.name}} · −{{report.injury.damage}} de saúde</p>
+   <p v-if="report.shock?.length"><strong>Abalo após o ferimento grave</strong> · {{report.shock.map((operator:any)=>operator.name).join(', ')}} · {{formatCampaignDuration(report.shock[0].turns)}}</p>
    <MissionReportFactors v-if="report.assessment" :assessment="report.assessment" />
    <div v-if="report.conditions?.length">
     <h4>Equipe após a etapa</h4>
-    <MissionSnapshot v-for="operator in report.conditions" :key="operator.operatorId" :name="operator.name" :metrics="missionCrewMetrics(operator)" />
+    <MissionSnapshot v-for="operator in report.conditions" :key="operator.operatorId" :name="operator.name" :caption="operator.fatigueGained>0?'+'+operator.fatigueGained+' de fadiga na etapa':undefined" :metrics="missionCrewMetrics(operator)" />
    </div>
    <p v-if="report.transport">{{report.transport.name}} · −{{report.transport.fatigueReduction}} de fadiga · condição {{report.transport.condition}}%</p>
    <div v-if="report.equipment?.length">

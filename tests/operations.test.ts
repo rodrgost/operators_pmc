@@ -4,6 +4,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {it,expect,vi} from 'vitest';
 import {setupImmediate as setup,setup as setupQueued} from './online-helpers.ts';
+import {emptyOperations,operationsTurn,type Operations} from "../packages/engine/operations.ts";
+import {emptyPersonnel,shockTurnsRemaining,type Personnel} from "../packages/engine/personnel.ts";
 async function fixture(hook?:(sql:string,args:any[])=>void,type='security',db?:DatabaseSync){
  const s=setup(hook,db),g=(await s.call('/games',{requestId:'create',name:'Mission PMC',seed:'missions'})).data,path='/games/'+g.id;
  async function data(){return (await s.call(path+'/personnel')).data}
@@ -330,4 +332,40 @@ it('evacuação: partida reaberta preserva decisão e produz o mesmo resultado e
  }
  try{expect(await play('batch')).toEqual(await play('single'));}
  finally{rmSync(directory,{recursive:true,force:true});}
+});
+
+it('operações: abalo gera decisão de retirada e expira nos turnos seguintes',async()=>{
+ const p=emptyPersonnel(),o=emptyOperations();
+ const attributes={combat:90,stealth:90,technical:90,perception:90,endurance:90,leadership:90};
+ for(const id of ['a','b']){
+  const profile={name:id,level:1,xp:0,specialization:'assault',attributes,traits:[]};
+  p.operators.push({id,profile_json:JSON.stringify(profile),health:100,fatigue:0,morale:100});
+  p.contracts.push({operator_id:id,status:'active',start_turn:0,end_turn:100});
+  p.reservations.push({operator_id:id,kind:'mission',source_id:'m',end_turn:10});
+  o.assignments.push({mission_id:'m',operator_id:id,snapshot_json:JSON.stringify(profile)});
+ }
+ o.contracts.push({id:'c',type:'security',title:'Teste',difficulty:1,risk:50,status:'active',reward_cents:10000});
+ o.missions.push({
+  id:'m',contract_id:'c',leader_id:'a',status:'active',stage_due_turn:1,stage_index:0,
+  delays:0,success_points:0,completed_stages:0,advance_cents:0,
+  directives_json:JSON.stringify({posture:'balanced',priority:'objective',riskTolerance:'high',withdrawalPolicy:'normal'}),
+ });
+ const fixed=async()=>('80000000'+'00000000'+'0001'+'0000'+'0'.repeat(40));
+ const run=(turn:number,operations:Operations,personnel:Personnel)=>operationsTurn(operations,personnel,turn,0,0,'seed',fixed);
+ const hit=await run(1,o,p);
+ expect(JSON.parse(hit.reports[0].summary_json)).toMatchObject({
+  injury:{operatorId:'b',severity:'serious',damage:32},
+  shock:[{operatorId:'a',turns:4}],
+  conditions:[{fatigueGained:5},{fatigueGained:5}],
+ });
+ const leader=hit.personnel.operators[0];
+ expect(leader.morale).toBe(92);
+ expect(shockTurnsRemaining(JSON.parse(leader.profile_json),5)).toBe(0);
+ const pending=await run(2,hit.operations,hit.personnel);
+ expect(pending.critical).toBe(true);
+ expect(pending.operations.decisions[0]).toMatchObject({status:'pending',fallback_action:'withdraw'});
+ const retiring=await run(4,pending.operations,pending.personnel);
+ expect(retiring.operations.missions[0].status).toBe('returning');
+ const closed=await run(5,retiring.operations,retiring.personnel);
+ expect(JSON.parse(closed.reports[0].summary_json)).toMatchObject({outcome:'withdrawn',shockWithdrawal:true});
 });

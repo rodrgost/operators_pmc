@@ -11,7 +11,7 @@
   "signingSalaryFactor": 1,
   "activityTurns": 4,
   "restFatigue": 20,
-  "recoveryHealth": 10,
+  "recoveryHealth": 16,
   "trainingFatigue": 8,
   "familiarityGain": 2,
   "routineFamiliarityGain": 1,
@@ -38,7 +38,7 @@
   "initialFatigue": 0,
   "initialMorale": 80,
   "initialLoyalty": 60,
-  "minimumHealth": 40,
+  "minimumHealth": 70,
   "exhaustionFatigue": 80,
   "paidMorale": 2,
   "paidLoyalty": 1

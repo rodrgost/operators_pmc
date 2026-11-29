@@ -6,7 +6,7 @@ import {useMissionVehicle} from './garage.ts';
 import {stageEquipment,returnEquipment,type Logistics} from './logistics.ts';
 import config from '../rules/operations.json' with {type:'json'};
 import {countries,organizations} from '../rules/index.ts';
-import {availability,employment,type Personnel,type Digest} from './personnel.ts';
+import {availability,employment,injurySeverity,shockTurnsRemaining,type Personnel,type Digest} from './personnel.ts';
 export {config};
 // Acceptance starts a separate two-day mobilization window. Older saves retain their deadline.
 export const mobilizationTurns=config.mobilizationTurns;
@@ -23,6 +23,15 @@ export const evacuationDecision={
   {id:'complete_partial',label:'Encerrar com sucesso parcial',consequence:'A missão termina no turno em que a ordem é aplicada, com pagamento proporcional. A disponibilidade segue as condições dos operadores.'},
  ],
 };
+export const shockDecision={
+ title:'Equipe abalada',
+ description:'Uma parte da equipe está abalada após um ferimento grave. Decida se a equipe continua com cautela ou inicia a retirada.',
+ options:[
+  {id:'safer',label:'Continuar com cautela',consequence:'A equipe reduz a exposição e segue com o desempenho afetado pelo abalo.'},
+  {id:'withdraw',label:'Retirar a equipe',consequence:'A equipe retorna e encerra a operação.'},
+ ],
+};
+export const isShockDecision=(decision:any)=>decision?.id?.startsWith('shock-decision-');
 export function isEvacuationDecision(decision:any){return decision?.fallback_action==='complete_partial';}
 export async function offers(seed:string,week:number,digest:Digest,difficultyProfile:DifficultyProfile=NORMAL_V1){return Promise.all(config.templates.map(async(t,i)=>{
  const h=await digest([seed,config.version,'offers',week,t.type]);const n=(o:number,m:number)=>parseInt(h.slice(o,o+4),16)%m;
@@ -79,9 +88,10 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
   }:undefined;
   const crewAtReturn=p.operators.filter(op=>ids.includes(op.id)).map(op=>({
    operatorId:op.id,name:JSON.parse(op.profile_json).name,availability:availability(p,op,turn),
-   health:op.health,fatigue:op.fatigue,morale:op.morale,
+   health:op.health,injurySeverity:injurySeverity(op.health),fatigue:op.fatigue,morale:op.morale,shakenTurns:shockTurnsRemaining(JSON.parse(op.profile_json),turn),
   }));
-  report(m,status,earlyPartial?'Missão encerrada com sucesso parcial':status==='completed'?'Missão concluída':status==='withdrawn'?'Retirada concluída':'Missão fracassada',earlyPartial?'A equipe encerrou a evacuação com parte do objetivo cumprida.':reportNarrative(status,[m.id,turn,'final']),{}, {earlyPartial,successPoints:m.success_points,requiredSuccessPoints:config.minimumSuccessPoints,maximumSuccessPoints:config.stages.length*2,rewardCents:c.reward_cents,paymentCents:payment,reputationDelta:reputation-previousReputation,reputationAfter:reputation,totalPaidCents:m.paid_cents,advanceCents:m.advance_cents,crewAtReturn,evacuationChoice,promotions:promotions.length?promotions:undefined});
+  const shockWithdrawal=o.decisions.some(d=>d.mission_id===m.id&&isShockDecision(d)&&d.chosen_action==='withdraw'&&d.status==='resolved');
+  report(m,status,earlyPartial?'Missão encerrada com sucesso parcial':status==='completed'?'Missão concluída':status==='withdrawn'?'Retirada concluída':'Missão fracassada',earlyPartial?'A equipe encerrou a evacuação com parte do objetivo cumprida.':reportNarrative(status,[m.id,turn,'final']),{}, {earlyPartial,successPoints:m.success_points,requiredSuccessPoints:config.minimumSuccessPoints,maximumSuccessPoints:config.stages.length*2,rewardCents:c.reward_cents,paymentCents:payment,reputationDelta:reputation-previousReputation,reputationAfter:reputation,totalPaidCents:m.paid_cents,advanceCents:m.advance_cents,crewAtReturn,evacuationChoice,shockWithdrawal,promotions:promotions.length?promotions:undefined});
   event('mission_'+status,status==='completed'?'Missão concluída':status==='withdrawn'?'Equipe retornou':'Missão fracassada',c.title+' · consulte o relatório.',true);
  }
  for(const c of o.contracts)if(['available','accepted'].includes(c.status)&&contractDeadline(c)<=turn){const accepted=c.status==='accepted';c.status='expired';event('contract_expired',accepted?'Prazo de mobilização encerrado':'Oferta expirada',c.title);}
@@ -90,7 +100,7 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
   if(m.status==='returning'){if(m.stage_due_turn<=turn)finish(m,'withdrawn');continue;}
   const c=o.contracts.find(c=>c.id===m.contract_id),crew=o.assignments.filter(a=>a.mission_id===m.id),directives=JSON.parse(m.directives_json);
   const operators=crew.map(a=>({assignment:a,op:p.operators.find(o=>o.id===a.operator_id)}));
-  const apt=(id:string)=>operators.some(({op})=>op?.id===id&&op.health>=config.leaderMinimumHealth&&op.fatigue<config.maximumMissionFatigue&&employment(p,id,turn));
+  const apt=(id:string)=>operators.some(({op})=>op?.id===id&&injurySeverity(op.health)!=='serious'&&op.fatigue<config.maximumMissionFatigue&&employment(p,id,turn));
   if(!apt(m.leader_id)&&m.deputy_id&&apt(m.deputy_id)){
    m.leader_id=m.deputy_id;
    const deputy=operators.find(({op})=>op.id===m.leader_id)!;
@@ -109,22 +119,42 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
   if(decision?.chosen_action==='complete_partial'){finish(m,'completed',true);continue;}
   const knowledge=intelligence?.snapshots.some(s=>s.mission_id===m.id)?perceivedRisk(intelligence,c.id,turn):null;
   const evaluatedRisk=knowledge?.evaluation??c.risk,decisionRisk=knowledge?.threshold??c.risk;
+  const underPressure=m.stage_index===2||c.risk>=config.shockPressureRisk;
+  const fitCrew=operators.filter(({op})=>injurySeverity(op.health)!=='serious');
+  const shakenCrew=fitCrew.map(({op})=>shockTurnsRemaining(JSON.parse(op.profile_json),turn)).filter(turns=>turns>0);
   const transportDelay=c.type==='extraction'&&m.success_points>=2;
+  const transportDecisionDue=m.stage_index===2&&transportDelay;
+  const needsShockDecision=underPressure&&shakenCrew.length>0&&shakenCrew.length*2>=fitCrew.length;
+  const lastShockTurn=turn+Math.max(0,...shakenCrew)-config.shockTurns;
+  const shockAlreadyDecided=o.decisions.some(d=>d.mission_id===m.id&&isShockDecision(d)&&d.status==='resolved'&&d.resolved_turn>=lastShockTurn);
+  if(!decision&&!transportDecisionDue&&needsShockDecision&&!shockAlreadyDecided){
+   o.decisions.push({id:'shock-decision-'+m.id+'-'+m.stage_index,mission_id:m.id,stage_index:m.stage_index,
+    created_turn:turn,expires_turn:turn+config.decisionTurns,
+    fallback_action:directives.withdrawalPolicy==='persistent'?'safer':'withdraw',chosen_action:null,resolved_turn:null,status:'pending'});
+   m.status='awaiting_decision';critical=true;
+   event('critical_decision','Equipe abalada',c.title+' · decida se a equipe continua ou se retira.',true);
+   report(m,'decision',shockDecision.title,shockDecision.description);
+   continue;
+  }
   if(m.stage_index===2&&!decision&&(transportDelay||decisionRisk>config.riskThresholds[directives.riskTolerance as keyof typeof config.riskThresholds]||m.success_points<2)){
    decision={id:'decision-'+m.id+'-'+m.stage_index,mission_id:m.id,stage_index:m.stage_index,created_turn:turn,expires_turn:turn+config.decisionTurns,fallback_action:transportDelay?'complete_partial':directives.withdrawalPolicy==='persistent'?'safer':'withdraw',chosen_action:null,resolved_turn:null,status:'pending'};
    const reason=transportDelay?evacuationDecision.description:decisionRisk>config.riskThresholds[directives.riskTolerance as keyof typeof config.riskThresholds]?'A exposição avaliada ultrapassou a tolerância definida no plano.':'Os resultados das etapas anteriores ficaram abaixo do necessário para prosseguir automaticamente.';
    o.decisions.push(decision);m.status='awaiting_decision';critical=true;event('critical_decision','Decisão do comandante necessária',c.title+' · escolha uma ação até T'+decision.expires_turn+'.',true);report(m,'decision',transportDelay?evacuationDecision.title:'Situação excepcional',reason,{},knowledge?{intelligence:{level:knowledge.level,stale:knowledge.stale,conflicting:knowledge.conflicting}}:{});continue;
   }
-  const equipment=logistics?stageEquipment(logistics,m.id,m.stage_index,c.type,crew):{capacity:0,injuryReduction:0,fatigueReduction:0,used:[]};
+  const equipment=logistics?stageEquipment(logistics,m.id,m.stage_index,c.type,fitCrew.map(({assignment})=>assignment)):{capacity:0,injuryReduction:0,fatigueReduction:0,used:[]};
   const t=config.templates.find(t=>t.type===c.type)!;
   let capacity=0,fullConditionScore=0;
-  const specialists=operators.map(({assignment,op})=>({profile:JSON.parse(assignment.snapshot_json),op}));
+  const specialists=operators.map(({assignment,op})=>{
+   const profile=JSON.parse(assignment.snapshot_json),current=JSON.parse(op.profile_json);
+   const levelIndex=Math.max(0,Math.min(config.fatigueReductionByLevel.length-1,(profile.level??current.level??1)-1));
+   return {profile,current,op,levelIndex,previousFatigue:op.fatigue};
+  });
   const specialistScore=([best,second=best]:number[])=>best*config.bestSpecialistWeight+second*config.secondSpecialistWeight;
   const skillSpecialists:Record<string,string[]>={};
   for(const [attribute,weight] of Object.entries(t.weights)){
-   const ranked=specialists.map(({profile,op})=>({
+   const ranked=specialists.map(({profile,current,op})=>({
     name:profile.name,
-    score:profile.attributes[attribute]*(Math.max(config.minimumConditionFactor,op.health/100)*(1-op.fatigue/config.fatigueDivisor))*(config.moraleBase+op.morale/config.moraleDivisor),
+    score:injurySeverity(op.health)==='serious'?0:profile.attributes[attribute]*(Math.max(config.minimumConditionFactor,op.health/100)*(1-op.fatigue/config.fatigueDivisor))*(config.moraleBase+op.morale/config.moraleDivisor)*(underPressure&&shockTurnsRemaining(current,turn)>0?config.shockPerformanceFactor:1),
    })).sort((a,b)=>b.score-a.score);
    const top=ranked.slice(0,2);
    skillSpecialists[attribute]=top.map(({name})=>name);
@@ -154,16 +184,47 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
   let outcome=rolledOutcome;
   const effectiveRisk=c.risk*action.risk*(profile.traits.includes('cautious')?config.cautiousTraitRisk:profile.traits.includes('impulsive')?config.impulsiveTraitRisk:1);
   const complication=complicationDraw<probability(effectiveRisk/config.riskDivisor,difficultyProfile.missionComplications);
-  const transport=logistics?useMissionVehicle(logistics.vehicles,m.id,m.stage_index,config.stages.length-1,config.stageFatigue):null;
+  const stageFatigue=config.stageFatigue[m.stage_index];
+  const transport=logistics?useMissionVehicle(logistics.vehicles,m.id,m.stage_index,config.stages.length-1,stageFatigue):null;
   const stageXp=outcome==='success'?config.xpSuccess:outcome==='partial'?config.xpPartial:0;
-  for(const {op} of operators){
-   op.fatigue=clamp(op.fatigue+config.stageFatigue-equipment.fatigueReduction-(transport?.fatigueReduction??0));
-   const profile=JSON.parse(op.profile_json);
-   if(profile.level>=config.maximumLevel)continue;
-   profile.xp+=stageXp;
-   op.profile_json=JSON.stringify(profile);
+  for(const {op,current,levelIndex,previousFatigue} of specialists){
+   const effort=Math.max(0,stageFatigue-equipment.fatigueReduction-(transport?.fatigueReduction??0));
+   op.fatigue=clamp(previousFatigue+Math.round(effort*(1-config.fatigueReductionByLevel[levelIndex])));
+   if(current.level>=config.maximumLevel)continue;
+   current.xp+=stageXp;
+   op.profile_json=JSON.stringify(current);
   }
-  if(complication){const victim=operators[parseInt(h.slice(16,20),16)%operators.length].op;victim.health=Math.max(5,victim.health-Math.max(1,Math.round((config.injuryMin+parseInt(h.slice(20,24),16)%(config.injuryMax-config.injuryMin+1))*(1-equipment.injuryReduction))));if(outcome==='success')outcome='complication';}
+  let injury:{operatorId:string;name:string;damage:number;severity:'minor'|'serious'}|undefined;
+  const shock:{operatorId:string;name:string;turns:number}[]=[];
+  if(complication){
+   const victim=specialists[parseInt(h.slice(16,20),16)%specialists.length];
+   const exposure=parseInt(h.slice(24,28),16)/0x10000;
+   if(victim.op.health>5&&exposure<1-config.injuryAvoidanceByLevel[victim.levelIndex]){
+    const severe=parseInt(h.slice(28,32),16)/0x10000<config.seriousInjuryBaseChance+effectiveRisk/config.seriousInjuryRiskDivisor;
+    const min=severe?config.seriousInjuryMin:config.injuryMin;
+    const max=severe?config.seriousInjuryMax:config.injuryMax;
+    const medic=specialists.some(({op,profile})=>profile.specialization==='medic'&&injurySeverity(op.health)!=='serious');
+    const raw=min+parseInt(h.slice(20,24),16)%(max-min+1);
+    const damage=Math.min(victim.op.health-5,Math.max(1,Math.round(raw*(1-equipment.injuryReduction)*(1-(medic?config.medicInjuryReduction:0)))));
+    const previousSeverity=injurySeverity(victim.op.health);
+    victim.op.health-=damage;
+    const severity=injurySeverity(victim.op.health)==='serious'?'serious':'minor';
+    injury={operatorId:victim.op.id,name:victim.profile.name,damage,severity};
+    if(severity==='serious'&&previousSeverity!=='serious'){
+     for(const [index,{op,profile,current,levelIndex}] of specialists.entries()){
+      if(injurySeverity(op.health)==='serious')continue;
+      const roll=parseInt(h.slice(32+index*4,36+index*4),16)/0x10000;
+      const chance=config.shockChance*(1-config.shockReductionByLevel[levelIndex]);
+      if(roll>=chance)continue;
+      current.shakenUntil=turn+config.shockTurns;
+      op.morale=clamp(op.morale-config.shockMoraleLoss);
+      op.profile_json=JSON.stringify(current);
+      shock.push({operatorId:op.id,name:profile.name,turns:config.shockTurns});
+     }
+    }
+   }
+   if(outcome==='success')outcome='complication';
+  }
   const stage=operationStage(c.type,m.stage_index);
    const name=stage?.name??config.stages[m.stage_index];
    const factors: [string,number][]=[
@@ -174,7 +235,7 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
     .filter(([,impact])=>(rolledOutcome==='success'?impact>0:impact<0)&&stageOutcome(margin-impact)!==rolledOutcome)
     .sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]))[0]?.[0];
   const assessment={skillSpecialists,conditionImpact,leaderName:profile.name,leadershipImpact,familiarityImpact,approach:action.label,approachImpact:action.capacity,kitImpact:equipment.capacity,baseOutcome,rolledOutcome,complication};
-  report(m,outcome,name+' · '+({success:'sucesso',partial:'resultado parcial',delay:'atraso',failure:'falha',complication:'complicação'}[outcome]),action.label+'. '+reportNarrative(outcome,[m.id,turn,m.stage_index,m.delays],name)+(complication&&outcome!=='complication'?' Uma complicação também afetou a saúde de um integrante.':'')+' Consulte as condições atuais da formação.',{capacity,difficulty:c.difficulty,risk:c.risk,draw,complicationDraw,utility:action.utility},{stageDescription:stage?.description,decisiveFactor,assessment,equipment:equipment.used,...(transport?{transport}:{}),conditions:operators.map(({op})=>({operatorId:op.id,name:JSON.parse(op.profile_json).name,health:op.health,fatigue:op.fatigue,morale:op.morale}))});
+  report(m,outcome,name+' · '+({success:'sucesso',partial:'resultado parcial',delay:'atraso',failure:'falha',complication:'complicação'}[outcome]),action.label+'. '+reportNarrative(outcome==='complication'?'success':outcome,[m.id,turn,m.stage_index,m.delays],name)+(complication&&!injury?' A equipe passou pela complicação sem novos ferimentos.':'')+(isShockDecision(decision)?' A equipe continuou com cautela após o abalo.':''),{capacity,difficulty:c.difficulty,risk:c.risk,draw,complicationDraw,utility:action.utility},{stageDescription:stage?.description,injury,shock,decisiveFactor,assessment,equipment:equipment.used,...(transport?{transport}:{}),conditions:specialists.map(({op,profile,previousFatigue})=>({operatorId:op.id,name:profile.name,health:op.health,fatigue:op.fatigue,fatigueGained:op.fatigue-previousFatigue,morale:op.morale}))});
   event('mission_stage','Etapa processada · '+name,c.title+' · relatório disponível.');
   if(outcome==='delay'){m.delays++;m.stage_due_turn=turn+1;continue;}
   m.success_points+=outcome==='success'||outcome==='complication'?2:outcome==='partial'?1:0;m.completed_stages++;m.stage_index++;m.stage_due_turn=turn+1;

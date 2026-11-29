@@ -58,6 +58,12 @@ export async function market(seed:string,week:number,reputation:number,digest:Di
  return uniqueCandidateNames(candidates,operators);
 }
 export function employment(p:Personnel,id:string,turn:number){return p.contracts.find(c=>c.operator_id===id&&c.status==='active'&&c.start_turn<=turn&&c.end_turn>turn)}
+export function injurySeverity(health:number){
+ return health<balance.minimumHealth?'serious':health<100?'minor':null;
+}
+export function shockTurnsRemaining(profile:{shakenUntil?:number},turn:number){
+ return Math.max(0,(profile.shakenUntil??turn)-turn);
+}
 export function availability(p:Personnel,op:any,turn:number){
  if(!employment(p,op.id,turn))return 'contract_pending';
  const reservation=p.reservations.find(r=>r.operator_id===op.id);

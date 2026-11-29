@@ -8,7 +8,7 @@ import {countries,organizations} from '../packages/rules/index.ts';
 import {type Database,type Statement,type Campaign,ApiError,mutate,getGame,projection} from './persistence.ts';
 import {ensurePersonnel,readPersonnel,personnelWrites,directives,commandSchema} from './personnel.ts';
 import {availability,employment,type Personnel,type Digest} from '../packages/engine/personnel.ts';
-import {config,contractDeadline,mobilizationTurns,offers,emptyOperations,liveStatuses,evacuationDecision,isEvacuationDecision,type Operations} from '../packages/engine/operations.ts';
+import {config,contractDeadline,mobilizationTurns,offers,emptyOperations,liveStatuses,evacuationDecision,isEvacuationDecision,shockDecision,isShockDecision,type Operations} from '../packages/engine/operations.ts';
 import {campaignDuration} from '../packages/rules/campaign-time.ts';
 const id=z.string().min(1).max(180);
 export const planSchema=z.object({squadId:id,memberIds:z.array(id).min(2).max(6),reinforcementIds:z.array(id).max(config.maxReinforcements).default([]),leaderId:id.optional(),deputyId:id.nullable().optional(),directives:directives.optional(),equipmentIds:z.array(id).max(12).default([]),vehicleId:id.nullable().optional()}).strict();
@@ -74,7 +74,7 @@ const standardDecision={
  ],
 };
 export function decisionProjection(d:any){
- const context=isEvacuationDecision(d)?evacuationDecision:standardDecision;
+ const context=isEvacuationDecision(d)?evacuationDecision:isShockDecision(d)?shockDecision:standardDecision;
  const options=context.options.map(option=>{
   if(option.id==='wait_transport')return {...option,label:`Aguardar mais ${campaignDuration(1)}`,consequence:`A equipe continua reservada por mais ${campaignDuration(1)}. A missão pode atingir o pagamento integral.`};
   if(option.id==='complete_partial')return {...option,consequence:'A missão termina quando a ordem é aplicada, com pagamento proporcional. A disponibilidade segue as condições dos operadores.'};
