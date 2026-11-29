@@ -84,7 +84,7 @@ onMounted(refresh)
      </div>
     </div>
    </div>
-   <section v-for="dossier in visibleRegions" :key="dossier.id" class="panel country-dossier" :aria-label="'Dossiê de '+dossier.name">
+   <section v-for="dossier in visibleRegions" :key="dossier.id" class="panel country-dossier" :class="{'world-region-snap':section==='regions'}" :aria-label="'Dossiê de '+dossier.name">
     <div class="country-summary">
      <OrganizationEmblem v-if="country" :id="country.id" />
      <div>
