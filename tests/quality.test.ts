@@ -27,7 +27,9 @@ async function campaign(chunk:number){const s=await fixture();let sequence=0;con
   }
  }
  await drive(6);
- for(const category of ['medical','technical','logistics'])expect((await s.action('/equipment/purchases','buy-'+category,{catalogId:category+'-1',quantity:1})).status).toBe(201);
+ for(const category of ['medical','technical'])expect((await s.action('/equipment/purchases','buy-'+category,{catalogId:category+'-1',quantity:1})).status).toBe(201);
+ const car=await s.action('/garage/purchases','buy-car',{catalogId:'car-1'});
+ expect(car.status).toBe(201);
  await drive(10);
  for(let week=0;week<12;week++){
   const turn=(await s.state()).currentTurn;p=(await s.call(s.path+'/personnel')).data;
@@ -36,9 +38,12 @@ async function campaign(chunk:number){const s=await fixture();let sequence=0;con
   for(const op of p.operators.filter((o:any)=>!o.reservation&&o.employment)){if(op.health<60||op.fatigue>=50){const r=await s.action('/operators/'+op.id+'/activities','care-'+week+'-'+op.id,{type:op.health<60?'recovery':'rest'});expect([200,422]).toContain(r.status)}}
   const inventory=(await s.call(s.path+'/equipment/inventory')).data;let services=0;
   for(const k of inventory.filter((k:any)=>k.status==='available'&&(k.condition<65||k.supplies<35))){if(services>=2)break;const kind=k.condition<65?'maintenance':'resupply',r=await s.action('/equipment/'+k.id+'/'+kind,'service-'+week+'-'+k.id);if(r.status===200)services++;else expect(r.data.code).toBe('PREPARATION_CAPACITY');}
+  const carStatus=(await s.call(s.path+'/garage')).data.fleet[0];
+  if(carStatus.ready&&carStatus.condition<65)expect((await s.action('/garage/'+carStatus.id+'/maintenance','car-service-'+week)).status).toBe(200);
+  const vehicleId=carStatus.ready&&carStatus.condition>=65?carStatus.id:null;
   p=(await s.call(s.path+'/personnel')).data;const free=p.operators.filter((o:any)=>ids.slice(0,2).includes(o.id)&&o.availability==='available'),kits=(await s.call(s.path+'/equipment/inventory')).data.filter((k:any)=>k.ready),offers=(await s.call(s.path+'/contracts')).data.filter((c:any)=>c.status==='available');
   const c=offers.find((c:any)=>c.requiredEquipment.every((category:string)=>kits.some((k:any)=>k.category===category)));
-  if(free.length===2&&c){expect((await s.action('/contracts/'+c.id+'/accept','accept-'+week)).status).toBe(200);const selected=c.requiredEquipment.map((category:string)=>kits.find((k:any)=>k.category===category).id);const start=await s.action('/contracts/'+c.id+'/start','mission-'+week,{squadId:squad,memberIds:ids.slice(0,2),reinforcementIds:[],leaderId:ids[0],deputyId:ids[1],equipmentIds:selected});expect(start.status).toBe(201);expect((await s.action('/intelligence/analyses','analysis-'+week,{targetType:'contract',targetId:c.id,topic:'risk'})).status).toBe(201)}
+  if(free.length===2&&c){expect((await s.action('/contracts/'+c.id+'/accept','accept-'+week)).status).toBe(200);const selected=c.requiredEquipment.map((category:string)=>kits.find((k:any)=>k.category===category).id);const start=await s.action('/contracts/'+c.id+'/start','mission-'+week,{squadId:squad,memberIds:ids.slice(0,2),reinforcementIds:[],leaderId:ids[0],deputyId:ids[1],equipmentIds:selected,vehicleId});expect(start.status).toBe(201);expect((await s.action('/intelligence/analyses','analysis-'+week,{targetType:'contract',targetId:c.id,topic:'risk'})).status).toBe(201)}
   const third=p.operators.find((o:any)=>o.id===ids[2]);if(third?.availability==='available'&&third.fatigue<30)expect((await s.action('/operators/'+third.id+'/activities','train-'+week,{type:'training',attribute:'leadership'})).status).toBe(200);
   await drive((week+1)*28);
  }

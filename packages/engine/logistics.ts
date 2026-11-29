@@ -1,21 +1,38 @@
 import config from '../rules/logistics.json' with {type:'json'};
+import {completeVehicleOrders,vehicleType,type Vehicle} from './garage.ts';
 import type {Personnel} from './personnel.ts';
 export {config};
-export interface Logistics {headquarters:any;modules:any[];equipment:any[];assignments:any[];progress:any[];activities:any[]}
+export interface Logistics {headquarters:any;modules:any[];equipment:any[];vehicles:Vehicle[];assignments:any[];progress:any[];activities:any[]}
 export const catalog=config.categories.flatMap(c=>[1,2,3].map(q=>({id:c.id+'-'+q,category:c.id,name:c.name+' '+['I','II','III'][q-1],quality:q,weight:c.weight,priceCents:c.priceCents*q*q,deliveryTurns:config.deliveryTurns})));
+export const purchasableKits=catalog.filter(kit=>kit.category!=='logistics');
 export const itemType=(item:any)=>catalog.find(c=>c.id===item.catalog_id)!;
 export function moduleLevel(l:Logistics|undefined,type:string){return l?.modules.find(m=>m.type===type)?.level??(type==='intelligence'?0:1)}
 export function moduleCapacity(l:Logistics|undefined,type:string){return config.modules.find(m=>m.id===type)!.capacities[moduleLevel(l,type)-(type==='intelligence'?0:1)]}
-export function equipmentLoad(l:Logistics){return l.equipment.filter(k=>k.status!=='destroyed').reduce((n,k)=>n+itemType(k).weight,0)}
+export function equipmentLoad(l:Logistics){return l.equipment.filter(k=>k.status!=='destroyed'&&(itemType(k).category!=='logistics'||k.mission_id)).reduce((n,k)=>n+itemType(k).weight,0)}
 export function weeklyMaintenance(l:Logistics){return config.modules.reduce((n,m)=>n+m.weeklyBaseCents*moduleLevel(l,m.id),0)+Math.max(0,equipmentLoad(l)-moduleCapacity(l,'depot'))*config.overflowWeeklyCents}
 export function ensureIntelligenceModule(l:Logistics){
  if(!l.modules.some(m=>m.type==='intelligence'))l.modules.push({type:'intelligence',level:0,target_level:null,due_turn:null});
 }
 export function moduleUpgradeScale(type:string,level:number){return type==='intelligence'?level+1:level;}
-export function seedLogistics(turn:number):Logistics{return {headquarters:{name:'Sede central',activated_turn:turn,arrears_cents:0,last_bill_turn:Math.floor(turn/28)*28},modules:config.modules.map(m=>({type:m.id,level:m.id==='intelligence'?0:1,target_level:null,due_turn:null})),equipment:[],assignments:[],progress:[],activities:[]}}
+export function seedLogistics(turn:number):Logistics{return {headquarters:{name:'Sede central',activated_turn:turn,arrears_cents:0,last_bill_turn:Math.floor(turn/28)*28},modules:config.modules.map(m=>({type:m.id,level:m.id==='intelligence'?0:1,target_level:null,due_turn:null})),equipment:[],vehicles:[],assignments:[],progress:[],activities:[]}}
 export function ready(k:any){return k.status==='available'&&k.condition>=config.minimumCondition&&k.supplies>=config.minimumSupplies}
 export function missionLoad(kits:any[]){return kits.reduce((n,k)=>n+itemType(k).weight,0)}
-export function missionLoadCapacity(kits:any[]){return Math.min(config.maximumMissionLoad,config.baseMissionLoad+Math.floor(kits.filter(k=>itemType(k).category==='logistics').sort((a,b)=>itemType(b).quality-itemType(a).quality).reduce((n,k,i)=>n+itemType(k).quality*config.logisticsLoadBonus/(1+i),0)))}
+export function transportLoadCapacity(catalogId?:string){
+ return Math.min(config.maximumMissionLoad,config.baseMissionLoad+(catalogId?vehicleType(catalogId)?.loadBonus??0:0))
+}
+export function retireLogisticsKits(l:Logistics,turn:number){
+ const ledger=[]
+ for(const kit of l.equipment){
+  const model=itemType(kit)
+  if(model.category!=='logistics'||kit.mission_id||kit.task==='retired')continue
+  if(kit.status==='destroyed'&&!l.assignments.some(a=>a.equipment_id===kit.id&&a.returned_turn===turn))continue
+  kit.status='destroyed'
+  kit.task='retired'
+  kit.due_turn=null
+  ledger.push({sourceId:'retire-kit:'+kit.id,entryType:'logistics_kit_refund',turn,amountCents:model.priceCents})
+ }
+ return ledger
+}
 type EquipmentService='maintenance'|'resupply'|'refurbish';
 export function isEquipmentService(task:string):task is EquipmentService{return task==='maintenance'||task==='resupply'||task==='refurbish'}
 export function serviceCost(k:any,task:EquipmentService):number{
@@ -25,27 +42,53 @@ export function serviceCost(k:any,task:EquipmentService):number{
 }
 export function logisticsStart(l:Logistics,turn:number){const events:any[]=[];
  for(const m of l.modules)if(m.target_level&&m.due_turn<=turn){m.level=m.target_level;m.target_level=null;m.due_turn=null;events.push({type:'hq_upgrade_completed',title:'Melhoria concluída',description:config.modules.find(c=>c.id===m.type)!.name+' agora no nível '+m.level+'.',important:false})}
- for(const k of l.equipment)if(k.due_turn!==null&&k.due_turn<=turn){
+ for(const k of l.equipment)if(k.due_turn!==null&&k.due_turn<=turn&&itemType(k).category!=='logistics'){
   if(k.task==='maintenance'||k.task==='refurbish')k.condition=100;
   if(k.task==='resupply'||k.task==='refurbish')k.supplies=100;
   k.status='available';k.due_turn=null;k.task=null;
   events.push({type:'equipment_ready',title:'Kit disponível',description:itemType(k).name+' liberado no depósito.',important:false});
  }
- return events;
+ return [...events,...completeVehicleOrders(l.vehicles,turn)];
+}
+type StageKit={id:string;catalog_id:string;condition:number;supplies:number}
+export function equipmentStageEffects<T extends StageKit>(equipment:readonly T[],stage:number,type:string,specializations:ReadonlySet<string>){
+ const kits=equipment.filter(k=>k.condition>0&&k.supplies>0)
+  .sort((a,b)=>itemType(b).quality-itemType(a).quality||a.id.localeCompare(b.id))
+ const counts:Record<string,number>={}
+ let capacity=0,injuryReduction=0,fatigueReduction=0
+ const cappedInjury=(value:number)=>Math.min(0.6,value)
+ const cappedFatigue=(value:number)=>Math.min(3,Math.floor(value))
+ const contributions=kits.map(kit=>{
+  const item=itemType(kit),rule=config.categories.find(c=>c.id===item.category)!
+  const duplicate=counts[item.category]??0
+  counts[item.category]=duplicate+1
+  const specialist=specializations.has(rule.specialization)?1.2:1
+  const factor=item.quality*(kit.condition/100)*(kit.supplies/100)*specialist/(1+duplicate)
+  const beforeInjury=cappedInjury(injuryReduction),beforeFatigue=cappedFatigue(fatigueReduction)
+  let kitCapacity=0
+  if(rule.stages.includes(stage)){
+   if(rule.types.some(compatibleType=>compatibleType===type))kitCapacity=rule.capacityBonus*factor
+   injuryReduction+=(rule.injuryReduction??0)*factor
+   fatigueReduction+=(rule.fatigueReduction??0)*factor
+  }
+  capacity+=kitCapacity
+  return {kit,duplicate,capacity:kitCapacity,injuryReduction:cappedInjury(injuryReduction)-beforeInjury,fatigueReduction:cappedFatigue(fatigueReduction)-beforeFatigue}
+ })
+ return {capacity,injuryReduction:cappedInjury(injuryReduction),fatigueReduction:cappedFatigue(fatigueReduction),contributions}
 }
 export function stageEquipment(l:Logistics,missionId:string,stage:number,type:string,crew:any[]){
- const kits=l.assignments.filter(a=>a.mission_id===missionId&&a.status==='assigned').map(a=>l.equipment.find(k=>k.id===a.equipment_id)).filter(k=>k&&k.condition>0&&k.supplies>0).sort((a,b)=>itemType(b).quality-itemType(a).quality||a.id.localeCompare(b.id));let capacity=0,injuryReduction=0,fatigueReduction=0;const counts:Record<string,number>={};
- const used:any[]=[];for(const k of kits){const item=itemType(k),rule=config.categories.find(c=>c.id===item.category)!;k.status='in_use';const duplicate=counts[item.category]??0;counts[item.category]=duplicate+1;
-  const specialist=crew.some(a=>JSON.parse(a.snapshot_json).specialization===rule.specialization)?1.2:1;
-  const factor=item.quality*(k.condition/100)*(k.supplies/100)*specialist/(1+duplicate);
-  if(rule.stages.includes(stage)){
-   if(rule.types.includes(type))capacity+=rule.capacityBonus*factor;
-   if(item.category==='medical')injuryReduction+=0.15*factor;
-   if(item.category==='logistics')fatigueReduction+=factor;
-  }
-  k.condition=Math.max(0,k.condition-config.stageWear);k.supplies=Math.max(0,k.supplies-config.stageConsumption);used.push({id:k.id,name:item.name,category:item.category,condition:k.condition,supplies:k.supplies});
- }
- return {capacity,injuryReduction:Math.min(0.6,injuryReduction),fatigueReduction:Math.min(3,Math.floor(fatigueReduction)),used};
+ const kits=l.assignments.filter(a=>a.mission_id===missionId&&a.status==='assigned')
+  .map(a=>l.equipment.find(k=>k.id===a.equipment_id)).filter(Boolean)
+ const specializations=new Set<string>(crew.map(a=>JSON.parse(a.snapshot_json).specialization))
+ const {contributions,...effects}=equipmentStageEffects(kits,stage,type,specializations)
+ const used=contributions.map(({kit})=>{
+  const item=itemType(kit)
+  kit.status='in_use'
+  kit.condition=Math.max(0,kit.condition-config.stageWear)
+  kit.supplies=Math.max(0,kit.supplies-config.stageConsumption)
+  return {id:kit.id,name:item.name,category:item.category,condition:kit.condition,supplies:kit.supplies}
+ })
+ return {...effects,used}
 }
 export function returnEquipment(l:Logistics,missionId:string,turn:number){for(const a of l.assignments.filter(a=>a.mission_id===missionId&&a.status==='assigned')){const k=l.equipment.find(k=>k.id===a.equipment_id)!;a.status='returned';a.returned_turn=turn;k.status=k.condition===0?'destroyed':'available';k.mission_id=null;}}
 function trainingStep(value:number,progress:number,level:number){
@@ -78,4 +121,4 @@ export function facilitiesFinance(l:Logistics,turn:number,cash:number){const led
  else if(turn%28===0&&h.arrears_cents>0)events.push({type:'hq_maintenance_unpaid',title:'Manutenção da sede em atraso',description:'Dívida acumulada. Novos investimentos, missões e treinos suspensos; retornos e tratamento preservados.',important:false});
  return {cash,ledger,events};
 }
-export function logisticsCanonical(l:Logistics){return {headquarters:l.headquarters,...Object.fromEntries(['modules','equipment','assignments','progress','activities'].map(k=>[k,[...(l as any)[k]].filter((a:any)=>k!=='assignments'||a.status==='assigned').sort((a:any,b:any)=>JSON.stringify(a).localeCompare(JSON.stringify(b),'en'))]))}}
+export function logisticsCanonical(l:Logistics){return {headquarters:l.headquarters,...Object.fromEntries(['modules','equipment','assignments','progress','activities',...(l.vehicles.length?['vehicles']:[])].map(k=>[k,[...(l as any)[k]].filter((a:any)=>k!=='assignments'||a.status==='assigned').sort((a:any,b:any)=>JSON.stringify(a).localeCompare(JSON.stringify(b),'en'))]))}}

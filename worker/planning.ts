@@ -1,7 +1,8 @@
+import {vehicleType} from '../packages/engine/garage.ts';
 import {analysisJobId} from '../packages/engine/intelligence.ts';
 import {ApiError,getGame,mutate,projection,type Database,type Campaign,type Statement} from './persistence.ts';
 import {readPersonnel,personnelAction,ensurePersonnel,hireSchema,renewSchema,activitySchema,commandSchema,memberSchema,squadSchema} from './personnel.ts';
-import {readLogistics,logisticsAction,ensureLogistics,purchaseSchema} from './logistics.ts';
+import {readLogistics,logisticsAction,ensureLogistics,purchaseSchema,vehiclePurchaseSchema} from './logistics.ts';
 import {readOperations,operationAction,ensureOperations,startSchema,decisionSchema} from './operations.ts';
 import {readIntelligence,analysisAction,ensureIntelligence,analysisSchema} from './intelligence.ts';
 import {catalog,isEquipmentService,trainingEstimate,config as logisticsConfig} from '../packages/engine/logistics.ts';
@@ -13,6 +14,8 @@ export interface Order {id:string;scope:string;kind:string;target:string;command
 export function orderRoute(path:string[],method:string){
  const [,,area,target,action,sub]=path;let scope='',kind='',id='',schema:any;
  if(method==='POST'&&area==='equipment'&&target==='purchases'){scope='logistics';kind='purchase';schema=purchaseSchema;}
+ else if(method==='POST'&&area==='garage'&&target==='purchases'){scope='logistics';kind='vehicle_purchase';schema=vehiclePurchaseSchema;}
+ else if(method==='POST'&&area==='garage'&&target&&action==='maintenance'){scope='logistics';kind='vehicle_maintenance';id=target;schema=commandSchema;}
  else if(method==='POST'&&area==='equipment'&&isEquipmentService(action)){scope='logistics';kind=action;id=target;schema=commandSchema;}
  else if(method==='POST'&&area==='headquarters'&&target==='modules'&&sub==='upgrade'){scope='logistics';kind='upgrade';id=action;schema=commandSchema;}
  else if(method==='POST'&&area==='intelligence'&&target==='analyses'){scope='intelligence';kind='analysis';schema=analysisSchema;}
@@ -40,10 +43,12 @@ export async function orders(db:Database,id:string):Promise<Order[]>{
 function dueTurn(order:Order,context:any){
  const reservation=context.p?.reservations.find((r:any)=>r.source_id===order.id);
  const kit=context.l?.equipment.find((k:any)=>k.id==='kit-'+order.id+'-0'||k.id===order.target);
+ const vehicle=order.kind==='vehicle_purchase'||order.kind==='vehicle_maintenance'
+  ?context.l?.vehicles.find((v:any)=>v.id===(order.kind==='vehicle_purchase'?'vehicle-'+order.id:order.target)):undefined;
  const module=context.l?.modules.find((m:any)=>order.kind==='upgrade'&&m.type===order.target);
  const analysis=context.i?.jobs.find((j:any)=>j.id===analysisJobId(order.id,order.command.operational,order.command.payment==='contact'));
  const mission=context.o?.missions.find((m:any)=>m.id==='mission-'+order.id);
- return reservation?.end_turn??module?.due_turn??kit?.due_turn??analysis?.due_turn??mission?.stage_due_turn??null;
+ return reservation?.end_turn??module?.due_turn??kit?.due_turn??vehicle?.due_turn??analysis?.due_turn??mission?.stage_due_turn??null;
 }
 function preview(order:Order,context:any){
  const turn=context.g.state.turn,due=dueTurn(order,context);
@@ -76,6 +81,11 @@ export async function applyOrder(context:any,order:Order,digest:Digest){const db
 export async function prepareOrders(db:Database,g:Campaign,digest:Digest,pending?:Order[]){const list=pending??await orders(db,g.id),context=await planContext(db,g);for(const order of list){try{await applyOrder(context,order,digest);order.dueTurn=dueTurn(order,context);order.previewText=preview(order,context);}catch(e){if(e instanceof ApiError)throw new ApiError(422,'PENDING_ORDER_INVALID',order.title+': '+e.message);throw e;}}return {context,list};}
 function label(order:Order,context:any){const names:any={hire:'Contratar operador',renew:'Renovar vínculo',squad_create:'Criar equipe',squad_update:'Editar equipe',squad_member_add:'Adicionar integrante',squad_member_remove:'Remover integrante',activity:'Iniciar atividade',activity_cancel:'Interromper atividade',squad_training:'Treinar equipe',purchase:'Comprar kits',upgrade:'Melhorar módulo',maintenance:'Reparar kit',resupply:'Repor suprimentos',refurbish:'Reparar e repor kit',accept:'Aceitar contrato',cancel:'Cancelar contrato',start:'Iniciar missão',withdraw:'Retirar equipe',decision:'Responder decisão'};
  if(order.kind==='purchase')return `Comprar ${order.command.quantity} ${order.command.quantity===1?'kit':'kits'} ${catalog.find(c=>c.id===order.command.catalogId)?.name??''}`;
+ if(order.kind==='vehicle_purchase')return 'Comprar '+(vehicleType(order.command.catalogId)?.name??'veículo');
+ if(order.kind==='vehicle_maintenance'){
+  const vehicle=context.l?.vehicles.find((v:any)=>v.id===order.target);
+  return 'Manutenção · '+(vehicleType(vehicle?.catalog_id)?.name??'veículo');
+ }
  if(order.kind==='upgrade')return 'Melhorar '+(logisticsConfig.modules.find(m=>m.id===order.target)?.name??order.target);
  if(order.kind==='hire'){const c=context.p?.candidates.find((c:any)=>c.id===order.command.candidateId);return 'Contratar '+(c?JSON.parse(c.profile_json).name:'operador');}
  if(['squad_create','squad_update'].includes(order.kind))return names[order.kind]+' · '+order.command.name;
@@ -92,7 +102,7 @@ export async function enqueue(db:Database,id:string,owner:string,route:any,comma
  if(g.activeRequest)throw new ApiError(409,'LOCKED','Conclua o lote antes de alterar o planejamento.');if(g.stateVersion!==command.expectedVersion)throw new ApiError(409,'VERSION_CONFLICT','A partida mudou. Atualize os dados.');
  const pending=await orders(db,id);
  const duplicate=pending.some(o=>o.kind===route.kind&&o.target===route.target&&(route.kind==='hire'?o.command.candidateId===command.candidateId:route.kind==='analysis'?o.command.targetType===command.targetType&&o.command.targetId===command.targetId&&o.command.topic===command.topic&&!!o.command.operational===!!command.operational:true));
- if(!['purchase','squad_create'].includes(route.kind)&&duplicate)throw new ApiError(422,'ORDER_ALREADY_PENDING','Esta ação já está agendada. Remova a ordem existente para alterá-la.');
+ if(!['purchase','vehicle_purchase','squad_create'].includes(route.kind)&&duplicate)throw new ApiError(422,'ORDER_ALREADY_PENDING','Esta ação já está agendada. Remova a ordem existente para alterá-la.');
  if(pending.length>=20)throw new ApiError(422,'ORDER_LIMIT','O plano comporta até 20 ordens. Confirme ou remova uma ordem para liberar espaço.');
  const {context}=await prepareOrders(db,g,digest,pending);const order:Order={id:command.requestId,scope:route.scope,kind:route.kind,target:route.target,command,title:'',costCents:0};if(order.kind==='analysis'){
   const contract=command.targetType==='contract'?await db.prepare('SELECT title FROM online_contracts WHERE game_id=? AND id=?').bind(id,command.targetId).first():null;

@@ -7,8 +7,7 @@
   "stageWear": 3,
   "stageConsumption": 8,
   "baseMissionLoad": 6,
-  "maximumMissionLoad": 20,
-  "logisticsLoadBonus": 4,
+  "maximumMissionLoad": 26,
   "trainingTurns": 4,
   "seriousRecoveryTurns": 8,
   "trainingCostCents": 2000,
@@ -167,7 +166,8 @@
         2
       ],
       "types": [],
-      "capacityBonus": 0
+      "capacityBonus": 0,
+      "injuryReduction": 0.15
     },
     {
       "id": "technical",
@@ -214,7 +214,8 @@
         3
       ],
       "types": [],
-      "capacityBonus": 0
+      "capacityBonus": 0,
+      "fatigueReduction": 1
     }
   ],
   "requirements": {

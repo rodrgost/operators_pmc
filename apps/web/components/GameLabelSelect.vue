@@ -1,7 +1,8 @@
 <script setup lang="ts">
-const props=defineProps<{kind:'kit'|'mission';all:string}>()
+const props=defineProps<{kind:'kit'|'mission';all:string;exclude?:string[]}>()
 const value=defineModel<string>({required:true})
-const names=computed(()=>props.kind==='kit'?kitNames:missionTypeNames)
+const names=computed(()=>Object.fromEntries(Object.entries(props.kind==='kit'?kitNames:missionTypeNames)
+ .filter(([code])=>!props.exclude?.includes(code))))
 const richOptions=import.meta.client && CSS.supports('appearance','base-select')
 </script>
 

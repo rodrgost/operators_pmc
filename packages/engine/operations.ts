@@ -2,6 +2,7 @@ import {operationStage} from './operation-stages.ts';
 import {catalog,contractContent,reportNarrative} from './content.ts';
 import {NORMAL_V1,reward,probability,type DifficultyProfile} from './difficulty.ts';
 import {perceivedRisk,type Intelligence} from './intelligence.ts';
+import {useMissionVehicle} from './garage.ts';
 import {stageEquipment,returnEquipment,type Logistics} from './logistics.ts';
 import config from '../rules/operations.json' with {type:'json'};
 import {countries,organizations} from '../rules/index.ts';
@@ -36,7 +37,11 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
  const event=(type:string,title:string,description:string,important=false)=>events.push({type,title,description,important});
  const report=(m:any,outcome:string,title:string,description:string,audit:any={},extra:any={})=>reports.push({id:m.id+':'+turn+':'+reports.length,mission_id:m.id,turn,summary_json:JSON.stringify({catalogVersion:catalog.version,outcome,title,description,stageIndex:m.stage_index,...extra}),audit_json:JSON.stringify(audit)});
  function finish(m:any,status:string,earlyPartial=false){
-  if(logistics)returnEquipment(logistics,m.id,turn);
+  if(logistics){
+   returnEquipment(logistics,m.id,turn);
+   const vehicle=logistics.vehicles.find(item=>item.mission_id===m.id);
+   if(vehicle)vehicle.mission_id=null;
+  }
   const c=o.contracts.find(c=>c.id===m.contract_id);m.status=status;m.ended_turn=turn;c.status=status==='completed'?'completed':status==='withdrawn'?'withdrawn':'failed';
   let payment=0,delta=config.failureReputation;
   if(status==='completed'){
@@ -149,9 +154,10 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
   let outcome=rolledOutcome;
   const effectiveRisk=c.risk*action.risk*(profile.traits.includes('cautious')?config.cautiousTraitRisk:profile.traits.includes('impulsive')?config.impulsiveTraitRisk:1);
   const complication=complicationDraw<probability(effectiveRisk/config.riskDivisor,difficultyProfile.missionComplications);
+  const transport=logistics?useMissionVehicle(logistics.vehicles,m.id,m.stage_index,config.stages.length-1,config.stageFatigue):null;
   const stageXp=outcome==='success'?config.xpSuccess:outcome==='partial'?config.xpPartial:0;
   for(const {op} of operators){
-   op.fatigue=clamp(op.fatigue+config.stageFatigue-equipment.fatigueReduction);
+   op.fatigue=clamp(op.fatigue+config.stageFatigue-equipment.fatigueReduction-(transport?.fatigueReduction??0));
    const profile=JSON.parse(op.profile_json);
    if(profile.level>=config.maximumLevel)continue;
    profile.xp+=stageXp;
@@ -168,7 +174,7 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
     .filter(([,impact])=>(rolledOutcome==='success'?impact>0:impact<0)&&stageOutcome(margin-impact)!==rolledOutcome)
     .sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]))[0]?.[0];
   const assessment={skillSpecialists,conditionImpact,leaderName:profile.name,leadershipImpact,familiarityImpact,approach:action.label,approachImpact:action.capacity,kitImpact:equipment.capacity,baseOutcome,rolledOutcome,complication};
-  report(m,outcome,name+' · '+({success:'sucesso',partial:'resultado parcial',delay:'atraso',failure:'falha',complication:'complicação'}[outcome]),action.label+'. '+reportNarrative(outcome,[m.id,turn,m.stage_index,m.delays],name)+(complication&&outcome!=='complication'?' Uma complicação também afetou a saúde de um integrante.':'')+' Consulte as condições atuais da formação.',{capacity,difficulty:c.difficulty,risk:c.risk,draw,complicationDraw,utility:action.utility},{stageDescription:stage?.description,decisiveFactor,assessment,equipment:equipment.used,conditions:operators.map(({op})=>({operatorId:op.id,name:JSON.parse(op.profile_json).name,health:op.health,fatigue:op.fatigue,morale:op.morale}))});
+  report(m,outcome,name+' · '+({success:'sucesso',partial:'resultado parcial',delay:'atraso',failure:'falha',complication:'complicação'}[outcome]),action.label+'. '+reportNarrative(outcome,[m.id,turn,m.stage_index,m.delays],name)+(complication&&outcome!=='complication'?' Uma complicação também afetou a saúde de um integrante.':'')+' Consulte as condições atuais da formação.',{capacity,difficulty:c.difficulty,risk:c.risk,draw,complicationDraw,utility:action.utility},{stageDescription:stage?.description,decisiveFactor,assessment,equipment:equipment.used,...(transport?{transport}:{}),conditions:operators.map(({op})=>({operatorId:op.id,name:JSON.parse(op.profile_json).name,health:op.health,fatigue:op.fatigue,morale:op.morale}))});
   event('mission_stage','Etapa processada · '+name,c.title+' · relatório disponível.');
   if(outcome==='delay'){m.delays++;m.stage_due_turn=turn+1;continue;}
   m.success_points+=outcome==='success'||outcome==='complication'?2:outcome==='partial'?1:0;m.completed_stages++;m.stage_index++;m.stage_due_turn=turn+1;

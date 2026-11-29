@@ -2,7 +2,7 @@
 const {feedbackTarget,captureAction}=useActionFeedback()
 const props=defineProps<{game:any;initialSection?:string;kitNavigation?:{category:string;catalogId?:string}|null}>(),emit=defineEmits(['changed','processing'])
 const dateAt=(turn:number|null|undefined,includeYear=false)=>formatCampaignTurn(props.game,turn,includeYear)
-const data=ref<any>(null),busy=ref(false),error=ref(''),notice=ref(''),review=ref<any>(null),mode=ref(['headquarters','catalog','inventory'].includes(props.initialSection||'')?props.initialSection!:'headquarters'),category=ref(''),quantity=ref(1)
+const data=ref<any>(null),busy=ref(false),error=ref(''),notice=ref(''),review=ref<any>(null),mode=ref(['headquarters','catalog','inventory','garage'].includes(props.initialSection||'')?props.initialSection!:'headquarters'),category=ref(''),quantity=ref(1)
 const commands=useState<Record<string,any>>('logistics-commands',()=>({})),pending=computed({get:()=>commands.value[props.game.id]??null,set:(v:any)=>commands.value={...commands.value,[props.game.id]:v}}),locked=computed(()=>busy.value||!!pending.value)
 const base=()=>'/api/v1/games/'+props.game.id,money=(n:number)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'USD'}).format(n/100)
 const states:any={in_delivery:'Em entrega',available:'No depósito',reserved:'Reservado',in_use:'Em missão',maintenance:'Em preparação',destroyed:'Destruído'}
@@ -97,7 +97,7 @@ watch(mode,closeFacility)
 <template><div class="logistics-panel" :aria-busy="busy" @click.capture="captureAction($event)"><ActionFeedback :target="feedbackTarget" :section="mode" :turn="game.currentTurn" v-model:error="error" v-model:notice="notice" />
  <section v-if="pending&&!busy" class="panel"><p>Comando aguardando confirmação. Repetir não duplica compras ou débitos.</p><button class="primary action-block" @click="run">Repetir comando</button></section>
  <template v-if="data">
- <SectionNav :game-id="game.id" scope="infrastructure" v-model="mode" label="Seções de sede e logística" :disabled="locked" :items="[['headquarters','Instalações'],['catalog','Comprar kits'],['inventory','Estoque e serviços']]" />
+ <SectionNav :game-id="game.id" scope="infrastructure" v-model="mode" label="Seções de sede e logística" :disabled="locked" :items="[['headquarters','Instalações'],['catalog','Comprar kits'],['inventory','Estoque e serviços'],['garage','Garagem']]" />
  <div v-if="data.headquarters.arrearsCents" class="error">Manutenção em atraso: {{money(data.headquarters.arrearsCents)}}. Compras, serviços, melhorias, novas missões e treinos suspensos. A quitação ocorre ao avançar com caixa suficiente após os salários.</div>
 
  <template v-if="mode==='headquarters'">
@@ -196,13 +196,27 @@ watch(mode,closeFacility)
    </div>
   </FocusDialog>
  </template>
+ <template v-else-if="mode==='garage'">
+  <GaragePanel :garage="data.garage" :orders="data.pendingOrders" :locked="locked"
+   :arrears="!!data.headquarters.arrearsCents" :cash-cents="game.cashCents" :money="money" :date-at="dateAt"
+   @purchase="model=>prepare('/garage/purchases',{catalogId:model.id},'Comprar '+model.name,model.priceCents,'Entrega prevista para '+dateAt(data.currentTurn+model.deliveryTurns)+'.')"
+   @maintenance="vehicle=>prepare('/garage/'+vehicle.id+'/maintenance',{},'Manutenção · '+vehicle.name,vehicle.maintenanceCostCents,'O veículo fica indisponível até '+dateAt(data.currentTurn+vehicle.maintenanceTurns)+'.')"
+   @cancel="cancelQueued" />
+  <FocusDialog v-if="review?.path.startsWith('/garage/')" :title="review.label" :busy="busy" :error="error" @close="review=null">
+   <section class="inline-action decision-card">
+    <p>{{review.consequence}}</p>
+    <p>Cobrança ao confirmar o avanço · {{money(review.cost)}}</p>
+    <button type="button" class="primary action-block" :disabled="locked" @click="run">Agendar · {{money(review.cost)}}</button>
+   </section>
+  </FocusDialog>
+ </template>
  <template v-else-if="mode==='catalog'">
   <div class="kit-toolbar">
-   <label class="personnel-label">Categoria<GameLabelSelect v-model="category" kind="kit" all="Todas" /></label>
+   <label class="personnel-label">Categoria<GameLabelSelect v-model="category" kind="kit" all="Todas" :exclude="['logistics']" /></label>
    <label class="personnel-label kit-quantity">Quantidade<input v-model.number="quantity" type="number" min="1" max="10"></label>
   </div>
   <p class="kit-capacity">Armazenagem · {{data.load}} / {{data.loadCapacity}}</p>
- <div class="personnel-grid grouped-kits"><article v-for="group in catalogGroups" :key="group.category" class="panel"><h3><GameLabel kind="kit" :code="group.category" :label="'Kit '+kitNames[group.category]" /></h3><div class="kit-quality" role="group" :aria-label="'Qualidade do kit '+kitNames[group.category]"><button v-for="variant in group.variants" :key="variant.id" class="secondary" :aria-pressed="activeKit(group).id===variant.id" :disabled="locked" @click="selectQuality(group.category,variant.id)"><strong>{{['I','II','III'][variant.quality-1]}}</strong><small>{{money(variant.priceCents)}}</small><small v-if="purchases(variant.id).length">{{purchases(variant.id).length}} agendada(s)</small></button></div><template v-for="c in [activeKit(group)]" :key="c.id"><div data-action-card :id="'logistics-c-'+c.id"><p>{{money(c.priceCents)}} por unidade<br>Carga {{c.weight}} · entrega em {{formatCampaignDuration(c.deliveryTurns)}}</p><button class="primary action-block" :disabled="locked||!!purchaseIssue(c)" @click="prepare('/equipment/purchases',{catalogId:c.id,quantity},'Comprar '+quantity+' kit(s) '+c.name,c.priceCents*quantity,'Entrega prevista para '+dateAt(data.currentTurn+c.deliveryTurns)+'. Carga adicional '+c.weight*quantity+'.')">{{purchases(c.id).length?'Agendar outra compra':'Revisar compra'}}</button><PendingOrderNotice :orders="purchases(c.id)" label-kind="kit" :label-code="c.category" :disabled="locked" @remove="cancelQueued" /> <FocusDialog v-if="review?.body.catalogId===c.id" title="Revisar compra" :busy="busy" :error="error" @close="review=null"><section class="inline-action decision-card"><span class="eyebrow">REVISÃO DO COMANDO</span><h2><GameLabel kind="kit" :code="c.category" :label="review.label" /></h2><p>Cobrança ao confirmar o avanço {{money(review.cost)}}<br>{{review.consequence}}</p><div class="personnel-actions"><button class="primary" :disabled="locked||game.cashCents<review.cost" @click="run">Agendar · {{money(review.cost)}}</button><button class="secondary" :disabled="locked" @click="review=null">Voltar</button></div></section></FocusDialog><p v-if="purchaseIssue(c)" class="purchase-issue">{{purchaseIssue(c)}}</p></div></template></article></div>
+ <div class="personnel-grid grouped-kits"><article v-for="group in catalogGroups" :key="group.category" class="panel"><h3><GameLabel kind="kit" :code="group.category" :label="'Kit '+kitNames[group.category]" /></h3><div class="kit-quality" role="group" :aria-label="'Qualidade do kit '+kitNames[group.category]"><button v-for="variant in group.variants" :key="variant.id" class="secondary" :aria-pressed="activeKit(group).id===variant.id" :disabled="locked" @click="selectQuality(group.category,variant.id)"><strong>{{['I','II','III'][variant.quality-1]}}</strong><small>{{money(variant.priceCents)}}</small><small v-if="purchases(variant.id).length">{{purchases(variant.id).length}} agendada(s)</small></button></div><template v-for="c in [activeKit(group)]" :key="c.id"><div data-action-card :id="'logistics-c-'+c.id"><p>{{money(c.priceCents)}} por unidade · entrega em {{formatCampaignDuration(c.deliveryTurns)}}</p><KitCatalogEffects :category="c.category" :quality="c.quality" :weight="c.weight" /><button class="primary action-block" :disabled="locked||!!purchaseIssue(c)" @click="prepare('/equipment/purchases',{catalogId:c.id,quantity},'Comprar '+quantity+' kit(s) '+c.name,c.priceCents*quantity,'Entrega prevista para '+dateAt(data.currentTurn+c.deliveryTurns)+'. Carga adicional '+c.weight*quantity+'.')">{{purchases(c.id).length?'Agendar outra compra':'Revisar compra'}}</button><PendingOrderNotice :orders="purchases(c.id)" label-kind="kit" :label-code="c.category" :disabled="locked" @remove="cancelQueued" /> <FocusDialog v-if="review?.body.catalogId===c.id" title="Revisar compra" :busy="busy" :error="error" @close="review=null"><section class="inline-action decision-card"><span class="eyebrow">REVISÃO DO COMANDO</span><h2><GameLabel kind="kit" :code="c.category" :label="review.label" /></h2><p>Cobrança ao confirmar o avanço {{money(review.cost)}}<br>{{review.consequence}}</p><div class="personnel-actions"><button class="primary" :disabled="locked||game.cashCents<review.cost" @click="run">Agendar · {{money(review.cost)}}</button><button class="secondary" :disabled="locked" @click="review=null">Voltar</button></div></section></FocusDialog><p v-if="purchaseIssue(c)" class="purchase-issue">{{purchaseIssue(c)}}</p></div></template></article></div>
  </template><template v-else>
   <div class="kit-toolbar">
    <label class="personnel-label">Categoria<GameLabelSelect v-model="stockCategory" kind="kit" all="Todas" /></label>

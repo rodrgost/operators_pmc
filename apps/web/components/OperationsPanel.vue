@@ -10,10 +10,10 @@ const preparationStep=ref('team'),launchContract=ref(''),plannerElement=ref<HTML
 const missionContext=useState<any>('mission-preparation',()=>null)
 const readiness=computed(()=>missionReadiness(selectedContract.value,people.value,planBody(),data.value.logistics?.inventory??[]))
 const preparationSteps=[['team','Equipe'],['kits','Kits'],['plan','Plano'],['launch','Mobilização']]
-const readyKits=computed(()=>(data.value.logistics?.inventory??[]).filter((kit:any)=>kit.ready))
+const readyKits=computed(()=>(data.value.logistics?.inventory??[]).filter((kit:any)=>kit.ready&&kit.category!=='logistics'))
 const missingReadyKits=computed(()=>readiness.value.missingEquipment.filter(category=>!readyKits.value.some((kit:any)=>kit.category===category)))
 const kitOptions=computed(()=>kitSupplyOptions(missingReadyKits.value,data.value.logistics?.inventory??[],data.value.pendingOrders??[]))
-const blockedStep=computed(()=>readiness.value.teamIssues.length?'team':readiness.value.missingEquipment.length?'kits':null)
+const blockedStep=computed(()=>readiness.value.teamIssues.length?'team':!stepReady('kits')?'kits':null)
 function leavePreparation(destination:string,section:string,kit?:{category:string;catalogId?:string}){
  if(selectedContract.value)missionContext.value={gameId:props.game.id,contractId:selectedContract.value.id,title:selectedContract.value.title,type:selectedContract.value.type,requiredEquipment:selectedContract.value.requiredEquipment}
  emit('navigate',destination,section,kit)
@@ -32,7 +32,7 @@ async function backToContracts(){
  scrollCampaignElement(card)
  card?.querySelector<HTMLElement>('.contract-prepare')?.focus({preventScroll:true})
 }
-function stepReady(step:string){return step==='team'?readiness.value.teamIssues.length===0:step==='kits'?readiness.value.missingEquipment.length===0:step==='plan'?!!preview.value:false}
+function stepReady(step:string){return step==='team'?readiness.value.teamIssues.length===0:step==='kits'?readiness.value.missingEquipment.length===0&&!overloaded.value:step==='plan'?!!preview.value:false}
 const acceptReview=ref<any>(null)
 const reviewIntel=ref(false)
 function acceptOffer(contract:any){
@@ -71,7 +71,32 @@ const filtersOpen=ref(false)
 const activeFilters=computed(()=>Number(!!filter.value)+Number(statusFilter.value!=='board'))
 const intelContract=ref<any>(null),departure=ref<any>(null)
 const equipmentIds=ref<string[]>([])
+interface MissionVehicle {id:string;catalogId:string;name:string;ready:boolean;condition:number;loadBonus:number;fatigueReduction:number;missionTypes:string[]|null}
+const vehicleId=ref('')
+const readyVehicles=computed(()=>(data.value.logistics?.garage?.fleet as MissionVehicle[]|undefined)?.filter(vehicle=>
+ vehicle.ready&&!(data.value.pendingOrders??[]).some((order:any)=>
+  (order.kind==='vehicle_maintenance'&&order.target===vehicle.id)||(order.kind==='start'&&order.command.vehicleId===vehicle.id)
+ )
+)??[])
+const availableVehicles=computed(()=>readyVehicles.value.filter(vehicle=>vehicleSupportsMission(vehicle,selectedContract.value?.type??'')))
+const incompatibleVehicles=computed(()=>readyVehicles.value.filter(vehicle=>!vehicleSupportsMission(vehicle,selectedContract.value?.type??'')))
+const selectedVehicle=computed(()=>availableVehicles.value.find(vehicle=>vehicle.id===vehicleId.value))
+watch(availableVehicles,vehicles=>{
+ if(vehicleId.value&&!vehicles.some(vehicle=>vehicle.id===vehicleId.value)){
+  vehicleId.value=''
+  preview.value=null
+ }
+})
+
 const squadId=ref(''),members=ref<string[]>([]),reinforcements=ref<string[]>([]),leader=ref(''),deputy=ref(''),posture=ref('balanced'),priority=ref('team_safety'),risk=ref('medium'),policy=ref('normal')
+const kitForecast=computed(()=>{
+ const formation=new Set([...members.value,...reinforcements.value])
+ const specializations=new Set<string>(people.value.operators
+  .filter((operator:any)=>formation.has(operator.id))
+  .map((operator:any)=>operator.specialization))
+ return missionKitEffects(readyKits.value,equipmentIds.value,selectedContract.value?.type??'',specializations,selectedVehicle.value?.catalogId)
+})
+const overloaded=computed(()=>kitForecast.value.load>kitForecast.value.limit)
 const pendingStore=useState<Record<string,any>>('operation-commands',()=>({}))
 const pending=computed({get:()=>pendingStore.value[props.game.id]??null,set:(value:any)=>{pendingStore.value={...pendingStore.value,[props.game.id]:value}}})
 const locked=computed(()=>busy.value||!!pending.value),base=()=>'/api/v1/games/'+props.game.id
@@ -176,8 +201,8 @@ async function run(path:string,body:any={}){
  if(done){if(command.path.endsWith('/accept')&&selectedContract.value?.status==='accepted'&&preparationStep.value==='plan')await review();emit('changed')}
 }
 function chooseSquad(){const s=availableSquads.value.find((s:any)=>s.id===squadId.value);members.value=[...(s?.memberIds??[])];reinforcements.value=[];leader.value=s?.effectiveLeaderId||s?.leaderId||'';deputy.value=s?.deputyId===leader.value?'':s?.deputyId||'';posture.value=s?.directives.posture||'balanced';priority.value=s?.directives.priority||'team_safety';risk.value=s?.directives.riskTolerance||'medium';policy.value=s?.directives.withdrawalPolicy||'normal';preview.value=null}
-function plan(c:any){preparationStep.value='team';missionContext.value={gameId:props.game.id,contractId:c.id,title:c.title,type:c.type,requiredEquipment:c.requiredEquipment};planError.value='';equipmentIds.value=[];selectedContract.value=c;preview.value=null;squadId.value=availableSquads.value[0]?.id||'';chooseSquad()}
-function planBody(){return {equipmentIds:equipmentIds.value,squadId:squadId.value,memberIds:members.value,reinforcementIds:reinforcements.value,leaderId:leader.value||undefined,deputyId:deputy.value||null,directives:{posture:posture.value,priority:priority.value,riskTolerance:risk.value,withdrawalPolicy:policy.value}}}
+function plan(c:any){preparationStep.value='team';missionContext.value={gameId:props.game.id,contractId:c.id,title:c.title,type:c.type,requiredEquipment:c.requiredEquipment};planError.value='';equipmentIds.value=[];vehicleId.value='';selectedContract.value=c;preview.value=null;squadId.value=availableSquads.value[0]?.id||'';chooseSquad()}
+function planBody(){return {equipmentIds:equipmentIds.value,vehicleId:selectedVehicle.value?.id??null,squadId:squadId.value,memberIds:members.value,reinforcementIds:reinforcements.value,leaderId:leader.value||undefined,deputyId:deputy.value||null,directives:{posture:posture.value,priority:priority.value,riskTolerance:risk.value,withdrawalPolicy:policy.value}}}
 async function review(){if(locked.value)return;busy.value=true;emit('processing',true);error.value='';notice.value='';planError.value='';preview.value=null;try{const body=planBody();preview.value={...await $fetch<any>(base()+'/contracts/'+selectedContract.value.id+'/plan',{method:'POST',body}),body};preparationStep.value='launch'}catch(e:any){planError.value=e.data?.message||'Formação inválida.'}finally{busy.value=false;emit('processing',false)}}
 const reportsLoading=ref(false)
 let reportRequest=0
@@ -314,11 +339,40 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
        <button type="button" class="secondary action-block" :disabled="locked" @click="leavePreparation('infrastructure',option.section,option)">{{option.action}}</button>
       </li>
      </ul>
+     <template v-if="data.logistics">
+      <label v-if="readyVehicles.length" class="personnel-label">Veículo (opcional)
+       <select v-model="vehicleId" :disabled="locked">
+        <option value="">Sem veículo</option>
+        <option v-for="vehicle in availableVehicles" :key="vehicle.id" :value="vehicle.id">
+         {{vehicle.name}} · condição {{vehicle.condition}}% · +{{vehicle.loadBonus}} de carga
+        </option>
+        <optgroup v-if="incompatibleVehicles.length" label="Incompatíveis com esta missão">
+         <option v-for="vehicle in incompatibleVehicles" :key="vehicle.id" :value="vehicle.id" disabled>{{vehicle.name}}</option>
+        </optgroup>
+       </select>
+      </label>
+      <p v-if="selectedVehicle">−{{selectedVehicle.fatigueReduction}} de fadiga na primeira e na última etapa.</p>
+      <div v-else-if="!availableVehicles.length" class="preparation-links action-row">
+       <button type="button" class="secondary" :disabled="locked" @click="leavePreparation('infrastructure','garage')">Ver Garagem · {{readyVehicles.length?'sem veículos compatíveis':'sem veículos disponíveis'}}</button>
+      </div>
+     </template>
+     <p v-if="data.logistics" role="status">
+      Carga {{kitForecast.load}} / {{kitForecast.limit}}<strong v-if="overloaded"> · Acima do limite</strong>
+     </p>
      <fieldset v-if="readyKits.length" :disabled="locked">
-      <legend>Kits aptos</legend>
+      <legend>Kits aptos · efeitos estimados</legend>
       <label v-for="k in readyKits" :key="k.id" class="member-check">
        <input v-model="equipmentIds" type="checkbox" :value="k.id">
-       <span><GameLabel kind="kit" :code="k.category" :label="k.name" /> · condição {{k.condition}} · suprimentos {{k.supplies}} · carga {{k.weight}}</span>
+       <span>
+        <GameLabel kind="kit" :code="k.category" :label="k.name" />
+        · {{selectedContract.requiredEquipment?.includes(k.category)?'Categoria obrigatória':'Opcional'}}
+        <br><small>Condição {{k.condition}} · suprimentos {{k.supplies}} · peso {{k.weight}}</small>
+        <template v-if="kitForecast.effects[k.id]?.lines.length">
+         <template v-for="line in kitForecast.effects[k.id].lines" :key="line"><br><small>{{line}}</small></template>
+        </template>
+        <template v-else><br><small>Sem benefício nesta missão</small></template>
+        <template v-if="kitForecast.effects[k.id]?.reduced"><br><small>Efeito reduzido por repetição</small></template>
+       </span>
       </label>
      </fieldset>
      <details class="card-details">
@@ -354,6 +408,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     <h3>Revisão de mobilização</h3>
     <p v-if="preview.intelligenceAdvice">{{preview.intelligenceAdvice}}</p>
     <p>{{preview.operatorIds.map(name).join(', ')}}</p>
+    <p v-if="selectedVehicle">Veículo · {{selectedVehicle.name}}</p>
     <p>Mobilização: {{money(preview.mobilizationCents)}}<br>Adiantamento: {{money(preview.advanceCents)}}<br>Saldo previsto: {{money(preview.cashAfterCents)}}<br>Reserva máxima inicial: {{formatCampaignDuration(preview.maxTurns)}}<br>Carga dos kits: {{preview.load}} / {{preview.loadCapacity}}</p>
     <details class="card-details">
      <summary>Condições de mobilização</summary>
@@ -558,6 +613,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     <h4>Equipe após a etapa</h4>
     <MissionSnapshot v-for="operator in report.conditions" :key="operator.operatorId" :name="operator.name" :metrics="missionCrewMetrics(operator)" />
    </div>
+   <p v-if="report.transport">{{report.transport.name}} · −{{report.transport.fatigueReduction}} de fadiga · condição {{report.transport.condition}}%</p>
    <div v-if="report.equipment?.length">
     <h4>Kits após a etapa</h4>
     <MissionSnapshot v-for="kit in report.equipment" :key="kit.id" :name="kit.name" :kit-category="kit.category ?? reportedKitCategory(kit.name) ?? ''" :metrics="missionKitMetrics(kit)" />
