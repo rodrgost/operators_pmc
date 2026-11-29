@@ -2,7 +2,7 @@ import {z} from 'zod';
 import {ApiError,getGame,mutate,projection,type Database,type Campaign} from './persistence.ts';
 import {ensurePersonnel} from './personnel.ts';
 import {config,purchasableKits,itemType,seedLogistics,ensureIntelligenceModule,moduleUpgradeScale,moduleLevel,moduleCapacity,equipmentLoad,weeklyMaintenance,ready,missionLoad,transportLoadCapacity,isEquipmentService,serviceCost,type Logistics} from '../packages/engine/logistics.ts';
-import {vehicleCatalog,vehicleType,vehicleMaintenanceCost,vehicleMaintenanceTurns,vehicleAvailable} from '../packages/engine/garage.ts';
+import {vehicleCatalog,vehicleType,vehicleMaintenanceCost,vehicleAvailable,supportsMission} from '../packages/engine/garage.ts';
 import type {Digest} from '../packages/engine/personnel.ts';
 export const purchaseSchema=z.object({requestId:z.string().min(1).max(100).regex(/^[a-zA-Z0-9_-]+$/),expectedVersion:z.number().int().nonnegative(),catalogId:z.string().max(40),quantity:z.number().int().min(1).max(10).default(1)}).strict();
 export const vehiclePurchaseSchema=purchaseSchema.omit({quantity:true});
@@ -22,6 +22,7 @@ export function equipmentPlan(l:Logistics,type:string,ids:string[],vehicleId?:st
  });
  const vehicle=vehicleId?l.vehicles.find(item=>item.id===vehicleId):undefined;
  assert(!vehicleId||(vehicle&&vehicleAvailable(vehicle)),'VEHICLE_UNAVAILABLE','Veículo indisponível para a missão.');
+ if(vehicle)assert(supportsMission(vehicleType(vehicle.catalog_id)!,type),'VEHICLE_INCOMPATIBLE','Este veículo não é compatível com o tipo de missão.');
  const requirements=(config.requirements as Record<string,string[]>)[type];
  assert(requirements.every(category=>kits.some(k=>itemType(k).category===category)),'EQUIPMENT_REQUIRED','Selecione o equipamento obrigatório: '+requirements.map(id=>config.categories.find(c=>c.id===id)!.name).join(', '));
  const load=missionLoad(kits),loadCapacity=transportLoadCapacity(vehicle?.catalog_id);
@@ -31,7 +32,6 @@ export function equipmentPlan(l:Logistics,type:string,ids:string[],vehicleId?:st
 const preparationSlots=(task:string|null)=>task==='refurbish'?2:1
 export function logisticsView(g:Campaign,l:Logistics){const depotLevel=moduleLevel(l,'depot');return {stateVersion:g.stateVersion,currentTurn:g.state.turn,garage:{
  catalog:vehicleCatalog,
- maintenanceTurns:vehicleMaintenanceTurns,
  fleet:l.vehicles.map(vehicle=>({
   ...vehicleType(vehicle.catalog_id)!,id:vehicle.id,condition:vehicle.condition,
   status:vehicle.mission_id?'in_mission':vehicle.status,ready:vehicleAvailable(vehicle),missionId:vehicle.mission_id,catalogId:vehicle.catalog_id,dueTurn:vehicle.due_turn,maintenanceCostCents:vehicleMaintenanceCost(vehicle),
@@ -52,7 +52,7 @@ export async function logisticsAction(db:Database,id:string,owner:string,kind:st
   assert(vehicle&&vehicle.status==='available'&&!vehicle.mission_id,'VEHICLE_UNAVAILABLE','Veículo indisponível para manutenção.');
   cost=vehicleMaintenanceCost(vehicle);entryType='vehicle_maintenance';
   vehicle.status='maintenance';
-  vehicle.due_turn=g.state.turn+vehicleMaintenanceTurns;
+  vehicle.due_turn=g.state.turn+vehicleType(vehicle.catalog_id)!.maintenanceTurns;
  }
  else if(kind==='upgrade'){const m=l.modules.find(m=>m.type===target),rule=config.modules.find(m=>m.id===target);assert(m&&rule,'MODULE_NOT_FOUND','Módulo não encontrado.');assert(!m.target_level&&m.level<5,'UPGRADE_UNAVAILABLE','Melhoria em andamento ou nível máximo atingido.');cost=rule.upgradeBaseCents*moduleUpgradeScale(m.type,m.level);entryType='headquarters_upgrade';m.target_level=m.level+1;m.due_turn=g.state.turn+rule.upgradeTurns*moduleUpgradeScale(m.type,m.level);}
  else {assert(isEquipmentService(kind),'UNKNOWN_ACTION','Serviço não encontrado.');const k=l.equipment.find(k=>k.id===target);assert(k&&k.status==='available'&&k.condition>0&&itemType(k).category!=='logistics','KIT_UNAVAILABLE','Kit não está disponível para serviço.');

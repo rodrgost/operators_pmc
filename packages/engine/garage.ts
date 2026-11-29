@@ -1,9 +1,40 @@
-export const vehicleMaintenanceTurns=4
-export const vehicleCatalog=[
- {id:'car-1',type:'car',level:1,loadBonus:4,fatigueReduction:1,name:'Carro I',priceCents:250000,deliveryTurns:4},
- {id:'car-2',type:'car',level:2,loadBonus:8,fatigueReduction:2,name:'Carro II',priceCents:450000,deliveryTurns:4},
- {id:'car-3',type:'car',level:3,loadBonus:12,fatigueReduction:3,name:'Carro III',priceCents:700000,deliveryTurns:4},
-]
+const vehicleFamilies={
+ car:{name:'Carro',deliveryTurns:4,maintenanceTurns:4,missionTypes:null},
+ helicopter:{name:'Helicóptero',deliveryTurns:6,maintenanceTurns:6,missionTypes:['reconnaissance','extraction','rescue']},
+ airplane:{name:'Avião',deliveryTurns:8,maintenanceTurns:8,missionTypes:['extraction','recovery']},
+}
+
+export type VehicleFamily=keyof typeof vehicleFamilies
+
+const vehicleLevels:Record<VehicleFamily,{priceCents:number;loadBonus:number;fatigueReduction:number}[]>={
+ car:[
+  {priceCents:250000,loadBonus:4,fatigueReduction:1},
+  {priceCents:450000,loadBonus:8,fatigueReduction:2},
+  {priceCents:700000,loadBonus:12,fatigueReduction:3},
+ ],
+ helicopter:[
+  {priceCents:950000,loadBonus:6,fatigueReduction:4},
+  {priceCents:1350000,loadBonus:9,fatigueReduction:4},
+  {priceCents:1800000,loadBonus:12,fatigueReduction:4},
+ ],
+ airplane:[
+  {priceCents:1400000,loadBonus:14,fatigueReduction:1},
+  {priceCents:2000000,loadBonus:17,fatigueReduction:2},
+  {priceCents:2800000,loadBonus:20,fatigueReduction:2},
+ ],
+}
+
+export const vehicleCatalog=(Object.keys(vehicleFamilies) as VehicleFamily[]).flatMap(type=>{
+ const family=vehicleFamilies[type]
+ return vehicleLevels[type].map((stats,index)=>({
+  ...family,...stats,id:type+'-'+(index+1),type,level:index+1,
+  typeName:family.name,name:family.name+' '+['I','II','III'][index],
+ }))
+})
+
+export function supportsMission(vehicle:{missionTypes:readonly string[]|null},missionType:string){
+ return vehicle.missionTypes===null||vehicle.missionTypes.includes(missionType)
+}
 
 export interface Vehicle {
  id:string

@@ -1,6 +1,7 @@
 import {config,equipmentStageEffects,missionLoad,transportLoadCapacity} from '../../../packages/engine/logistics.ts'
 import {operationStage} from '../../../packages/engine/operation-stages.ts'
 import operations from '../../../packages/rules/operations.json' with {type:'json'}
+export {supportsMission as vehicleSupportsMission} from '../../../packages/engine/garage.ts'
 
 interface MissionKit {
  id:string

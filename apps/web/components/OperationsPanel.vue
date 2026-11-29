@@ -71,13 +71,15 @@ const filtersOpen=ref(false)
 const activeFilters=computed(()=>Number(!!filter.value)+Number(statusFilter.value!=='board'))
 const intelContract=ref<any>(null),departure=ref<any>(null)
 const equipmentIds=ref<string[]>([])
-interface MissionVehicle {id:string;catalogId:string;name:string;ready:boolean;condition:number;loadBonus:number;fatigueReduction:number}
+interface MissionVehicle {id:string;catalogId:string;name:string;ready:boolean;condition:number;loadBonus:number;fatigueReduction:number;missionTypes:string[]|null}
 const vehicleId=ref('')
-const availableVehicles=computed(()=>(data.value.logistics?.garage?.fleet as MissionVehicle[]|undefined)?.filter(vehicle=>
+const readyVehicles=computed(()=>(data.value.logistics?.garage?.fleet as MissionVehicle[]|undefined)?.filter(vehicle=>
  vehicle.ready&&!(data.value.pendingOrders??[]).some((order:any)=>
   (order.kind==='vehicle_maintenance'&&order.target===vehicle.id)||(order.kind==='start'&&order.command.vehicleId===vehicle.id)
  )
 )??[])
+const availableVehicles=computed(()=>readyVehicles.value.filter(vehicle=>vehicleSupportsMission(vehicle,selectedContract.value?.type??'')))
+const incompatibleVehicles=computed(()=>readyVehicles.value.filter(vehicle=>!vehicleSupportsMission(vehicle,selectedContract.value?.type??'')))
 const selectedVehicle=computed(()=>availableVehicles.value.find(vehicle=>vehicle.id===vehicleId.value))
 watch(availableVehicles,vehicles=>{
  if(vehicleId.value&&!vehicles.some(vehicle=>vehicle.id===vehicleId.value)){
@@ -338,17 +340,20 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
       </li>
      </ul>
      <template v-if="data.logistics">
-      <label v-if="availableVehicles.length" class="personnel-label">Veículo (opcional)
+      <label v-if="readyVehicles.length" class="personnel-label">Veículo (opcional)
        <select v-model="vehicleId" :disabled="locked">
         <option value="">Sem veículo</option>
         <option v-for="vehicle in availableVehicles" :key="vehicle.id" :value="vehicle.id">
          {{vehicle.name}} · condição {{vehicle.condition}}% · +{{vehicle.loadBonus}} de carga
         </option>
+        <optgroup v-if="incompatibleVehicles.length" label="Incompatíveis com esta missão">
+         <option v-for="vehicle in incompatibleVehicles" :key="vehicle.id" :value="vehicle.id" disabled>{{vehicle.name}}</option>
+        </optgroup>
        </select>
       </label>
       <p v-if="selectedVehicle">−{{selectedVehicle.fatigueReduction}} de fadiga na primeira e na última etapa.</p>
       <div v-else-if="!availableVehicles.length" class="preparation-links action-row">
-       <button type="button" class="secondary" :disabled="locked" @click="leavePreparation('infrastructure','garage')">Ver Garagem · sem veículos disponíveis</button>
+       <button type="button" class="secondary" :disabled="locked" @click="leavePreparation('infrastructure','garage')">Ver Garagem · {{readyVehicles.length?'sem veículos compatíveis':'sem veículos disponíveis'}}</button>
       </div>
      </template>
      <p v-if="data.logistics" role="status">

@@ -200,7 +200,7 @@ watch(mode,closeFacility)
   <GaragePanel :garage="data.garage" :orders="data.pendingOrders" :locked="locked"
    :arrears="!!data.headquarters.arrearsCents" :cash-cents="game.cashCents" :money="money" :date-at="dateAt"
    @purchase="model=>prepare('/garage/purchases',{catalogId:model.id},'Comprar '+model.name,model.priceCents,'Entrega prevista para '+dateAt(data.currentTurn+model.deliveryTurns)+'.')"
-   @maintenance="vehicle=>prepare('/garage/'+vehicle.id+'/maintenance',{},'Manutenção · '+vehicle.name,vehicle.maintenanceCostCents,'O veículo fica indisponível até '+dateAt(data.currentTurn+data.garage.maintenanceTurns)+'.')"
+   @maintenance="vehicle=>prepare('/garage/'+vehicle.id+'/maintenance',{},'Manutenção · '+vehicle.name,vehicle.maintenanceCostCents,'O veículo fica indisponível até '+dateAt(data.currentTurn+vehicle.maintenanceTurns)+'.')"
    @cancel="cancelQueued" />
   <FocusDialog v-if="review?.path.startsWith('/garage/')" :title="review.label" :busy="busy" :error="error" @close="review=null">
    <section class="inline-action decision-card">
