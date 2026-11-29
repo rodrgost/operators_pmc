@@ -107,6 +107,18 @@ export const hqModules=sqliteTable('online_hq_modules',{
 export const equipment=sqliteTable('online_equipment',{
  gameId:text('game_id').notNull().references(()=>games.id),id:text('id').notNull(),catalogId:text('catalog_id').notNull(),condition:integer('condition').notNull(),supplies:integer('supplies').notNull(),status:text('status').notNull(),missionId:text('mission_id'),due:integer('due_turn'),task:text('task'),
 },t=>[primaryKey({columns:[t.gameId,t.id]}),foreignKey({columns:[t.gameId,t.missionId],foreignColumns:[missions.gameId,missions.id]}),check('equipment_bounds',sql`${t.condition} BETWEEN 0 AND 100 AND ${t.supplies} BETWEEN 0 AND 100`),check('equipment_status',sql`${t.status} IN ('in_delivery','available','reserved','in_use','maintenance','destroyed')`),index('equipment_status_due').on(t.gameId,t.status,t.due)]);
+export const vehicles=sqliteTable('online_vehicles',{
+ gameId:text('game_id').notNull().references(()=>games.id),
+ id:text('id').notNull(),
+ catalogId:text('catalog_id').notNull(),
+ condition:integer('condition').notNull(),
+ status:text('status').notNull(),
+ due:integer('due_turn'),
+},t=>[
+ primaryKey({columns:[t.gameId,t.id]}),
+ check('vehicle_condition',sql`${t.condition} BETWEEN 0 AND 100`),
+ check('vehicle_status_due',sql`(${t.status}='available' AND ${t.due} IS NULL) OR (${t.status} IN ('in_delivery','maintenance') AND ${t.due} IS NOT NULL)`),
+]);
 export const missionEquipment=sqliteTable('online_mission_equipment',{
  gameId:text('game_id').notNull(),missionId:text('mission_id').notNull(),equipmentId:text('equipment_id').notNull(),snapshot:text('snapshot_json').notNull(),status:text('status').notNull(),returned:integer('returned_turn'),
 },t=>[primaryKey({columns:[t.gameId,t.missionId,t.equipmentId]}),foreignKey({columns:[t.gameId,t.missionId],foreignColumns:[missions.gameId,missions.id]}),foreignKey({columns:[t.gameId,t.equipmentId],foreignColumns:[equipment.gameId,equipment.id]}),uniqueIndex('one_kit_mission').on(t.gameId,t.equipmentId).where(sql`${t.status}='assigned'`)]);

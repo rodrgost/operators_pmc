@@ -1,7 +1,8 @@
 import config from '../rules/logistics.json' with {type:'json'};
+import {completeVehicleOrders,type Vehicle} from './garage.ts';
 import type {Personnel} from './personnel.ts';
 export {config};
-export interface Logistics {headquarters:any;modules:any[];equipment:any[];assignments:any[];progress:any[];activities:any[]}
+export interface Logistics {headquarters:any;modules:any[];equipment:any[];vehicles:Vehicle[];assignments:any[];progress:any[];activities:any[]}
 export const catalog=config.categories.flatMap(c=>[1,2,3].map(q=>({id:c.id+'-'+q,category:c.id,name:c.name+' '+['I','II','III'][q-1],quality:q,weight:c.weight,priceCents:c.priceCents*q*q,deliveryTurns:config.deliveryTurns})));
 export const itemType=(item:any)=>catalog.find(c=>c.id===item.catalog_id)!;
 export function moduleLevel(l:Logistics|undefined,type:string){return l?.modules.find(m=>m.type===type)?.level??(type==='intelligence'?0:1)}
@@ -12,7 +13,7 @@ export function ensureIntelligenceModule(l:Logistics){
  if(!l.modules.some(m=>m.type==='intelligence'))l.modules.push({type:'intelligence',level:0,target_level:null,due_turn:null});
 }
 export function moduleUpgradeScale(type:string,level:number){return type==='intelligence'?level+1:level;}
-export function seedLogistics(turn:number):Logistics{return {headquarters:{name:'Sede central',activated_turn:turn,arrears_cents:0,last_bill_turn:Math.floor(turn/28)*28},modules:config.modules.map(m=>({type:m.id,level:m.id==='intelligence'?0:1,target_level:null,due_turn:null})),equipment:[],assignments:[],progress:[],activities:[]}}
+export function seedLogistics(turn:number):Logistics{return {headquarters:{name:'Sede central',activated_turn:turn,arrears_cents:0,last_bill_turn:Math.floor(turn/28)*28},modules:config.modules.map(m=>({type:m.id,level:m.id==='intelligence'?0:1,target_level:null,due_turn:null})),equipment:[],vehicles:[],assignments:[],progress:[],activities:[]}}
 export function ready(k:any){return k.status==='available'&&k.condition>=config.minimumCondition&&k.supplies>=config.minimumSupplies}
 export function missionLoad(kits:any[]){return kits.reduce((n,k)=>n+itemType(k).weight,0)}
 export function missionLoadCapacity(kits:any[]){return Math.min(config.maximumMissionLoad,config.baseMissionLoad+Math.floor(kits.filter(k=>itemType(k).category==='logistics').sort((a,b)=>itemType(b).quality-itemType(a).quality).reduce((n,k,i)=>n+itemType(k).quality*config.logisticsLoadBonus/(1+i),0)))}
@@ -31,7 +32,7 @@ export function logisticsStart(l:Logistics,turn:number){const events:any[]=[];
   k.status='available';k.due_turn=null;k.task=null;
   events.push({type:'equipment_ready',title:'Kit disponível',description:itemType(k).name+' liberado no depósito.',important:false});
  }
- return events;
+ return [...events,...completeVehicleOrders(l.vehicles,turn)];
 }
 type StageKit={id:string;catalog_id:string;condition:number;supplies:number}
 export function equipmentStageEffects<T extends StageKit>(equipment:readonly T[],stage:number,type:string,specializations:ReadonlySet<string>){
@@ -104,4 +105,4 @@ export function facilitiesFinance(l:Logistics,turn:number,cash:number){const led
  else if(turn%28===0&&h.arrears_cents>0)events.push({type:'hq_maintenance_unpaid',title:'Manutenção da sede em atraso',description:'Dívida acumulada. Novos investimentos, missões e treinos suspensos; retornos e tratamento preservados.',important:false});
  return {cash,ledger,events};
 }
-export function logisticsCanonical(l:Logistics){return {headquarters:l.headquarters,...Object.fromEntries(['modules','equipment','assignments','progress','activities'].map(k=>[k,[...(l as any)[k]].filter((a:any)=>k!=='assignments'||a.status==='assigned').sort((a:any,b:any)=>JSON.stringify(a).localeCompare(JSON.stringify(b),'en'))]))}}
+export function logisticsCanonical(l:Logistics){return {headquarters:l.headquarters,...Object.fromEntries(['modules','equipment','assignments','progress','activities',...(l.vehicles.length?['vehicles']:[])].map(k=>[k,[...(l as any)[k]].filter((a:any)=>k!=='assignments'||a.status==='assigned').sort((a:any,b:any)=>JSON.stringify(a).localeCompare(JSON.stringify(b),'en'))]))}}

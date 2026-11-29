@@ -16,6 +16,7 @@ export function eventSections(type:string):string[]{
  else if(type==='employment_expired')add('operators.roster');
  else if(type.startsWith('salary_'))add('finance.ledger','finance.summary','operators.roster');
  else if(type.startsWith('hq_'))add('infrastructure.headquarters',...(type.includes('maintenance')?['finance.ledger','finance.summary']:[]));
+ else if(type==='vehicle_delivered'||type==='vehicle_maintenance_completed')add('infrastructure.garage');
  else if(type==='equipment_ready')add('infrastructure.inventory');
  else if(type.startsWith('contract'))add('contracts');
  else if(['mission_completed','mission_failed','mission_withdrawn'].includes(type))add('operations.history','operators.roster','operators.squads','infrastructure.inventory','finance.ledger','finance.summary');
@@ -25,7 +26,7 @@ export function eventSections(type:string):string[]{
  return sections;
 }
 export function orderSections(kind:string):string[]{
- const routes:Record<string,string[]>={hire:['operators.roster','finance.ledger','finance.summary'],renew:['operators.roster','finance.ledger'],activity:['operators.roster'],activity_cancel:['operators.roster'],squad_training:['operators.roster','operators.squads'],purchase:['infrastructure.inventory','finance.ledger','finance.summary'],maintenance:['infrastructure.inventory','finance.ledger'],resupply:['infrastructure.inventory','finance.ledger'],refurbish:['infrastructure.inventory','finance.ledger'],upgrade:['infrastructure.headquarters','finance.ledger','finance.summary'],accept:['contracts'],cancel:['contracts'],start:['operations.missions','contracts','finance.ledger'],withdraw:['operations.missions'],decision:['operations.decisions','operations.missions'],analysis:['world.intelligence','finance.ledger']};
+ const routes:Record<string,string[]>={hire:['operators.roster','finance.ledger','finance.summary'],renew:['operators.roster','finance.ledger'],activity:['operators.roster'],activity_cancel:['operators.roster'],squad_training:['operators.roster','operators.squads'],vehicle_purchase:['infrastructure.garage','finance.ledger','finance.summary'],vehicle_maintenance:['infrastructure.garage','finance.ledger'],purchase:['infrastructure.inventory','finance.ledger','finance.summary'],maintenance:['infrastructure.inventory','finance.ledger'],resupply:['infrastructure.inventory','finance.ledger'],refurbish:['infrastructure.inventory','finance.ledger'],upgrade:['infrastructure.headquarters','finance.ledger','finance.summary'],accept:['contracts'],cancel:['contracts'],start:['operations.missions','contracts','finance.ledger'],withdraw:['operations.missions'],decision:['operations.decisions','operations.missions'],analysis:['world.intelligence','finance.ledger']};
  return routes[kind]??[];
 }
 export async function navigationNews(db:Database,id:string){

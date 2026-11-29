@@ -2,7 +2,7 @@
 const {feedbackTarget,captureAction}=useActionFeedback()
 const props=defineProps<{game:any;initialSection?:string;kitNavigation?:{category:string;catalogId?:string}|null}>(),emit=defineEmits(['changed','processing'])
 const dateAt=(turn:number|null|undefined,includeYear=false)=>formatCampaignTurn(props.game,turn,includeYear)
-const data=ref<any>(null),busy=ref(false),error=ref(''),notice=ref(''),review=ref<any>(null),mode=ref(['headquarters','catalog','inventory'].includes(props.initialSection||'')?props.initialSection!:'headquarters'),category=ref(''),quantity=ref(1)
+const data=ref<any>(null),busy=ref(false),error=ref(''),notice=ref(''),review=ref<any>(null),mode=ref(['headquarters','catalog','inventory','garage'].includes(props.initialSection||'')?props.initialSection!:'headquarters'),category=ref(''),quantity=ref(1)
 const commands=useState<Record<string,any>>('logistics-commands',()=>({})),pending=computed({get:()=>commands.value[props.game.id]??null,set:(v:any)=>commands.value={...commands.value,[props.game.id]:v}}),locked=computed(()=>busy.value||!!pending.value)
 const base=()=>'/api/v1/games/'+props.game.id,money=(n:number)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'USD'}).format(n/100)
 const states:any={in_delivery:'Em entrega',available:'No depósito',reserved:'Reservado',in_use:'Em missão',maintenance:'Em preparação',destroyed:'Destruído'}
@@ -97,7 +97,7 @@ watch(mode,closeFacility)
 <template><div class="logistics-panel" :aria-busy="busy" @click.capture="captureAction($event)"><ActionFeedback :target="feedbackTarget" :section="mode" :turn="game.currentTurn" v-model:error="error" v-model:notice="notice" />
  <section v-if="pending&&!busy" class="panel"><p>Comando aguardando confirmação. Repetir não duplica compras ou débitos.</p><button class="primary action-block" @click="run">Repetir comando</button></section>
  <template v-if="data">
- <SectionNav :game-id="game.id" scope="infrastructure" v-model="mode" label="Seções de sede e logística" :disabled="locked" :items="[['headquarters','Instalações'],['catalog','Comprar kits'],['inventory','Estoque e serviços']]" />
+ <SectionNav :game-id="game.id" scope="infrastructure" v-model="mode" label="Seções de sede e logística" :disabled="locked" :items="[['headquarters','Instalações'],['catalog','Comprar kits'],['inventory','Estoque e serviços'],['garage','Garagem']]" />
  <div v-if="data.headquarters.arrearsCents" class="error">Manutenção em atraso: {{money(data.headquarters.arrearsCents)}}. Compras, serviços, melhorias, novas missões e treinos suspensos. A quitação ocorre ao avançar com caixa suficiente após os salários.</div>
 
  <template v-if="mode==='headquarters'">
@@ -194,6 +194,20 @@ watch(mode,closeFacility)
     <p v-else>Nível máximo atingido.</p>
     <button v-if="pending&&!busy" type="button" class="primary" @click="run">Repetir comando</button>
    </div>
+  </FocusDialog>
+ </template>
+ <template v-else-if="mode==='garage'">
+  <GaragePanel :garage="data.garage" :orders="data.pendingOrders" :locked="locked"
+   :arrears="!!data.headquarters.arrearsCents" :cash-cents="game.cashCents" :money="money" :date-at="dateAt"
+   @purchase="model=>prepare('/garage/purchases',{catalogId:model.id},'Comprar '+model.name,model.priceCents,'Entrega prevista para '+dateAt(data.currentTurn+model.deliveryTurns)+'.')"
+   @maintenance="vehicle=>prepare('/garage/'+vehicle.id+'/maintenance',{},'Manutenção · '+vehicle.name,vehicle.maintenanceCostCents,'O veículo fica indisponível até '+dateAt(data.currentTurn+data.garage.maintenanceTurns)+'.')"
+   @cancel="cancelQueued" />
+  <FocusDialog v-if="review?.path.startsWith('/garage/')" :title="review.label" :busy="busy" :error="error" @close="review=null">
+   <section class="inline-action decision-card">
+    <p>{{review.consequence}}</p>
+    <p>Cobrança ao confirmar o avanço · {{money(review.cost)}}</p>
+    <button type="button" class="primary action-block" :disabled="locked" @click="run">Agendar · {{money(review.cost)}}</button>
+   </section>
   </FocusDialog>
  </template>
  <template v-else-if="mode==='catalog'">
