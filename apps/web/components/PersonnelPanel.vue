@@ -29,7 +29,12 @@ const recruitingFor=computed(()=>missionContext.value?.gameId===props.game.id?mi
 const fitWeights=computed(()=>missionFitWeights(recruitingFor.value?.type))
 const comparison=computed(()=>data.value.candidates.filter((c:any)=>comparisonIds.value.includes(c.id)))
 async function compareCandidate(id:string){comparisonIds.value=comparisonIds.value.includes(id)?comparisonIds.value.filter(x=>x!==id):[...comparisonIds.value.slice(-1),id];if(comparisonIds.value.length===2)comparisonOpen.value=true}
-function strongest(op:any){return Object.entries(op.attributes??{}).sort((a,b)=>Number(b[1])-Number(a[1])).slice(0,2).map(([key,value])=>({label:labels[key]||key,value:Number(value)}))}
+function strongestAttributeKeys(operator:any){
+ return new Set(Object.keys(labels)
+  .filter(key=>typeof operator.attributes?.[key]==='number')
+  .sort((first,second)=>operator.attributes[second]-operator.attributes[first])
+  .slice(0,2))
+}
 function squadView(s:any){return squadStatus(s,data.value.operators)}
 const suggestionIndex=ref(0)
 function suggestSquadName(){const names=(data.value.squadNameSuggestions??[]).filter((n:string)=>!data.value.squads.some((s:any)=>s.name===n));if(names.length)squadName.value=names[suggestionIndex.value++%names.length]}
@@ -187,26 +192,29 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     <span class="roster-group-status">{{group.total}} {{group.total===1?'operador':'operadores'}}</span>
    </div>
    <template v-for="s in group.squad?[group.squad]:[]" :key="s.id">
-    <details class="card-details squad-controls" data-action-card :id="'personnel-s-'+s.id">
-     <summary class="roster-group-heading">
-      <span :id="'roster-group-'+group.key" class="roster-group-name">{{group.name}}</span>
+    <article class="panel operator-card squad-controls" data-action-card :id="'personnel-s-'+s.id">
+     <header class="roster-group-heading">
+      <h3 :id="'roster-group-'+group.key" class="roster-group-name">{{group.name}}</h3>
       <span class="roster-group-status">
        <span>{{group.total}} {{group.total===1?'operador':'operadores'}}</span>
        <StateBadge :status="s.ready?'ready':'unready'" :label="s.ready?'Pronta':'Pendente'" />
       </span>
-     </summary>
+     </header>
      <div class="squad-controls-body">
-      <p>{{squadView(s).available}} de {{squadView(s).total}} disponíveis</p>
-      <p>Líder · {{operatorName(s.leaderId)}}<br>Substituto · {{operatorName(s.deputyId)}}<br>Líder apto · {{operatorName(s.effectiveLeaderId)}}<br>Familiaridade · {{s.familiarity}} / 100</p>
+      <dl class="personnel-attributes">
+       <div><dt>Disponíveis</dt><dd>{{squadView(s).available}} / {{squadView(s).total}}</dd></div>
+       <div><dt>Familiaridade</dt><dd>{{s.familiarity}} / 100</dd></div>
+      </dl>
+      <p>Líder · {{operatorName(s.leaderId)}}<br>Substituto · {{operatorName(s.deputyId)}}<br>Líder apto · {{operatorName(s.effectiveLeaderId)}}</p>
       <ul v-if="squadView(s).issues.length"><li v-for="issue in squadView(s).issues" :key="issue">{{issue}}</li></ul>
-      <div class="personnel-actions">
+      <div class="personnel-actions personnel-card-actions">
        <button type="button" class="primary" :disabled="locked" @click="edit(s)">Editar formação</button>
        <button v-if="undoTrainingMember(s)" type="button" class="secondary" :disabled="locked" @click="run('/operators/'+undoTrainingMember(s)+'/activities/cancel',{})">Desfazer treino conjunto</button>
        <button type="button" class="secondary" :disabled="locked" @click="run('/squads/'+s.id,{},'DELETE')">Desfazer equipe</button>
       </div>
       <PendingOrderNotice :orders="scheduled(s.id)" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
      </div>
-    </details>
+    </article>
    </template>
    <div class="personnel-grid compact-roster">
     <article v-for="o in group.operators" :key="o.id" data-action-card :id="'personnel-o-'+o.id" class="panel operator-card" :data-operator-level="Math.min(o.level,maximumOperatorLevel)">
@@ -222,11 +230,19 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
        <div><dt>Fadiga</dt><dd>{{o.fatigue}}/100</dd></div>
        <div v-if="o.fatigue>0&&!o.reservation&&o.employment"><dt>Descanso completo</dt><dd>{{formatCampaignDuration(o.restTurns)}}</dd></div>
       </dl>
-      <div class="operator-highlights"><span v-for="attribute in strongest(o)" :key="attribute.label">{{attribute.label}} <strong>{{attribute.value}}</strong></span></div>
      </div>
      <p v-if="o.arrearsCents" class="debit">Salário em atraso · {{money(o.arrearsCents)}}</p>
      <p v-if="operatorStatus(o)" class="roster-timing">{{operatorStatus(o)}}</p>
-     <div class="roster-actions action-row">
+     <div class="personnel-card-profile">
+     <h4>Atributos e perfil</h4>
+     <dl v-for="highlights in [strongestAttributeKeys(o)]" :key="o.id" class="personnel-attributes">
+      <div v-for="(label,key) in labels" :key="key" :class="{'attribute-highlight':highlights.has(String(key))}">
+       <dt>{{label}}</dt><dd>{{o.attributes?.[key] ?? '—'}}</dd>
+      </div>
+     </dl>
+     <p v-if="o.traits?.length">Traços · {{o.traits.map((t:string)=>traits[t]||t).join(', ')}}</p>
+    </div>
+     <div class="roster-actions personnel-card-actions action-row">
       <template v-for="action in [rosterActions.get(o.id)]" :key="action??'none'">
        <button v-if="action" type="button" class="primary" :disabled="locked" @click="details(o,action)">{{actionLabels[action]}}</button>
       </template>
@@ -235,22 +251,24 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 
      <FocusDialog v-if="selected?.id===o.id" :title="actionLabels[operatorView]" :busy="busy" :error="error" @close="selected=null">
       <section class="operator-sheet">
-       <h3>{{o.name}}</h3>
+       <OperatorCardIdentity :person="o" :specialty="specs[o.specialization]" show-xp />
        <template v-if="operatorView==='profile'">
-        <p>{{specs[o.specialization]}}<template v-if="o.callsign"> · {{o.callsign}}</template></p>
-        <OperatorRank :level="o.level" :xp="o.xp" show-xp />
         <PendingOrderNotice :orders="scheduled(o.id)" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
         <p v-if="o.employment">{{money(o.employment.salary_cents)}} / semana · próximo salário {{dateAt(o.employment.next_pay_turn)}}<br>Vínculo por prazo indeterminado</p>
         <p v-if="o.reservation&&o.reservation.kind!=='mission'">{{activityLabels[o.reservation.kind]}} · conclusão prevista para {{dateAt(o.reservation.end_turn)}}</p>
         <div class="action-row">
          <button v-for="option in operatorOptions" :key="option" type="button" class="secondary" :disabled="locked" @click="details(o,option)">{{actionLabels[option]}}</button>
         </div>
-        <details class="card-details">
-         <summary>Atributos e condição</summary>
-         <dl class="personnel-attributes"><div v-for="(label,key) in labels" :key="key"><dt>{{label}}</dt><dd>{{o.attributes[key]}}</dd></div></dl>
-         <p v-if="o.traits?.length">Traços · {{o.traits.map((t:string)=>traits[t]||t).join(', ')}}</p>
-         <p>Saúde {{o.health}} · Fadiga {{o.fatigue}} · Moral {{o.morale}} · Lealdade {{o.loyalty}}</p>
-        </details>
+        <div class="personnel-card-profile">
+     <h4>Atributos e condição</h4>
+     <dl v-for="highlights in [strongestAttributeKeys(o)]" :key="o.id" class="personnel-attributes">
+      <div v-for="(label,key) in labels" :key="key" :class="{'attribute-highlight':highlights.has(String(key))}">
+       <dt>{{label}}</dt><dd>{{o.attributes?.[key] ?? '—'}}</dd>
+      </div>
+     </dl>
+     <p v-if="o.traits?.length">Traços · {{o.traits.map((t:string)=>traits[t]||t).join(', ')}}</p>
+     <p>Saúde {{o.health}} · Fadiga {{o.fatigue}} · Moral {{o.morale}} · Lealdade {{o.loyalty}}</p>
+    </div>
         <details class="card-details">
          <summary>Histórico</summary>
          <p v-if="!history.length">Nenhum registro.</p>
@@ -308,21 +326,24 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     <OperatorCardIdentity :person="c" :specialty="specs[c.specialization]"><CardNews :game-id="game.id" :news-key="'operators.recruitment:'+c.id" :label="c.name" /></OperatorCardIdentity>
     <div class="candidate-facts">
      <span><small>Salário semanal</small><strong>{{money(c.salaryCents)}}</strong></span>
-     <div class="operator-highlights"><span v-for="attribute in strongest(c)" :key="attribute.label">{{attribute.label}} <strong>{{attribute.value}}</strong></span></div>
      <span><small>Bônus inicial</small><strong>{{money(c.signingBonusCents)}}</strong></span>
      <span v-if="fitWeights.length"><small>Adequação à missão</small><strong>{{missionFitScore(fitWeights,c.attributes)}}/100</strong></span>
     </div>
-    <div class="candidate-actions action-row">
+    <div class="personnel-card-profile">
+     <h4>Atributos e perfil</h4>
+     <dl v-for="highlights in [strongestAttributeKeys(c)]" :key="c.id" class="personnel-attributes">
+      <div v-for="(label,key) in labels" :key="key" :class="{'attribute-highlight':highlights.has(String(key))}">
+       <dt>{{label}}</dt><dd>{{c.attributes?.[key] ?? '—'}}</dd>
+      </div>
+     </dl>
+     <p v-if="c.traits?.length">Traços · {{c.traits.map((t:string)=>traits[t]||t).join(', ')}}</p>
+     <p v-if="fitWeights.length">A adequação usa os atributos da missão e serve para comparar perfis. O resultado também depende da equipe e das condições da operação.</p>
+    </div>
+    <div class="candidate-actions personnel-card-actions action-row">
      <button type="button" class="primary" :disabled="locked||!!c.scheduledOrderId||game.cashCents<c.signingBonusCents||data.employed>=data.capacity" @click="navigationNews.markRead(game.id,'operators.recruitment:'+c.id);confirmation={candidate:c}" :aria-expanded="confirmation?.candidate.id===c.id">{{c.scheduledOrderId?'Contratação agendada':'Revisar contratação'}}</button>
      <button type="button" class="secondary compare-toggle" :disabled="comparison.length>=2&&!comparisonIds.includes(c.id)" :aria-pressed="comparisonIds.includes(c.id)" :aria-label="(comparisonIds.includes(c.id)?'Remover da comparação: ':'Comparar ')+c.name" @click="compareCandidate(c.id)">{{comparisonIds.includes(c.id)?'Selecionado':'Comparar'}}</button>
     </div>
     <p v-if="!c.scheduledOrderId&&(data.employed>=data.capacity||game.cashCents<c.signingBonusCents)" class="form-hint">{{data.employed>=data.capacity?'Limite de vínculos atingido.':'Caixa insuficiente para o bônus.'}}</p>
-    <details class="card-details candidate-details" @toggle="($event.currentTarget as HTMLDetailsElement).open&&navigationNews.markRead(game.id,'operators.recruitment:'+c.id)">
-     <summary>Atributos e perfil</summary>
-     <dl class="personnel-attributes"><div v-for="(label,key) in labels" :key="key"><dt>{{label}}</dt><dd>{{c.attributes[key]}}</dd></div></dl>
-     <p v-if="c.traits?.length">Traços: {{c.traits.map((t:string)=>traits[t]||t).join(', ')}}</p>
-     <p v-if="fitWeights.length">A adequação usa os atributos da missão e serve para comparar perfis. O resultado também depende da equipe e das condições da operação.</p>
-    </details>
     <PendingOrderNotice :orders="hireOrders(c.id)" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
     <FocusDialog v-if="confirmation?.candidate.id===c.id&&!c.scheduledOrderId" title="Revisar contratação" :busy="busy" :error="error" @close="confirmation=null"><section class="inline-action hire-confirm"><h3>Contratar {{confirmation.candidate.name}}?</h3><p>O bônus de {{money(confirmation.candidate.signingBonusCents)}} será cobrado ao confirmar o avanço. Salário: {{money(confirmation.candidate.salaryCents)}} por semana. Vínculo por prazo indeterminado.</p><p>Saldo previsto após confirmação: {{money(game.cashCents-confirmation.candidate.signingBonusCents)}}.</p><div class="personnel-actions"><button class="primary" :disabled="locked" @click="run('/recruitment/hire',{candidateId:confirmation.candidate.id})">Agendar contratação</button><button class="secondary" :disabled="locked" @click="confirmation=null">Cancelar</button></div></section></FocusDialog><small v-if="game.cashCents<c.signingBonusCents">Caixa insuficiente para assinatura.</small><small v-else-if="data.employed>=data.capacity">Capacidade administrativa atingida.</small>
    </article>
@@ -373,16 +394,21 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .candidate-facts>span{min-width:0}
 .candidate-facts>span small{display:block;font-size:var(--text-caption);color:#b6c9d1}
 .candidate-facts>span strong{font-size:var(--text-body)}
-.operator-card .operator-highlights{margin:0;gap:var(--space-1)}
-.operator-card .operator-highlights>span{padding:6px 8px}
 .candidate-actions{align-items:stretch;flex-wrap:wrap}
 .candidate-actions .primary{padding-inline:10px}
 @media(min-width:641px){.candidate-actions .primary{flex:1}}
 .candidate-actions button{font-size:var(--text-caption)}
-.compact-candidates .operator-card{gap:var(--space-2)}
-.compact-candidates .candidate-details{margin:0}
-@media(max-width:600px){.compact-candidates .operator-card{padding:var(--space-3)}}
-.compact-roster .operator-card{gap:var(--space-2)}
+.personnel-directory .operator-card{gap:var(--space-2)}
+.personnel-card-profile{display:grid;gap:var(--space-1);min-width:0}
+.personnel-card-profile h4,.personnel-card-profile p,.roster-group-name,.personnel-card-profile dl,.squad-controls dl{margin:0}
+.personnel-card-profile h4{font-size:var(--text-caption)}
+.personnel-card-profile p{font-size:var(--text-caption);color:#b6c9d1}
+.personnel-card-profile dt,.squad-controls dt{min-width:0;overflow-wrap:anywhere}
+.personnel-card-profile .attribute-highlight dd{color:var(--command-accent)}
+.personnel-card-actions{margin-top:var(--space-1);flex-wrap:wrap}
+.squad-controls .roster-group-heading,.squad-controls .roster-group-status{flex-wrap:wrap}
+.squad-controls .roster-group-status{flex-shrink:1;white-space:normal}
+@media(max-width:600px){.personnel-directory .operator-card{padding:var(--space-3)}}
 .roster-timing{font-size:var(--text-caption)}
 .roster-facts,.roster-state,.roster-vitals{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2)}
 .roster-state>span:not(.state-badge){font-size:var(--text-caption);color:var(--command-info)}
@@ -409,5 +435,4 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .squad-form>.personnel-label,.squad-form>.advanced-options,.squad-form>.form-hint{margin:0}
 .squad-form .advanced-options .personnel-label{margin:var(--space-2) 0}
 .squad-editor-actions{display:flex;justify-content:flex-end;gap:var(--space-2)}
-@media(max-width:600px){.compact-roster .operator-card{padding:var(--space-3)}}
 </style>
