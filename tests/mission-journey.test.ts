@@ -2,22 +2,26 @@ import {it,expect} from 'vitest'
 import {readFileSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
 import ts from 'typescript'
-function fixture(){
+import {computed,nextTick,ref,watch} from 'vue'
+function fixture(requiredEquipment:string[]=[]){
  let status='available'
  let missions:any[]=[]
+ let inventory:{id:string;category:string;ready:boolean}[]=[]
+ let pendingOrders:{kind:string;target:string;command?:{equipmentIds:string[]}}[]=[]
  const store:Record<string,any>={}
- const contract=()=>({id:'c',title:'Escolta',status})
+ const contract=()=>({id:'c',title:'Escolta',status,requiredEquipment})
  const staff={operators:[{id:'a',availability:'available'},{id:'b',availability:'available'}],squads:[{id:'s',ready:true,memberIds:['a','b'],leaderId:'a',directives:{posture:'balanced',priority:'team_safety',riskTolerance:'medium',withdrawalPolicy:'normal'}}]}
- const context:any={useActionFeedback:()=>({feedbackTarget:{value:''},captureAction:()=>{}}),useNavigationNews:()=>({markRead:()=>{}}),defineProps:()=>({game:{id:'g'},mode:'contracts'}),defineEmits:()=>()=>{},ref:(value:any)=>({value}),computed:(fn:any)=>typeof fn==='function'?{get value(){return fn()}}:{get value(){return fn.get()},set value(v){fn.set(v)}},useState:(key:string,init:any)=>store[key]??(store[key]={value:init()}),watch:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{},crypto:{randomUUID:()=> 'request'},$fetch:async(path:string,options:any={})=>{
+ const context:any={useActionFeedback:()=>({feedbackTarget:{value:''},captureAction:()=>{}}),useNavigationNews:()=>({markRead:()=>{},status:()=>undefined}),defineProps:()=>({game:{id:'g'},mode:'contracts'}),defineEmits:()=>()=>{},ref,computed,useState:(key:string,init:any)=>store[key]??(store[key]=ref(init())),watch,nextTick,scrollCampaignElement:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{},crypto:{randomUUID:()=> 'request'},$fetch:async(path:string,options:any={})=>{
   if(path.endsWith('/plan'))return {valid:true}
   if(options.method){status='accepted';return {action:'accept'}}
   if(path.endsWith('/personnel'))return staff
-  return {contracts:[contract()],missions,decisions:[],stateVersion:1}
+  return {contracts:[contract()],missions,decisions:[],stateVersion:1,logistics:{inventory},pendingOrders}
  }}
  const source=readFileSync('apps/web/components/OperationsPanel.vue','utf8').split('<script setup lang="ts">')[1].split('</script>')[0]
  runInNewContext(ts.transpileModule(source+';globalThis.h={refresh,plan,run,planBody,equipmentIds,selectedContract,missionContext,preparationStep,preview,availableSquads};',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,context)
  staff.squads.unshift({...staff.squads[0],id:'unready',ready:false})
- return {h:context.h,contract,setMissions:(value:any[])=>missions=value,setStatus:(value:string)=>status=value}
+ return {h:context.h,contract,setMissions:(value:any[])=>missions=value,setStatus:(value:string)=>status=value,
+  setInventory:(value:typeof inventory)=>inventory=value,setPendingOrders:(value:typeof pendingOrders)=>pendingOrders=value}
 }
 it('jornada: aceitar preserva equipe e kits e revisa o plano para confirmar a mobilização',async()=>{
  const {h,contract}=fixture();await h.refresh();h.plan(contract());h.equipmentIds.value=['kit'];h.preparationStep.value='plan'
@@ -47,4 +51,40 @@ it('jornada: oculta equipe pendente ou em missão e limpa a seleção antiga',as
  expect(h.availableSquads.value).toHaveLength(0)
  expect(h.planBody().squadId).toBe('')
  expect(h.planBody().memberIds).toHaveLength(0)
+})
+
+it('jornada: marca um kit obrigatório apto por categoria e preserva as escolhas manuais',async()=>{
+ const {h,contract,setInventory,setPendingOrders}=fixture(['combat','medical'])
+ const readyCombat={id:'combat-ready',category:'combat',ready:true}
+ const otherCombat={id:'combat-other',category:'combat',ready:true}
+ const optional={id:'recon',category:'recon',ready:true}
+ const inventory=[
+  {id:'combat-damaged',category:'combat',ready:false},
+  {id:'combat-queued',category:'combat',ready:true},
+  {id:'combat-service',category:'combat',ready:true},
+  readyCombat,otherCombat,optional,
+ ]
+ setInventory(inventory)
+ setPendingOrders([
+  {kind:'start',target:'other-contract',command:{equipmentIds:['combat-queued']}},
+  {kind:'maintenance',target:'combat-service'},
+ ])
+ await h.refresh()
+ h.plan(contract())
+ expect(h.planBody().equipmentIds).toEqual([])
+
+ h.preparationStep.value='kits'
+ await nextTick()
+ expect(h.planBody().equipmentIds).toEqual(['combat-ready'])
+
+ h.equipmentIds.value=['recon']
+ h.preparationStep.value='team'
+ await nextTick()
+ h.preparationStep.value='kits'
+ await nextTick()
+ expect(h.planBody().equipmentIds).toEqual(['recon'])
+
+ setInventory([...inventory,{id:'medical-ready',category:'medical',ready:true}])
+ await h.refresh()
+ expect(h.planBody().equipmentIds).toEqual(['recon','medical-ready'])
 })
