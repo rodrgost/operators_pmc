@@ -167,7 +167,7 @@ watch(()=>[props.game.id,props.game.currentTurn,props.command,props.pending],()=
    </section>
   </div>
  </FocusDialog>
- <dialog ref="reviewDialog" class="turn-review" aria-labelledby="turn-review-title" @cancel="reviewOpen=false" @close="reviewOpen=false">
+ <dialog ref="reviewDialog" class="modal-surface turn-review" aria-labelledby="turn-review-title" @cancel="reviewOpen=false" @close="reviewOpen=false">
   <header class="turn-review-heading">
    <div><h2 id="turn-review-title">Avançar {{review.duration}}?</h2><p>{{dateAt(game.currentTurn)}} → {{dateAt(review.throughTurn)}}</p></div>
    <button class="secondary" autofocus aria-label="Fechar revisão do avanço" @click="reviewOpen=false">✕</button>

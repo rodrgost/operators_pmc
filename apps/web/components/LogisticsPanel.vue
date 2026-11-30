@@ -2,7 +2,7 @@
 const {feedbackTarget,captureAction}=useActionFeedback()
 const props=defineProps<{game:any;section?:string;kitNavigation?:{category:string;catalogId?:string}|null}>(),emit=defineEmits(['changed','processing','update:section'])
 const dateAt=(turn:number|null|undefined,includeYear=false)=>formatCampaignTurn(props.game,turn,includeYear)
-const data=ref<any>(null),busy=ref(false),error=ref(''),notice=ref(''),review=ref<any>(null),quantity=ref<number|string>(1)
+const data=ref<any>(null),busy=ref(false),error=ref(''),notice=ref(''),quantity=ref<number|string>(1)
 const mode=computed(()=>props.section==='catalog'?'inventory':props.section==='inventory'||props.section==='garage'?props.section:'headquarters')
 const depotButton=()=>document.getElementById('logistics-m-depot')
 const sectionHeading=ref<HTMLElement|null>(null)
@@ -84,8 +84,7 @@ function openPurchase(category:string){
 function schedulePurchase(){
  const kit=selectedKit.value
  if(!kit||purchaseIssue.value||locked.value)return
- prepare('/equipment/purchases',{catalogId:kit.id,quantity:Number(quantity.value)},'Comprar '+kit.name,kit.priceCents*Number(quantity.value),'')
- return run()
+ return run('/equipment/purchases',{catalogId:kit.id,quantity:Number(quantity.value)})
 }
 async function openSection(section:'inventory'|'garage'){
  emit('update:section',section)
@@ -114,24 +113,48 @@ function remainingUpgradeTurns(facility:Facility){
 function upgradeProgress(facility:Facility){
  return Math.max(0,(facility.upgradeTurns??0)-remainingUpgradeTurns(facility))
 }
-function closeFacility(){selectedFacility.value=null;review.value=null;kitCategory.value=''}
-function scheduleUpgrade(type:FacilityType){
- review.value={path:'/headquarters/modules/'+type+'/upgrade',body:{}}
- return run()
-}
+function closeFacility(){selectedFacility.value=null;kitCategory.value=''}
+function scheduleUpgrade(type:FacilityType){return run('/headquarters/modules/'+type+'/upgrade')}
 async function refresh(){try{data.value=await $fetch(base()+'/logistics');return true}catch(e:any){error.value=e.data?.message||'Não foi possível carregar a sede.';return false}}
 const scheduled=(target:string)=>(data.value?.pendingOrders??[]).filter((o:any)=>o.target===target&&o.kind!=='purchase')
 const facilityOrders=(type:FacilityType)=>scheduled(type).filter((order:any)=>order.kind==='upgrade')
+const canScheduleUpgrade=computed(()=>{
+ const facility=facilityDetail.value
+ return !!facility&&!facility.targetLevel&&facility.upgradeCostCents!==null&&!facilityOrders(facility.type).length
+})
 const preparationUsage=computed(()=>{
  const active=(data.value?.inventory??[]).filter((kit:any)=>kit.status==='maintenance')
  const queued=(data.value?.pendingOrders??[]).filter((order:any)=>order.scope==='logistics'&&Object.hasOwn(serviceLabels,order.kind))
  return active.reduce((slots:number,kit:any)=>slots+(kit.task==='refurbish'?2:1),0)
   +queued.reduce((slots:number,order:any)=>slots+(order.kind==='refurbish'?2:1),0)
 })
-function cancelQueued(id:string){review.value={path:'/orders/'+id+'/cancel',body:{}};return run()}
-function prepare(path:string,body:any,label:string,cost:number,consequence:string){review.value={path,body,label,cost,consequence};error.value=''}
-async function run(){if(busy.value||(!review.value&&!pending.value))return;const command=pending.value||{path:review.value.path,body:{...review.value.body,requestId:crypto.randomUUID(),expectedVersion:data.value.stateVersion}};pending.value=command;busy.value=true;emit('processing',true);error.value='';notice.value='';let done=false;try{const response=await $fetch<any>(base()+command.path,{method:'POST',body:command.body});if(!await refresh())return;pending.value=null;review.value=null;if(command.path==='/equipment/purchases')kitCategory.value='';notice.value=response.cancelledOrderId?'Ordem removida. A ação não será confirmada.':'';done=true}catch(e:any){if(e.status>=400&&e.status<500){pending.value=null;review.value=null;await refresh()}error.value=e.data?.message||'Falha de conexão. Repita para recuperar o mesmo comando.'}finally{busy.value=false;emit('processing',!!pending.value)}if(done)emit('changed')}
-watch(()=>[props.game.id,props.game.stateVersion],async()=>{review.value=null;await refresh()})
+function cancelQueued(id:string){return run('/orders/'+id+'/cancel')}
+async function run(path=pending.value?.path,body:Record<string,unknown>={}){
+ if(busy.value||(!path&&!pending.value))return
+ const command=pending.value||{path,body:{...body,requestId:crypto.randomUUID(),expectedVersion:data.value.stateVersion}}
+ pending.value=command
+ busy.value=true
+ emit('processing',true)
+ error.value=''
+ notice.value=''
+ let done=false
+ try{
+  const response=await $fetch<any>(base()+command.path,{method:'POST',body:command.body})
+  if(!await refresh())return
+  pending.value=null
+  if(command.path==='/equipment/purchases')kitCategory.value=''
+  notice.value=response.cancelledOrderId?'Ordem removida. A ação não será confirmada.':''
+  done=true
+ }catch(e:any){
+  if(e.status>=400&&e.status<500){pending.value=null;await refresh()}
+  error.value=e.data?.message||'Falha de conexão. Repita para recuperar o mesmo comando.'
+ }finally{
+  busy.value=false
+  emit('processing',!!pending.value)
+ }
+ if(done)emit('changed')
+}
+watch(()=>[props.game.id,props.game.stateVersion],refresh)
 watch(()=>props.game.id,closeFacility)
 onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 
@@ -147,7 +170,7 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
 },{flush:'post'})
 </script>
 <template><div class="logistics-panel" :aria-busy="busy" @click.capture="captureAction($event)"><ActionFeedback :target="feedbackTarget" :section="mode" :turn="game.currentTurn" v-model:error="error" v-model:notice="notice" />
- <section v-if="pending&&!busy" class="panel"><p>Comando aguardando confirmação. Repetir não duplica compras ou débitos.</p><button class="primary action-block" @click="run">Repetir comando</button></section>
+ <section v-if="pending&&!busy" class="panel"><p>Comando aguardando confirmação. Repetir não duplica compras ou débitos.</p><button class="primary action-block" @click="run()">Repetir comando</button></section>
  <template v-if="data">
  <div v-if="mode!=='headquarters'" class="logistics-section-heading">
   <button type="button" class="secondary" :disabled="locked" @click="returnToFacilities">
@@ -201,17 +224,16 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
        <dt>Manutenção semanal após a melhoria</dt><dd>{{money(facilityDetail.nextWeeklyCostCents)}}</dd>
       </div>
      </dl>
-     <button
-      v-if="!facilityDetail.targetLevel&&!facilityOrders(facilityDetail.type).length&&facilityDetail.upgradeCostCents!==null"
-      type="button" class="primary"
-      :disabled="locked||!!data.headquarters.arrearsCents||spendableCash<facilityDetail.upgradeCostCents"
-      @click="scheduleUpgrade(facilityDetail.type)"
-     >Agendar melhoria</button>
      <PendingOrderNotice :orders="facilityOrders(facilityDetail.type)" :disabled="locked" @remove="cancelQueued" />
     </section>
     <p v-else>Nível máximo atingido.</p>
-    <button v-if="pending&&!busy" type="button" class="primary" @click="run">Repetir comando</button>
    </div>
+   <template v-if="canScheduleUpgrade||(pending&&!busy)" #footer>
+    <button v-if="pending&&!busy" type="button" class="primary action-block" @click="run()">Repetir comando</button>
+    <button v-else type="button" class="primary action-block"
+     :disabled="locked||!!data.headquarters.arrearsCents||spendableCash<(facilityDetail.upgradeCostCents??0)"
+     @click="scheduleUpgrade(facilityDetail.type)">Agendar melhoria</button>
+   </template>
   </FocusDialog>
  <template v-if="mode==='headquarters'">
   <dl class="headquarters-maintenance">
@@ -261,15 +283,8 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
    :upgrade-due-turn="facilityMap.find(facility=>facility.type==='garage')?.dueTurn??null"
    :arrears="!!data.headquarters.arrearsCents" :cash-cents="game.cashCents" :money="money" :date-at="dateAt"
    @upgrade="selectedFacility='garage'"
-   @purchase="model=>prepare('/garage/purchases',{catalogId:model.id},'Comprar '+model.name,model.priceCents,'Entrega prevista para '+dateAt(data.currentTurn+model.deliveryTurns)+'.')"
+   @purchase="model=>run('/garage/purchases',{catalogId:model.id})"
    @cancel="cancelQueued" />
-  <FocusDialog v-if="review?.path.startsWith('/garage/')" :title="review.label" :busy="busy" :error="error" @close="review=null">
-   <section class="inline-action decision-card">
-    <p>{{review.consequence}}</p>
-    <p>Cobrança ao confirmar o avanço · {{money(review.cost)}}</p>
-    <button type="button" class="primary action-block" :disabled="locked" @click="run">Agendar · {{money(review.cost)}}</button>
-   </section>
-  </FocusDialog>
  </template>
  <template v-else>
   <p class="service-note">Reparo e reposição automáticos ao passar o turno.</p>
@@ -296,12 +311,15 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
     </button>
    </div>
    <KitCatalogEffects :category="selectedKit.category" :quality="selectedKit.quality" :weight="selectedKit.weight" />
-   <form class="kit-buy-form" @submit.prevent="schedulePurchase">
+   <form id="depot-kit-purchase" class="kit-buy-form" @submit.prevent="schedulePurchase">
     <label class="personnel-label">Quantidade <input v-model.number="quantity" type="number" min="1" :max="kitLimit" step="1" required :disabled="locked" /></label>
     <p>Entrega em {{formatCampaignDuration(selectedKit.deliveryTurns)}} · até {{kitLimit}} por compra</p>
     <p v-if="purchaseIssue" class="purchase-issue" role="status">{{purchaseIssue}}</p>
-    <button type="submit" class="primary action-block" :disabled="locked||!!purchaseIssue">Agendar · {{money(selectedKit.priceCents*Number(quantity))}}</button>
    </form>
+   <template #footer>
+    <button v-if="pending&&!busy" type="button" class="primary action-block" @click="run()">Repetir comando</button>
+    <button v-else type="submit" form="depot-kit-purchase" class="primary action-block" :disabled="locked||!!purchaseIssue">Agendar compra · {{money(selectedKit.priceCents*Number(quantity))}}</button>
+   </template>
   </FocusDialog>
   <p v-if="!data.inventory.length" class="empty">Estoque vazio.</p>
   <div v-else class="personnel-grid">
