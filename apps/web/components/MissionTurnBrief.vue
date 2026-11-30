@@ -69,7 +69,7 @@ const reputation=new Intl.NumberFormat('pt-BR',{signDisplay:'exceptZero'})
 <style scoped>
 .turn-brief { margin:.75rem 0; overflow-wrap:anywhere; }
 .mission-settlement { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.45rem; margin:0 0 .85rem; }
-.mission-settlement > div { background:var(--command-raised); border:1px solid var(--command-line); border-radius:.65rem; padding:.55rem .65rem; }
+.mission-settlement > div { background:var(--command-raised); border:1px solid var(--command-line); border-radius:0; padding:.55rem .65rem; }
 .mission-settlement dt,.reputation-change,.brief-events > small { color:#b6c9d1; font-size:var(--text-caption); }
 .mission-settlement dd { margin:0; font-weight:700; font-variant-numeric:tabular-nums; }
 .mission-settlement dd small { font-weight:500; }
@@ -77,7 +77,7 @@ const reputation=new Intl.NumberFormat('pt-BR',{signDisplay:'exceptZero'})
 .brief-timeline { list-style:none; padding:0; margin:0; }
 .brief-turn { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:start; gap:.65rem; padding:.45rem 0; }
 .brief-turn + .brief-turn { border-top:1px solid var(--command-line); }
-.turn-marker { min-width:2.5rem; padding:.24rem .35rem; border-radius:.4rem; background:var(--command-raised); color:var(--command-info); text-align:center; font-size:var(--text-caption); font-variant-numeric:tabular-nums; }
+.turn-marker { min-width:2.5rem; padding:.24rem .35rem; border-radius:0; background:var(--command-raised); color:var(--command-info); text-align:center; font-size:var(--text-caption); font-variant-numeric:tabular-nums; }
 .brief-events { display:grid; gap:.2rem; }
 .brief-event { display:flex; align-items:baseline; flex-wrap:wrap; gap:.15rem .45rem; }
 .brief-event :deep(.state-badge) { padding:2px 5px; }

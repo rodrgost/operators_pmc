@@ -1,13 +1,13 @@
 <script setup lang="ts">
-const props=defineProps<{game:any;agendaRegion?:{id:string}|null}>(),emit=defineEmits(['open-contracts','changed','processing'])
+const props=defineProps<{game:any;inCommand?:boolean}>(),emit=defineEmits(['open-contracts','changed','processing'])
 const dateAt=(turn:number|null|undefined,includeYear=false)=>formatCampaignTurn(props.game,turn,includeYear)
 const navigationNews=useNavigationNews()
 const data=ref<any>(null),error=ref(''),loading=ref(false),details=ref<Record<string,any>>({}),older=ref<Record<string,any[]>>({}),offset=ref<Record<string,number>>({})
 const context=useState<Record<string,string>>('world-region',()=>({})),selected=computed({get:()=>context.value[props.game.id]||'karsen',set:(v:string)=>context.value={...context.value,[props.game.id]:v}})
 const section=ref('regions'),locationOpen=ref(false)
-watch(()=>props.agendaRegion,target=>{if(target){section.value='regions';selected.value=target.id;locationOpen.value=false}},{immediate:true})
 const focus=useState<Record<string,string>>('world-event',()=>({}))
-const region=computed(()=>data.value?.regions.find((r:any)=>r.id===selected.value)),country=computed(()=>data.value?.countries.find((c:any)=>c.id===region.value?.countryId))
+const region=computed(()=>data.value?.regions.find((r:any)=>r.id===selected.value)??data.value?.regions.find((r:any)=>r.countryId===selected.value))
+const country=computed(()=>data.value?.countries.find((c:any)=>c.id===(region.value?.countryId??selected.value)))
 const visibleRegions=computed(()=>data.value?.regions.filter((r:any)=>r.countryId===country.value?.id)||[])
 const conflictsByRegion=computed(()=>{
  const byRegion=new Map<string,any[]>()
@@ -24,6 +24,7 @@ async function refresh(){loading.value=true;error.value='';try{data.value=await 
 function countryNews(country:any){
  return country?.regions.some((region:any)=>navigationNews.status(props.game.id,'world.regions.'+region.id)==='new')?'new':''
 }
+function selectCountry(countryId:string){selected.value=countryId;locationOpen.value=false}
 async function history(regionId:string){try{const rows=await $fetch<any[]>(base()+'/regions/'+regionId+'/history?offset='+(offset.value[regionId]||0)+'&limit=20');older.value[regionId]=[...(older.value[regionId]||[]),...rows];offset.value[regionId]=(offset.value[regionId]||0)+rows.length}catch{error.value='Não foi possível carregar o histórico.'}}
 async function cause(id:string,regionId=selected.value){section.value='regions';try{details.value[regionId]=await $fetch(base()+'/events/'+id)}catch{error.value='Não foi possível carregar a origem.'}}
 function regionNews(regionId:string){return older.value[regionId]?.length?older.value[regionId]:data.value.history.filter((e:any)=>e.regionId===regionId)}
@@ -67,9 +68,9 @@ onMounted(refresh)
  <div v-if="error" class="error" role="alert">{{error}} <button class="secondary action-block" @click="refresh">Tentar novamente</button></div>
  <p v-if="loading&&!data" role="status">Carregando países…</p>
  <template v-if="data">
-  <SectionNav :game-id="game.id" scope="world" v-model="section" label="Seções do mundo" :items="[['regions','Países'],['rivals','PMCs rivais'],['organizations','Organizações']]" />
+  <SectionNav :game-id="game.id" :scope="inCommand?undefined:'world'" v-model="section" :label="inCommand?'Dossiês disponíveis':'Seções do mundo'" :items="[['regions',inCommand?'País':'Países'],['rivals','PMCs rivais'],['organizations','Organizações']]" />
   <div v-show="section==='regions'" class="country-view">
-   <div class="world-location">
+   <div v-if="!inCommand" class="world-location">
     <div class="country-actions action-row">
      <button type="button" class="secondary location-toggle" :aria-expanded="locationOpen" aria-controls="world-location-options" @click="locationOpen=!locationOpen">
       <strong>{{country?.name||'Selecionar país'}}<NavigationBadge :status="countryNews(country)" /></strong><span aria-hidden="true">{{locationOpen?'▴':'▾'}}</span>
@@ -78,12 +79,13 @@ onMounted(refresh)
     </div>
     <div v-show="locationOpen" id="world-location-options" class="country-list">
      <div v-for="c in data.countries" :key="c.id" class="country-group">
-      <button type="button" class="country-option" :class="{selected:country?.id===c.id}" :aria-pressed="country?.id===c.id" @click="selected=c.id;locationOpen=false">
+      <button type="button" class="country-option" :class="{selected:country?.id===c.id}" :aria-pressed="country?.id===c.id" @click="selectCountry(c.id)">
        <OrganizationEmblem :id="c.id" /><strong>{{c.name}}<NavigationBadge :status="countryNews(c)" /></strong><span class="selection-mark" aria-hidden="true">{{country?.id===c.id?'✓':''}}</span>
       </button>
      </div>
     </div>
    </div>
+   <div class="world-dossiers">
    <section v-for="dossier in visibleRegions" :key="dossier.id" class="panel country-dossier" :class="{'world-region-snap':section==='regions'}" :aria-label="'Dossiê de '+dossier.name">
     <div class="country-summary">
      <OrganizationEmblem v-if="country" :id="country.id" />
@@ -160,6 +162,7 @@ onMounted(refresh)
      </article>
     </FocusDialog>
    </section>
+   </div>
   </div>
  <template v-if="section==='rivals'"><section class="section-intro"><p>Rivais disputam ofertas disponíveis após 1 dia de exposição. Contratos já aceitos pela companhia ficam protegidos.</p></section><div class="personnel-grid"><article v-for="r in data.rivals" :key="r.id" class="panel"><OrganizationEmblem :id="r.id" /><h3>{{r.name}}</h3><p>Reputação {{r.reputation}} / 100<br>{{r.activeJobs}} / {{r.capacity}} operações<br>{{r.completed}} concluídas · {{r.failed}} fracassadas<br>Condição financeira estimada: {{r.financialCondition}}</p></article></div>
  </template><template v-if="section==='organizations'"><div class="personnel-grid"><article v-for="o in data.organizations" :key="o.id" class="panel"><span class="eyebrow">{{types[o.type]}}</span><OrganizationEmblem :id="o.id" /><h3>{{o.name}}</h3><p>Objetivo: {{o.goal}}<br>Relação com sua companhia: {{o.companyRelation}}</p><details><summary>Relações diplomáticas estimadas</summary><p v-for="r in o.relations" :key="r.organizationId">{{r.name}} · {{r.relationship}}</p></details></article></div>
@@ -170,7 +173,8 @@ onMounted(refresh)
 @media(min-width:641px){.country-actions{display:grid;grid-template-columns:minmax(0,1fr) auto}}
 .country-actions .location-toggle,.country-contracts{min-height:48px;margin:0;padding:8px 12px}
 .country-view .country-list{margin:var(--space-2) 0 0}
-.country-dossier{padding:var(--space-4)}
+.world-dossiers{display:grid;gap:var(--space-3);min-width:0}
+.country-dossier{padding:var(--space-4);margin:0}
 .country-summary{display:flex;align-items:flex-start;gap:var(--space-3);margin-bottom:var(--space-3)}
 .country-summary h2{margin-bottom:var(--space-1)}
 .country-summary p{font-size:var(--text-caption)}

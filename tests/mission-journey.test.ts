@@ -8,7 +8,7 @@ function fixture(){
  const store:Record<string,any>={}
  const contract=()=>({id:'c',title:'Escolta',status})
  const staff={operators:[{id:'a',availability:'available'},{id:'b',availability:'available'}],squads:[{id:'s',ready:true,memberIds:['a','b'],leaderId:'a',directives:{posture:'balanced',priority:'team_safety',riskTolerance:'medium',withdrawalPolicy:'normal'}}]}
- const context:any={useActionFeedback:()=>({feedbackTarget:{value:''},captureAction:()=>{}}),useNavigationNews:()=>({markRead:()=>{}}),defineProps:()=>({game:{id:'g'},mode:'contracts'}),defineEmits:()=>()=>{},ref:(value:any)=>({value}),computed:(fn:any)=>typeof fn==='function'?{get value(){return fn()}}:{get value(){return fn.get()},set value(v){fn.set(v)}},useState:(key:string,init:any)=>store[key]??(store[key]={value:init()}),watch:()=>{},onMounted:()=>{},crypto:{randomUUID:()=> 'request'},$fetch:async(path:string,options:any={})=>{
+ const context:any={useActionFeedback:()=>({feedbackTarget:{value:''},captureAction:()=>{}}),useNavigationNews:()=>({markRead:()=>{}}),defineProps:()=>({game:{id:'g'},mode:'contracts'}),defineEmits:()=>()=>{},ref:(value:any)=>({value}),computed:(fn:any)=>typeof fn==='function'?{get value(){return fn()}}:{get value(){return fn.get()},set value(v){fn.set(v)}},useState:(key:string,init:any)=>store[key]??(store[key]={value:init()}),watch:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{},crypto:{randomUUID:()=> 'request'},$fetch:async(path:string,options:any={})=>{
   if(path.endsWith('/plan'))return {valid:true}
   if(options.method){status='accepted';return {action:'accept'}}
   if(path.endsWith('/personnel'))return staff
@@ -30,7 +30,7 @@ it('jornada: contrato expirado encerra o rascunho e remove o atalho de retorno',
 })
 it('relatórios: resposta tardia não substitui a missão selecionada',async()=>{
  const requests:any[]=[],source=readFileSync('apps/web/components/OperationsPanel.vue','utf8').split('<script setup lang="ts">')[1].split('</script>')[0]
- const ctx:any={useNavigationNews:()=>({markRead:()=>{}}),useActionFeedback:()=>({feedbackTarget:{value:''},captureAction:()=>{}}),defineProps:()=>({game:{id:'g'},mode:'operations'}),defineEmits:()=>()=>{},ref:(value:any)=>({value}),computed:(x:any)=>typeof x==='function'?{get value(){return x()}}:{get value(){return x.get()},set value(v){x.set(v)}},useState:(_k:string,init:any)=>({value:init()}),watch:()=>{},onMounted:()=>{},$fetch:()=>new Promise(resolve=>requests.push(resolve))}
+ const ctx:any={useNavigationNews:()=>({markRead:()=>{}}),useActionFeedback:()=>({feedbackTarget:{value:''},captureAction:()=>{}}),defineProps:()=>({game:{id:'g'},mode:'operations'}),defineEmits:()=>()=>{},ref:(value:any)=>({value}),computed:(x:any)=>typeof x==='function'?{get value(){return x()}}:{get value(){return x.get()},set value(v){x.set(v)}},useState:(_k:string,init:any)=>({value:init()}),watch:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{},$fetch:()=>new Promise(resolve=>requests.push(resolve))}
  runInNewContext(ts.transpileModule(source+';globalThis.h={details,reports,departure,reportsLoading}',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,ctx)
  const a=ctx.h.details({id:'a'}),b=ctx.h.details({id:'b'})
  requests[2]({intelligenceAtDeparture:'b'});requests[3]([{id:'b-report'}]);await b

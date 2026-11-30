@@ -71,7 +71,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
  </template><p v-else>Carregando conhecimento…</p></section></template>
 
 <style scoped>
-.analysis-confirm{padding:16px;border:1px solid #574329;border-radius:12px;max-width:100%;box-sizing:border-box}.analysis-confirm h3{margin:0!important;font-size:var(--text-subtitle);line-height:1.4}.analysis-confirm p{margin:12px 0;line-height:1.6}.analysis-confirm .personnel-actions{position:static;bottom:auto;z-index:auto;background:transparent;padding:0;margin-top:16px;display:flex;flex-direction:row;gap:10px}.analysis-confirm .personnel-actions>button{min-width:0;margin:0;padding:12px 10px;white-space:normal}
+.analysis-confirm{padding:16px;border:1px solid #574329;border-radius:0;max-width:100%;box-sizing:border-box}.analysis-confirm h3{margin:0!important;font-size:var(--text-subtitle);line-height:1.4}.analysis-confirm p{margin:12px 0;line-height:1.6}.analysis-confirm .personnel-actions{position:static;bottom:auto;z-index:auto;background:transparent;padding:0;margin-top:16px;display:flex;flex-direction:row;gap:10px}.analysis-confirm .personnel-actions>button{min-width:0;margin:0;padding:12px 10px;white-space:normal}
 
 .intel-panel.intel-integrated{padding:0;border:0;border-radius:0;background:transparent;margin:24px 0}
 .intel-guide{margin:16px 0}.intel-guide summary{cursor:pointer;min-height:44px;font-size:var(--text-body)}.intel-guide p{font-size:var(--text-body);margin-bottom:12px}
