@@ -26,6 +26,7 @@ function setShowFinancialEvents(show:boolean){
  try{localStorage.setItem(agendaPreferenceKey,String(show))}catch{}
 }
 const deadlines=computed(()=>agenda.value.filter(item=>item.requiresAction))
+const agendaNeedsAttention=computed(()=>Boolean(orders.value.length||deadlines.value.length||props.command?.planningError))
 const upcoming=computed(()=>agenda.value.filter(item=>!item.requiresAction))
 const suggestion=computed(()=>nextAdvance(props.game.currentTurn,props.command))
 const review=computed(()=>turnReview(props.game.currentTurn,props.turns,props.command))
@@ -60,13 +61,13 @@ const agendaDays=computed(()=>{
 })
 const blocked=computed(()=>props.busy||props.locked||(!props.pending&&props.result?.status!=='failed'&&!!props.command?.planningError))
 function requestAdvance(){
- if(blocked.value)return
+ if(blocked.value||reviewOpen.value)return
  if(props.result?.status==='failed'){emit('resume');return}
  if(props.pending){emit('advance');return}
- if(review.value.requiresReview)reviewOpen.value=true
- else emit('advance')
+ emit('update:turns',1)
+ reviewOpen.value=true
 }
-function confirmAdvance(){if(blocked.value||!reviewOpen.value)return;reviewOpen.value=false;emit('advance')}
+function confirmAdvance(){if(blocked.value||props.pending||!reviewOpen.value)return;reviewOpen.value=false;emit('advance')}
 function reviewFromAgenda(){
  if(blocked.value||props.pending||props.result?.status==='failed')return
  agendaOpen.value=false
@@ -74,10 +75,12 @@ function reviewFromAgenda(){
 }
 function openItem(item:AgendaItem){agendaOpen.value=false;reviewOpen.value=false;emit('open-item',item)}
 watch(reviewOpen,async value=>{await nextTick();if(value&&!reviewDialog.value?.open)reviewDialog.value?.showModal();else if(!value&&reviewDialog.value?.open)reviewDialog.value.close()})
-watch(()=>[props.game.id,props.game.stateVersion,props.turns,props.command],()=>{reviewOpen.value=false})
+watch(()=>[props.game.id,props.game.stateVersion,props.command],()=>{reviewOpen.value=false})
 const fixedDurations=[1,24/rules.hoursPerTurn,rules.turnsPerWeek]
 const turnOptions=computed(()=>[...new Set([...fixedDurations,suggestion.value.turns,props.turns])].sort((a,b)=>a-b))
+function setTurns(event:Event){emit('update:turns',Number((event.target as HTMLSelectElement).value))}
 function turnLabel(turns:number){
+ if(turns===1)return '1 turno · '+campaignDuration(1)
  if(turns===suggestion.value.turns&&suggestion.value.item)return 'Até '+dateAt(props.game.currentTurn+turns)
  return campaignDuration(turns)
 }
@@ -94,21 +97,24 @@ const advanceReasonIcon=computed(()=>{
  const item=suggestion.value.item
  return item?.tab==='finance'&&!showFinancialEvents.value?undefined:item?.labelIcon
 })
-watch(()=>[props.game.id,props.game.currentTurn,props.command,props.pending],()=>{if(props.command&&!props.pending)emit('update:turns',suggestion.value.turns)},{immediate:true})
+watch(()=>[props.game.id,props.game.currentTurn],()=>emit('update:turns',1))
 </script>
 <template>
 <section class="turn-dock" aria-label="Planejamento e avanço do tempo">
  <div class="turn-dock-inner">
-  <div v-if="result?.reason==='critical_decision'&&hasInterruptedDecision" class="dock-interruption">
+  <div v-if="!busy&&!pending&&!error&&result?.reason==='critical_decision'&&hasInterruptedDecision" class="dock-interruption">
    <p role="status">Avanço interrompido por uma decisão.</p>
    <button type="button" class="secondary action-block" :disabled="busy||locked" @click="emit('open-decision')">Ver decisão</button>
   </div>
+  <p v-else-if="!busy&&!pending&&!error&&result?.status==='completed'" class="dock-result" role="status">Avanço confirmado · {{campaignDuration(result.processedTurns)}}.</p>
+  <p v-else-if="!busy&&!pending&&!error&&result?.status==='interrupted'" class="dock-result" role="status">Avanço interrompido após {{campaignDuration(result.processedTurns)}}.</p>
   <p v-if="error||command?.planningError" class="dock-error" role="alert">{{error||command.planningError}}</p>
+  <p v-else-if="!busy&&!pending&&result?.status==='failed'" class="dock-error" role="alert">O avanço falhou. Retome o lote para continuar.</p>
   <div class="dock-row action-row">
    <button type="button" class="secondary dock-agenda" aria-haspopup="dialog" :aria-expanded="agendaOpen" @click="agendaOpen=true">
-    Agenda <span v-if="deadlines.length" class="agenda-count" :aria-label="deadlines.length+' pendências com prazo'">{{deadlines.length}}</span>
+    Agenda <NavigationBadge v-if="agendaNeedsAttention" status="attention" class="dock-agenda-indicator" />
    </button>
-   <button type="button" class="primary" :disabled="blocked" @click="requestAdvance">{{busy?'Processando…':locked?'Ordem pendente':result?.status==='failed'?'Retomar lote':pending?'Consultar avanço':review.label}}</button>
+   <button type="button" class="primary" :disabled="blocked" :aria-haspopup="!pending&&result?.status!=='failed'?'dialog':undefined" @click="requestAdvance">{{busy?'Processando…':locked?'Ordem pendente':result?.status==='failed'?'Retomar lote':pending?'Consultar avanço':'Passar turno'}}</button>
   </div>
  </div>
  <FocusDialog v-if="agendaOpen" title="Agenda" :error="error" @close="agendaOpen=false">
@@ -133,7 +139,7 @@ watch(()=>[props.game.id,props.game.currentTurn,props.command,props.pending],()=
    <details class="agenda-settings" open>
     <summary>Avanço do tempo</summary>
     <label class="personnel-label">Período
-     <select :value="turns" :disabled="busy||locked||pending" @change="emit('update:turns',Number(($event.target as HTMLSelectElement).value))">
+     <select :value="turns" :disabled="busy||locked||pending" @change="setTurns">
       <option v-for="n in turnOptions" :key="n" :value="n">{{turnLabel(n)}}</option>
      </select>
     </label>
@@ -167,12 +173,19 @@ watch(()=>[props.game.id,props.game.currentTurn,props.command,props.pending],()=
    </section>
   </div>
  </FocusDialog>
- <dialog ref="reviewDialog" class="modal-surface turn-review" aria-labelledby="turn-review-title" @cancel="reviewOpen=false" @close="reviewOpen=false">
+ <dialog ref="reviewDialog" class="turn-review" aria-labelledby="turn-review-title" @cancel="reviewOpen=false" @close="reviewOpen=false">
   <header class="turn-review-heading">
    <div><h2 id="turn-review-title">Avançar {{review.duration}}?</h2><p>{{dateAt(game.currentTurn)}} → {{dateAt(review.throughTurn)}}</p></div>
    <button class="secondary" autofocus aria-label="Fechar revisão do avanço" @click="reviewOpen=false">✕</button>
   </header>
   <div class="turn-review-body">
+   <section>
+    <label class="personnel-label">Período de avanço
+     <select :value="turns" :disabled="blocked" @change="setTurns">
+      <option v-for="n in turnOptions" :key="n" :value="n">{{turnLabel(n)}}</option>
+     </select>
+    </label>
+   </section>
    <section class="review-overview" aria-label="Efeitos do avanço">
     <p v-if="orders.length||review.startingActivities.length"><strong>{{orders.length+review.startingActivities.length}}</strong> {{orders.length+review.startingActivities.length===1?'início previsto':'inícios previstos'}}</p>
     <p v-if="forecast" :class="{'review-warning':forecast.cashAfterObligationsCents<0}">Saldo previsto ao final · <strong>{{money(forecast.cashAfterObligationsCents)}}</strong></p>
@@ -229,8 +242,9 @@ watch(()=>[props.game.id,props.game.currentTurn,props.command,props.pending],()=
 .turn-dock{padding-top:6px;padding-bottom:6px}
 .dock-row{display:flex;align-items:stretch;justify-content:space-between;gap:var(--space-2)}
 .dock-row .primary{min-width:0;min-height:48px;padding:8px 12px}
-.dock-agenda{display:flex;align-items:center;justify-content:center;gap:6px}
-.agenda-count{padding:1px 6px;border-radius:10px;background:var(--command-warning);color:var(--command-bg);font-size:var(--text-caption)}
+.dock-result{margin:0 0 4px;color:var(--command-accent);font-size:var(--text-caption)}
+.dock-agenda{position:relative;display:flex;align-items:center;justify-content:center;white-space:nowrap}
+.dock-agenda-indicator{position:absolute;inset:3px 3px auto auto;pointer-events:none}
 .agenda-screen{display:grid;gap:var(--space-4)}
 .agenda-screen .order-group{margin:0}
 .agenda-screen .order-group h3{font-size:var(--text-subtitle)}

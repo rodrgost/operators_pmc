@@ -15,6 +15,7 @@ interface Model {
  fatigueReduction:number
 }
 interface FleetVehicle extends Model {
+ maintenanceCostCents:number
  condition:number
  status:'in_delivery'|'available'|'maintenance'|'in_mission'
  dueTurn:number|null
@@ -67,20 +68,23 @@ const spendable=computed(()=>props.cashCents-props.orders.reduce((total,order)=>
     <p>{{vehicle.status==='available'&&vehicle.condition===0?'Requer manutenção':statuses[vehicle.status]}} · condição {{vehicle.condition}}%</p>
     <p v-if="vehicle.dueTurn!==null">Disponível em {{dateAt(vehicle.dueTurn)}}</p>
     <PendingOrderNotice :orders="maintenance(vehicle.id)" :disabled="locked" @remove="emit('cancel',$event)" />
-    <p v-if="vehicle.status==='available'&&vehicle.condition<100&&!maintenance(vehicle.id).length">Aguardando manutenção automática</p>
+    <p v-if="vehicle.status==='available'&&vehicle.condition<100&&!maintenance(vehicle.id).length">
+     Aguardando manutenção automática · {{money(vehicle.maintenanceCostCents)}}
+    </p>
    </article>
   </div>
  </section>
+ <p v-else class="service-note">Nenhum veículo na frota.</p>
  <section aria-label="Comprar veículos">
   <div class="personnel-grid">
    <article v-for="model in garage.catalog" :key="model.id" :id="'garage-model-'+model.id" class="panel" data-action-card>
     <h4>{{model.name}}</h4>
     <p>{{compatibleMissions(model)}}</p>
     <p>+{{model.loadBonus}} de carga · −{{model.fatigueReduction}} de fadiga na primeira e na última etapa</p>
-    <p>Entrega em {{formatCampaignDuration(model.deliveryTurns)}}<br>Manutenção em {{formatCampaignDuration(model.maintenanceTurns)}}</p>
+    <p>{{money(model.priceCents)}} · entrega em {{formatCampaignDuration(model.deliveryTurns)}}<br>Manutenção em {{formatCampaignDuration(model.maintenanceTurns)}}</p>
     <p v-if="model.requiredGarageLevel>garage.level">Requer Garagem nível {{model.requiredGarageLevel}}</p>
     <button v-else type="button" class="primary action-block" :disabled="locked||arrears||spendable<model.priceCents"
-     @click="emit('purchase',model)">Agendar compra · {{money(model.priceCents)}}</button>
+     @click="emit('purchase',model)">Agendar compra</button>
     <PendingOrderNotice :orders="purchases(model.id)" :disabled="locked" @remove="emit('cancel',$event)" />
    </article>
   </div>

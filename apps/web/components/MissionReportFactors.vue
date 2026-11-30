@@ -52,7 +52,7 @@ const contributions=computed(()=>{
 </template>
 
 <style scoped>
-.mission-factors { margin:.85rem 0; border:1px solid var(--command-line); border-radius:.65rem; padding:.7rem; background:var(--command-surface); }
+.mission-factors { margin:.85rem 0; border:1px solid var(--command-line); border-radius:0; padding:.7rem; background:var(--command-surface); }
 .mission-factors h4 { margin:0 0 .35rem; }
 .factor-list { margin:.3rem 0 .55rem; }
 .factor-list > div { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:baseline; gap:.5rem; border-bottom:1px solid var(--command-line); padding:.4rem 0; }

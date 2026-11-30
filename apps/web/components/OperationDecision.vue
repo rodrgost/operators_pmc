@@ -36,7 +36,7 @@ const fallback=computed(()=>props.decision.options.find(option=>option.id===prop
 </template>
 
 <style scoped>
-.decision-inline { margin:.8rem 0; padding:.75rem; border-inline-start:3px solid var(--command-warning); border-radius:.7rem; }
+.decision-inline { margin:.8rem 0; padding:.75rem; border-inline-start:3px solid var(--command-warning); border-radius:0; }
 .decision-header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:.35rem .75rem; margin-bottom:.45rem; }
 .decision-header > strong { color:var(--command-warning); font-size:var(--text-caption); }
 .decision-inline h4 { margin:0; }

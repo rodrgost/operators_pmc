@@ -11,12 +11,16 @@ const data=ref<any>({operators:[],candidates:[],squads:[],familiarity:[]}),busy=
 const pendingStore=useState<Record<string,any>>('personnel-commands',()=>({}))
 const pending=computed({get:()=>pendingStore.value[props.game.id]??null,set:(value:any)=>{pendingStore.value={...pendingStore.value,[props.game.id]:value}}})
 const comparisonOpen=ref(false)
-const specialty=ref(''),candidateSort=ref('salary'),search=ref(''),onlyCandidates=ref(false),comparisonIds=ref<string[]>([])
+const specialty=ref(''),candidateSort=ref('salary'),search=ref(''),comparisonIds=ref<string[]>([])
 const candidates=computed(()=>candidateList(data.value.candidates,specialty.value,candidateSort.value,search.value))
 const routes=useState<Record<string,string>>('campaign-sections',()=>({}))
 const activeScope=useState('campaign-active-scope',()=> 'overview')
+const personnelSections=[['squads','Equipes'],['roster','Efetivo'],['recruitment','Candidatos']]
+const personnelSection=ref('roster')
+const onlyCandidates=computed(()=>personnelSection.value==='recruitment')
+const showingSquads=computed(()=>personnelSection.value==='squads')
 function applyDestination(section:string|undefined){
- onlyCandidates.value=section==='recruitment'
+ personnelSection.value=personnelSections.find(item=>item[0]===section)?.[0]??'roster'
  search.value=''
  specialty.value=''
 }
@@ -64,6 +68,7 @@ const rosterGroups=computed(()=>{
  if(!specialty.value&&!search.value.trim())return groups
  return groups.map(group=>({...group,operators:group.operators.filter(operator=>matchesPersonnel(operator,specialty.value,search.value))})).filter(group=>group.operators.length)
 })
+const visibleRosterGroups=computed(()=>showingSquads.value?rosterGroups.value.filter(group=>group.squad):rosterGroups.value)
 const assignedTeams=computed(()=>{
  const teams=new Map<string,string>()
  for(const squad of formation.value.squads){
@@ -165,35 +170,35 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 </script>
 <template>
 <div class="personnel" :aria-busy="busy" @click.capture="captureAction($event)">
+ <SectionNav v-model="personnelSection" :game-id="game.id" scope="operators" :items="personnelSections" label="Seções de equipes" :disabled="locked" />
  <ActionFeedback :target="feedbackTarget" section="operators" :turn="game.currentTurn" v-model:error="error" v-model:notice="notice" />
  <div v-if="pending&&!busy" class="panel"><p>Há um comando aguardando confirmação. Repetir consulta a mesma solicitação.</p><button class="primary action-block" @click="run(pending.path,pending.body,pending.method)">Repetir comando</button></div>
  <p v-if="data.arrearsCents" class="debit">Em atraso: {{money(data.arrearsCents)}}</p>
- <details class="card-list-options">
-  <summary>Busca e ações <NavigationBadge :status="navigationNews.status(game.id,'operators.recruitment')" /><small v-if="onlyCandidates">Só candidatos</small><small v-else-if="search.trim()||specialty">Filtros ativos</small></summary>
- <div class="personnel-summary"><span>{{data.employed||0}} / {{data.capacity||12}} vínculos ativos</span><span>{{money(data.weeklySalaryCents||0)}} / semana</span></div>
+ <div v-if="data.capacity!=null" class="personnel-summary"><span>{{data.employed}} / {{data.capacity}} vínculos ativos</span><span>{{money(data.weeklySalaryCents)}} / semana</span></div>
+ <details v-if="!showingSquads" class="card-list-options">
+  <summary>Busca e filtros <small v-if="search.trim()||specialty">Filtros ativos</small></summary>
  <div class="recruitment-toolbar personnel-toolbar">
-  <input v-model="search" type="search" aria-label="Buscar operadores e candidatos" placeholder="Nome ou codinome">
- </div>
- <div class="personnel-tools action-row">
-  <button type="button" class="secondary candidate-only" :aria-pressed="onlyCandidates" @click="onlyCandidates=!onlyCandidates">{{onlyCandidates?'Ver efetivo e candidatos':'Só candidatos'}} <NavigationBadge :status="navigationNews.status(game.id,'operators.recruitment')" /></button>
-  <button v-if="!onlyCandidates" type="button" class="secondary" :disabled="locked" @click="edit()">Nova equipe</button>
+  <input v-model="search" type="search" :aria-label="onlyCandidates?'Buscar candidatos':'Buscar operadores'" placeholder="Nome ou codinome">
  </div>
  <div class="company-filters">
   <label class="personnel-label">Especialidade<select v-model="specialty"><option value="">Todas</option><option v-for="(label,key) in specs" :key="key" :value="key">{{label}}</option></select></label>
-  <label class="personnel-label">Ordenar candidatos<select v-model="candidateSort"><option value="salary">Menor salário</option><option value="bonus">Menor bônus</option><option value="level">Maior nível</option><option value="leadership">Maior liderança</option></select></label>
+  <label v-if="onlyCandidates" class="personnel-label">Ordenar candidatos<select v-model="candidateSort"><option value="salary">Menor salário</option><option value="bonus">Menor bônus</option><option value="level">Maior nível</option><option value="leadership">Maior liderança</option></select></label>
   <button v-if="specialty||search.trim()" type="button" class="secondary action-block" @click="search='';specialty=''">Limpar busca e filtros</button>
  </div>
  </details>
  <section v-if="!onlyCandidates" class="personnel-directory" aria-labelledby="personnel-roster">
-  <h2 id="personnel-roster">Efetivo <NavigationBadge :status="navigationNews.status(game.id,'operators.roster')" /></h2>
-  <PendingOrderNotice :orders="(data.pendingOrders??[]).filter((order:any)=>order.kind==='squad_create')" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
-  <p v-if="!rosterGroups.length" class="directory-empty">{{search.trim()||specialty?'Nenhum operador corresponde aos filtros.':'Nenhum operador contratado.'}}</p>
-  <section v-for="group in rosterGroups" :key="group.key" class="roster-group" :aria-labelledby="'roster-group-'+group.key">
-   <div v-if="!group.squad" class="roster-group-heading roster-group-static">
+  <div class="directory-heading">
+   <h2 id="personnel-roster">{{showingSquads?'Equipes permanentes':'Efetivo'}}</h2>
+   <button v-if="showingSquads" type="button" class="secondary" :disabled="locked" @click="edit()">Nova equipe</button>
+  </div>
+  <PendingOrderNotice v-if="showingSquads" :orders="(data.pendingOrders??[]).filter((order:any)=>order.kind==='squad_create')" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
+  <p v-if="!visibleRosterGroups.length" class="directory-empty">{{showingSquads?'Nenhuma equipe permanente formada.':search.trim()||specialty?'Nenhum operador corresponde aos filtros.':'Nenhum operador contratado.'}}</p>
+  <section v-for="group in visibleRosterGroups" :key="group.key" class="roster-group" :aria-labelledby="'roster-group-'+group.key">
+   <div v-if="!showingSquads" class="roster-group-heading roster-group-static">
     <h3 :id="'roster-group-'+group.key" class="roster-group-name">{{group.name}}</h3>
     <span class="roster-group-status">{{group.total}} {{group.total===1?'operador':'operadores'}}</span>
    </div>
-   <template v-for="s in group.squad?[group.squad]:[]" :key="s.id">
+   <template v-for="s in showingSquads&&group.squad?[group.squad]:[]" :key="s.id">
     <article class="panel operator-card squad-controls" data-action-card :id="'personnel-s-'+s.id">
      <header class="roster-group-heading">
       <h3 :id="'roster-group-'+group.key" class="roster-group-name">{{group.name}}</h3>
@@ -208,6 +213,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
        <div><dt>Familiaridade</dt><dd>{{s.familiarity}} / 100</dd></div>
       </dl>
       <p>Líder · {{operatorName(s.leaderId)}}<br>Substituto · {{operatorName(s.deputyId)}}<br>Líder apto · {{operatorName(s.effectiveLeaderId)}}</p>
+      <p v-if="group.operators.length">Composição · {{group.operators.map(operator=>operator.name).join(', ')}}</p>
       <ul v-if="squadView(s).issues.length"><li v-for="issue in squadView(s).issues" :key="issue">{{issue}}</li></ul>
       <div class="personnel-actions personnel-card-actions">
        <button type="button" class="primary" :disabled="locked" @click="edit(s)">Editar formação</button>
@@ -218,7 +224,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
      </div>
     </article>
    </template>
-   <div class="personnel-grid compact-roster">
+   <div v-if="!showingSquads" class="personnel-grid compact-roster">
     <article v-for="o in group.operators" :key="o.id" data-action-card :id="'personnel-o-'+o.id" class="panel operator-card" :data-operator-level="Math.min(o.level,maximumOperatorLevel)">
      <OperatorCardIdentity :person="o" :specialty="specs[o.specialization]" show-xp><CardNews :game-id="game.id" :news-key="'operators.roster:'+o.id" :label="o.name" /></OperatorCardIdentity>
      <div class="roster-state">
@@ -316,7 +322,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
    </div>
   </section>
  </section>
- <section class="personnel-directory" aria-labelledby="personnel-candidates">
+ <section v-if="onlyCandidates" class="personnel-directory" aria-labelledby="personnel-candidates">
   <div class="recruitment-meta directory-heading">
    <h2 id="personnel-candidates">Candidatos · {{candidates.length}} <NavigationBadge :status="navigationNews.status(game.id,'operators.recruitment')" /></h2>
    <small v-if="data.nextMarketTurn!=null">Ofertas até {{dateAt(data.nextMarketTurn)}}</small>
@@ -376,15 +382,13 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 </template>
 <style scoped>
 .recruitment-toolbar,.recruitment-meta,.candidate-actions{display:flex;align-items:center;gap:var(--space-2)}
-.recruitment-toolbar input{min-width:0;flex:1;min-height:46px;padding:8px 12px;border:1px solid var(--command-line);border-radius:10px;background:var(--command-surface);color:inherit}
+.recruitment-toolbar input{min-width:0;flex:1;min-height:46px;padding:8px 12px;border:1px solid var(--command-line);border-radius:0;background:var(--command-surface);color:inherit}
 .recruitment-toolbar .secondary,.candidate-actions .secondary{padding-inline:10px}
 .personnel-toolbar{margin-bottom:var(--space-2)}
-.personnel-tools{display:flex;gap:var(--space-2);flex-wrap:wrap}
-.candidate-only[aria-pressed="true"]{background:var(--command-raised);border-color:var(--command-accent);color:var(--command-accent)}
 .personnel-directory{display:grid;gap:var(--space-3);margin-top:var(--space-4)}
 .personnel-directory>h2{margin-bottom:0}
 .personnel-directory>.recruitment-meta{margin:0}
-.directory-heading{flex-wrap:wrap}
+.directory-heading{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
 .directory-heading h2{color:#edf2f3}
 .directory-empty{color:#b6c9d1}
 .squad-controls{margin:0 0 var(--space-2)}

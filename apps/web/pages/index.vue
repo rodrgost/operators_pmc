@@ -2,9 +2,12 @@
 import {isImportantMissionEvent} from '../../../packages/domain/index'
 import type {AgendaItem} from '../utils/agendaItem'
 import {campaignDateTime,campaignDuration} from '../../../packages/rules/campaign-time'
+import {commandOperations,type CommandOperation} from '../utils/commandOperations'
 const browserStorage=useRuntimeConfig().public.storageMode==='browser'
 const games=ref<any[]>([]),game=ref<any>(null),events=ref<any[]>([]),world=ref<any[]>([]),ledger=ref<any[]>([])
-const tab=ref('overview'),busy=ref(false),error=ref(''),name=ref('Vanguard Security'),seed=ref(''),batch=ref(1),stop=ref(true),result=ref<any>(null),selectedCountry=ref(''),showCreate=ref(false)
+const companyInitials=computed(()=>(game.value?.name?.match(/[\p{L}\p{N}]+/gu)??[])
+ .slice(0,2).map((word:string)=>[...word][0]).join('').toLocaleUpperCase('pt-BR'))
+const tab=ref('overview'),busy=ref(false),error=ref(''),name=ref('Vanguard Security'),seed=ref(''),batch=ref(1),stop=ref(true),result=ref<any>(null),showCreate=ref(false)
 useHead(()=>({title:game.value?game.value.name+' · OPERATORS — PMC Command':'OPERATORS — PMC Command'}))
 const financeSection=ref('summary')
 const sectionRoutes=useState<Record<string,string>>('campaign-sections',()=>({}))
@@ -13,14 +16,22 @@ const visited=ref<string[]>([])
 const missionContext=useState<any>('mission-preparation',()=>null)
 const kitNavigation=ref<{category:string;catalogId?:string}|null>(null)
 const personnelDestination=ref<{section:string}|null>(null)
-const area=computed(()=>['contracts','operations'].includes(tab.value)?'missions':['operators','infrastructure','finance'].includes(tab.value)?'company':tab.value)
-const areaItems=[['overview','◈','Comando'],['missions','▤','Missões'],['company','♙','Companhia'],['world','◎','Mundo']]
+const area=computed(()=>['contracts','operations'].includes(tab.value)?'missions':['operators','infrastructure','finance'].includes(tab.value)?'company':tab.value==='world'?'overview':tab.value)
+const areaItems=[['overview','◈','Comando'],['missions','▤','Missões'],['company','♙','Companhia']]
+const mobileDestinations=[
+ {label:'Comando',icon:'antenna',tab:'overview',section:'',scopes:['overview','operations','world']},
+ {label:'Equipes',icon:'company',tab:'operators',section:'squads',scopes:['operators']},
+ {label:'Contratos',icon:'clipboard',tab:'contracts',section:'',scopes:['contracts']},
+ {label:'Sede',icon:'headquarters',tab:'infrastructure',section:'headquarters',scopes:['infrastructure']},
+]
 const areaTabs=computed(()=>area.value==='missions'?[['contracts','Contratos'],['operations','Operações']]:area.value==='company'?[['operators','Operadores'],['infrastructure','Instalações'],['finance','Finanças']]:[])
+const showAreaTabs=computed(()=>areaTabs.value.length>1&&!(tab.value==='operations'&&sectionRoutes.value.operations==='history'))
 const lastArea=ref<Record<string,string>>({})
 function navigate(destination:string,section='',kit?:{category:string;catalogId?:string}){
  agendaContractId.value=''
  agendaFocus?.()
  const next=destination==='missions'?(lastArea.value.missions||'contracts'):destination==='company'?(lastArea.value.company||'operators'):destination
+ if(next==='operations'&&!section&&sectionRoutes.value.operations==='history')section='missions'
  if(next==='infrastructure'){
   section=section||'headquarters'
   kitNavigation.value=kit??null
@@ -33,15 +44,23 @@ function navigate(destination:string,section='',kit?:{category:string;catalogId?
  if(section)sectionRoutes.value={...sectionRoutes.value,[next]:section}
  tab.value=next
 }
-watch(tab,()=>{activeScope.value=tab.value;lastArea.value[area.value]=tab.value;if(!visited.value.includes(tab.value))visited.value.push(tab.value)},{flush:'sync',immediate:true})
+watch(tab,()=>{
+ activeScope.value=tab.value
+ lastArea.value[area.value]=tab.value
+ if(!visited.value.includes(tab.value))visited.value.push(tab.value)
+},{flush:'sync',immediate:true})
 
 const authState=ref('loading'),setupReady=ref(false)
 const canCreate=computed(()=>authState.value==='signedIn'&&setupReady.value&&registrationCountries.value.some(c=>c.id===registrationCountryId.value)&&difficultyOptions.value.some(d=>d.id===difficulty.value))
 const navigationNews=useNavigationNews()
 function newsForArea(key:string){
  if(!game.value)return ''
- const tabs=key==='missions'?['contracts','operations']:key==='company'?['operators','infrastructure','finance']:[key]
+ const tabs=key==='missions'?['contracts','operations']:key==='company'?['operators','infrastructure','finance']:['overview','world']
  return tabs.some(value=>navigationNews.status(game.value.id,value)==='new')?'new':''
+}
+function mobileDestinationStatus(scopes:string[]){
+ if(scopes.some(scope=>navigationNews.status(game.value.id,scope)==='new'))return 'new'
+ return companyAlerts.value.some((alert:any)=>scopes.includes(alert.tab)&&alert.tab!=='overview')?'attention':''
 }
 
 const deletingCompany=ref<any>(null),deleteName=ref('')
@@ -53,24 +72,41 @@ function formatGameDate(value:string){return campaignDateTime(new Date(value),tr
 const dateAt=(turn:number)=>formatCampaignTurn(game.value,turn)
 const ledgerNewest=computed(()=>[...ledger.value].sort((a:any,b:any)=>b.turn-a.turn))
 const command=ref<any>(null),loadingCampaign=ref(true),scrollContainer=ref<HTMLElement|null>(null),cancelRequest=ref<any>(null)
-const country=computed(()=>world.value.find(c=>c.id===selectedCountry.value)||world.value[0])
 const contractRegion=ref('')
 const contractCountryName=computed(()=>world.value.find(c=>c.id===contractRegion.value||c.regions?.some((region:any)=>region.id===contractRegion.value))?.name)
 const worldContext=useState<Record<string,string>>('world-region',()=>({}))
 const worldFocus=useState<Record<string,string>>('world-event',()=>({}))
+const commandDossierOpen=ref(false)
+const commandCountry=computed(()=>{
+ const selected=worldContext.value[game.value?.id]||'karsen'
+ return world.value.find(country=>country.id===selected||country.regions?.some((region:any)=>region.id===selected))??world.value[0]
+})
+function selectCommandCountry(id:string){
+ worldContext.value={...worldContext.value,[game.value.id]:id}
+}
+function openCountryContracts(regionId:string){
+ commandDossierOpen.value=false
+ contractRegion.value=regionId
+ navigate('contracts')
+}
+watch([tab,()=>game.value?.id],()=>{if(tab.value!=='overview'||!game.value)commandDossierOpen.value=false})
 function openWorld(target:{regionId:string;eventId:string}){worldContext.value={...worldContext.value,[game.value.id]:target.regionId};worldFocus.value={...worldFocus.value,[game.value.id]:target.eventId};tab.value='world'}
 const pendingAdvance=ref<any>(null)
 const pendingCreation=ref<any>(null)
 const personnelSummary=ref<any>({}),personnelWorking=ref(false),operationsSummary=ref<any>({missions:[],decisions:[]})
 const operationTarget=ref<{id:string;report?:boolean}|null>(null)
-const agendaOpen=ref(false),agendaContractId=ref(''),agendaRegion=ref<{id:string}|null>(null)
+const agendaOpen=ref(false),agendaContractId=ref('')
 let agendaFocus:(()=>void)|undefined
 const activeOperations=computed(()=>(operationsSummary.value.missions??[]).filter((mission:any)=>['active','awaiting_decision','returning'].includes(mission.status)))
 const recentOperations=computed(()=>(operationsSummary.value.missions??[]).filter((mission:any)=>isRecentMissionEnd(mission.endedTurn,game.value?.currentTurn)))
 const operationsToShow=computed(()=>[...activeOperations.value,...recentOperations.value])
+const commandCards=computed(()=>commandOperations(operationsSummary.value,personnelSummary.value.squads??[],command.value?.pendingOrders??[],game.value.currentTurn))
 const operationEndLabels:Record<string,string>={completed:'Concluído',failed:'Fracassado',withdrawn:'Retirada concluída'}
 const operationDecisions=computed(()=>[...operationsSummary.value.decisions].sort((a:any,b:any)=>a.expiresTurn-b.expiresTurn))
 const companyAlerts=computed(()=>(command.value?.alerts??[]).filter((alert:any)=>alert.id!=='decisions'))
+const financeAlerts=computed(()=>companyAlerts.value.filter((alert:any)=>alert.tab==='finance'))
+const personnelAlerts=computed(()=>companyAlerts.value.filter((alert:any)=>alert.tab==='operators'))
+const depotAlerts=computed(()=>companyAlerts.value.filter((alert:any)=>alert.tab==='infrastructure'&&alert.id!=='hq-debt'))
 const commandDeadlines=computed<AgendaItem[]>(()=> (command.value?.agenda??[]).filter((item:AgendaItem)=>item.requiresAction))
 const availableContracts=computed(()=>(operationsSummary.value.contracts??[]).filter((contract:any)=>contract.status==='available').length)
 const interruptedDecision=computed(()=>result.value?.reason==='critical_decision'
@@ -82,6 +118,16 @@ function openOperationCard(section:string,id:string,report=false){
 }
 function openInterruptedDecision(){
  if(interruptedDecision.value)openOperationCard('decisions','operations-d-'+interruptedDecision.value.id)
+}
+function openCommandOperation(operation:CommandOperation){
+ if(operation.newsKey)navigationNews.markRead(game.value.id,operation.newsKey)
+ if(operation.decision)return openOperationCard('decisions','operations-d-'+operation.decision.id)
+ if(operation.tone==='preparation'){
+  navigate('contracts')
+  agendaContractId.value=operation.id
+  return focusAgendaCard('operations-c-'+operation.id)
+ }
+ return openOperationCard(operation.tone==='recent'?'history':'missions','operations-m-'+operation.id,operation.tone==='recent')
 }
 function focusAgendaCard(id:string){
  let observer:MutationObserver|undefined
@@ -98,7 +144,8 @@ function focusAgendaCard(id:string){
   if(!card?.getClientRects().length)return
   if(!card.hasAttribute('tabindex'))card.tabIndex=-1
   card.focus({preventScroll:true})
-  scrollCampaignElement(card,'center')
+  if(card.closest('dialog[open]'))card.scrollIntoView({block:'nearest',behavior:'instant'})
+  else scrollCampaignElement(card,'center')
   stop()
  }
  agendaFocus=stop
@@ -129,8 +176,9 @@ function openAgendaItem(item:AgendaItem){
   return focusAgendaCard(module?'logistics-m-'+(target??item.id.slice('module-'.length)):'logistics-k-'+(target??item.id))
  }
  if(item.tab==='world'&&target){
-  navigate('world','regions')
-  agendaRegion.value={id:target}
+  navigate('overview')
+  selectCommandCountry(target)
+  commandDossierOpen.value=true
   return focusAgendaCard('intelligence-region-'+target)
  }
  if(item.tab==='finance')return navigate('finance','summary')
@@ -184,8 +232,8 @@ async function cancelOrder(orderId:string){
  const request=cancelRequest.value||{orderId,body:{requestId:crypto.randomUUID(),expectedVersion:game.value.stateVersion}};cancelRequest.value=request;
  try{await api(`/games/${game.value.id}/orders/${request.orderId}/cancel`,{method:'POST',body:request.body});cancelRequest.value=null;await select(game.value.id)}catch(e:any){if(e.status>=400&&e.status<500){cancelRequest.value=null;await select(game.value.id)}error.value=e.data?.message||'Falha ao remover a ordem. Repita para recuperar a mesma solicitação.'}finally{busy.value=false}
 }
-async function resume(){busy.value=true;error.value='';try{const r=await api(`/games/${game.value.id}/advances/${result.value.requestId}/resume`,{method:'POST',body:{expectedVersion:game.value.stateVersion}});result.value=r;if(!await select(game.value.id))return;result.value=r}catch(e:any){error.value=e.data?.message||'Não foi possível retomar.'}finally{busy.value=false}}
-async function home(){if(busy.value||personnelWorking.value)return;busy.value=true;error.value='';try{await load();game.value=null;agendaFocus?.();agendaOpen.value=false;personnelDestination.value=null;agendaContractId.value='';agendaRegion.value=null;operationTarget.value=null;missionContext.value=null;visited.value=[];sectionRoutes.value={};tab.value='overview';showCreate.value=false;contractRegion.value='';if(typeof window!=='undefined'){await nextTick();window.scrollTo({top:0,left:0,behavior:'instant'})}}catch{error.value='Não foi possível carregar as companhias. Tente novamente.'}finally{busy.value=false}}
+async function resume(){if(!game.value||busy.value||personnelWorking.value||result.value?.status!=='failed')return;busy.value=true;error.value='';try{const r=await api(`/games/${game.value.id}/advances/${result.value.requestId}/resume`,{method:'POST',body:{expectedVersion:game.value.stateVersion}});result.value=r;if(!await select(game.value.id))return;result.value=r}catch(e:any){error.value=e.data?.message||'Não foi possível retomar.'}finally{busy.value=false}}
+async function home(){if(busy.value||personnelWorking.value)return;busy.value=true;error.value='';try{await load();game.value=null;agendaFocus?.();agendaOpen.value=false;personnelDestination.value=null;agendaContractId.value='';operationTarget.value=null;missionContext.value=null;visited.value=[];sectionRoutes.value={};tab.value='overview';showCreate.value=false;contractRegion.value='';if(typeof window!=='undefined'){await nextTick();window.scrollTo({top:0,left:0,behavior:'instant'})}}catch{error.value='Não foi possível carregar as companhias. Tente novamente.'}finally{busy.value=false}}
 onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sectionRoutes,financeSection,scrollContainer,select,home,isLocked:()=>busy.value||personnelWorking.value});try{await load();await restoreRoute()}catch{error.value='Não foi possível conectar. Atualize a página para tentar novamente.'}finally{loadingCampaign.value=false}})
 </script>
 <template>
@@ -212,13 +260,24 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
  </FocusDialog>
  </main>
 </div>
-<div v-else class="shell planned-shell" :class="{'has-campaign-area-nav':areaTabs.length>1}">
+<div v-else class="shell planned-shell pmc-mobile" :class="{'has-campaign-area-nav':showAreaTabs}">
  <header class="account-bar">
   <div class="account-identity">
    <details class="company-details">
-    <summary :title="game.name">{{game.name}} <span aria-hidden="true">⌄</span></summary>
+    <summary :title="game.name" :aria-label="'Detalhes de '+game.name">
+     <span class="desktop-company-name">{{game.name}}</span>
+     <span class="mobile-company">
+      <span class="mobile-company-crest" aria-hidden="true">
+       <GameIcon :name="companyInitials?'company-shield':'operator-shield'" />
+       <span v-if="companyInitials">{{companyInitials}}</span>
+      </span>
+      <strong>{{game.name}}</strong>
+      <span class="mobile-company-chevron" aria-hidden="true">⌄</span>
+     </span>
+     <span class="company-details-chevron" aria-hidden="true">⌄</span>
+    </summary>
     <div class="company-details-content">
-     <h2>Detalhes da companhia</h2>
+     <h2>{{game.name}}</h2>
      <dl>
       <div><dt>Registro</dt><dd>{{game.registrationCountryName||'País não informado'}}</dd></div>
       <div><dt>Dificuldade</dt><dd>{{game.difficultyLabel||'Normal'}} · permanente</dd></div>
@@ -231,8 +290,9 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
    </details>
    <small>Semana {{campaignWeek(game.currentTurn)}} · {{dateAt(game.currentTurn)}}</small>
   </div>
-  <button class="account-balance balance-link" :disabled="busy||personnelWorking" :aria-label="'Abrir finanças. Saldo de '+currency(game.cashCents,true)" @click="navigate('finance','summary')">
-   <strong>{{currency(game.cashCents,true)}}</strong>
+  <button class="account-balance balance-link" :disabled="busy||personnelWorking" :aria-label="'Abrir finanças. '+(financeAlerts.length?'Há avisos financeiros. ':'')+'Turno '+game.currentTurn+'. Saldo de '+currency(game.cashCents,true)" @click="navigate('finance','summary')">
+   <span class="mobile-turn-number" aria-hidden="true">Turno {{game.currentTurn}}</span>
+   <strong>{{currency(game.cashCents,true)}} <NavigationBadge v-if="financeAlerts.length" status="attention" /></strong>
   </button>
   <button v-if="missionContext?.gameId===game.id&&tab!=='contracts'" type="button" class="secondary preparation-return-link" :disabled="busy||personnelWorking" @click="navigate('contracts')">
    <strong>← Voltar à preparação</strong>
@@ -240,14 +300,74 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
   </button>
  </header>
  <aside class="command-navigation"><button class="company-return" :disabled="busy||personnelWorking" @click="home" aria-label="Voltar às companhias">← Companhias</button><div class="workspace-label">CENTRO DE COMANDO</div><nav aria-label="Navegação principal"><button v-for="item in areaItems" :key="item[0]" :class="{active:area===item[0]}" :aria-current="area===item[0]?'page':undefined" :disabled="busy||personnelWorking" @click="navigate(item[0])"><span aria-hidden="true"><GameIcon :name="item[0]==='overview'?'command':item[0]" /></span>{{item[2]}}<NavigationBadge :status="newsForArea(item[0])" /></button></nav></aside>
- <nav v-if="areaTabs.length>1" class="title-nav campaign-area-nav" aria-label="Áreas da seção"><div v-for="item in areaTabs" :key="item[0]" class="title-nav-item" :role="tab===item[0]?'heading':undefined" :aria-level="tab===item[0]?1:undefined"><button type="button" :class="{active:tab===item[0]}" :aria-current="tab===item[0]?'page':undefined" :disabled="busy||personnelWorking" @click="navigate(item[0])">{{item[1]}}<NavigationBadge v-if="game" :status="navigationNews.status(game.id,item[0])" /></button></div></nav>
+ <nav class="mobile-bottom-nav" aria-label="Navegação principal">
+  <button v-for="item in mobileDestinations" :key="item.tab" type="button"
+   :aria-current="item.scopes.includes(tab)?'page':undefined"
+   :disabled="busy||personnelWorking" @click="navigate(item.tab,item.section)">
+   <GameIcon :name="item.icon" />
+   <span>{{item.label}}</span>
+   <NavigationBadge :status="mobileDestinationStatus(item.scopes)" />
+  </button>
+ </nav>
+ <nav v-if="showAreaTabs" class="title-nav campaign-area-nav" aria-label="Áreas da seção"><div v-for="item in areaTabs" :key="item[0]" class="title-nav-item" :role="tab===item[0]?'heading':undefined" :aria-level="tab===item[0]?1:undefined"><button type="button" :class="{active:tab===item[0]}" :aria-current="tab===item[0]?'page':undefined" :disabled="busy||personnelWorking" @click="navigate(item[0])">{{item[1]}}<NavigationBadge v-if="game" :status="navigationNews.status(game.id,item[0])" /></button></div></nav>
  <main ref="scrollContainer" class="campaign-scroll" :class="{'personnel-scroll-snap':tab==='operators'&&!agendaOpen,'contract-scroll-snap':tab==='contracts'&&!agendaOpen,'operations-scroll-snap':tab==='operations'&&!agendaOpen,'world-scroll-snap':tab==='world'&&!agendaOpen}" tabindex="0" aria-label="Área da campanha">
+ <div v-if="tab==='overview'&&world.length" class="command-map">
+  <OperationsMap :countries="world" :selected-country-id="commandCountry?.id" :disabled="busy||personnelWorking" @select="selectCommandCountry" />
+  <div v-if="commandCountry" class="command-map-actions">
+   <select aria-label="Selecionar país" :value="commandCountry.id" :disabled="busy||personnelWorking" @change="selectCommandCountry(($event.target as HTMLSelectElement).value)">
+    <option v-for="location in world" :key="location.id" :value="location.id">{{location.name}}</option>
+   </select>
+   <button type="button" class="secondary" aria-haspopup="dialog" :disabled="busy||personnelWorking" @click="selectCommandCountry(commandCountry.id);commandDossierOpen=true">Dossiê</button>
+   <button type="button" class="secondary" :disabled="busy||personnelWorking" @click="openCountryContracts(commandCountry.id)">Ver contratos</button>
+  </div>
+  <FocusDialog v-if="commandDossierOpen" title="Dossiê do país" :busy="personnelWorking" @close="commandDossierOpen=false">
+   <WorldPanel :game="game" in-command @open-contracts="openCountryContracts" @changed="select(game.id)" @processing="personnelWorking=$event" />
+  </FocusDialog>
+ </div>
  <div class="content">
-  <h1 v-if="!areaTabs.length" class="sr-only">{{areaItems.find(item=>item[0]===area)?.[2]}}</h1>
+  <h1 v-if="!areaTabs.length" class="sr-only">{{tab==='world'?'Mundo':areaItems.find(item=>item[0]===area)?.[2]}}</h1>
  <template v-if="game">
- <p v-if="game.status==='financial_crisis'" class="company-crisis" role="status">Atenção financeira · Revise o caixa e os compromissos em Finanças.</p>
+ <p v-if="game.status==='financial_crisis'&&tab==='finance'" class="company-crisis" role="status">Atenção financeira · Revise o caixa e os compromissos.</p>
  <div v-if="tab==='overview'" class="command-overview">
-  <section v-if="commandDeadlines.length||command?.pendingOrders?.length||companyAlerts.length" class="panel command-attention">
+  <section class="mobile-command-operations" aria-labelledby="mobile-operations-title">
+   <div class="command-operations-heading">
+    <h2 id="mobile-operations-title">Operações</h2>
+    <button type="button" class="command-operations-link" :disabled="busy||personnelWorking" @click="navigate('operations','history')">
+     Histórico de operações <span aria-hidden="true">→</span>
+    </button>
+   </div>
+   <div v-if="commandCards.current.length" class="command-operation-list">
+    <CommandOperationCard v-for="operation in commandCards.current" :key="operation.id" :operation="operation" :current-turn="game.currentTurn"
+     :disabled="busy||personnelWorking" :unread="!!operation.newsKey&&navigationNews.status(game.id,operation.newsKey)==='new'" @open="openCommandOperation(operation)" />
+   </div>
+   <div v-else class="command-operations-empty">
+    <p>Nenhuma operação em andamento.</p>
+    <button type="button" class="secondary" :disabled="busy||personnelWorking" @click="contractRegion='';navigate('contracts')">
+     Ver contratos <span aria-hidden="true">→</span>
+    </button>
+   </div>
+   <div v-if="commandCards.alerts.length" class="command-operational-alerts">
+    <button type="button" class="command-operational-alert command-plate" :disabled="busy||personnelWorking" @click="openCommandOperation(commandCards.alerts[0])">
+     <GameIcon name="alert" />
+     <span>
+      <strong>{{commandCards.alerts[0].team??commandCards.alerts[0].title}}</strong>
+      <span>{{commandCards.alerts[0].decision?.title}}</span>
+     </span>
+     <span aria-hidden="true">›</span>
+    </button>
+    <button v-if="commandCards.alerts.length>1" type="button" class="command-operations-link" :disabled="busy||personnelWorking" @click="navigate('operations','decisions')">
+     Ver todas as decisões ({{commandCards.alerts.length}})
+    </button>
+   </div>
+   <section v-if="commandCards.recent.length" aria-labelledby="mobile-recent-results">
+    <h3 id="mobile-recent-results">Resultados recentes</h3>
+    <div class="command-operation-list">
+     <CommandOperationCard v-for="operation in commandCards.recent" :key="operation.id" :operation="operation" :current-turn="game.currentTurn"
+      :disabled="busy||personnelWorking" :unread="!!operation.newsKey&&navigationNews.status(game.id,operation.newsKey)==='new'" @open="openCommandOperation(operation)" />
+    </div>
+   </section>
+  </section>
+  <section v-if="commandDeadlines.length||command?.pendingOrders?.length||companyAlerts.length" class="panel command-attention desktop-command-operations">
    <h2>Pendências</h2>
    <button v-for="item in commandDeadlines.slice(0,3)" :key="item.id" type="button" class="agenda-item" :disabled="busy||personnelWorking" @click="openAgendaItem(item)">
     <span><GameLabel v-bind="item.labelIcon" :label="item.title" /></span><strong>Até {{dateAt(item.dueTurn)}}</strong>
@@ -264,9 +384,10 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
    </details>
   </section>
   <FirstMissionGuide :command="command" :employed="personnelSummary.employed||0" concise :disabled="busy||personnelWorking" @navigate="navigate" />
-  <section v-if="operationsToShow.length" class="panel command-alerts" aria-labelledby="operations-overview-title">
+  <section v-if="operationsToShow.length" class="panel command-alerts desktop-command-operations" aria-labelledby="operations-overview-title">
    <h2 id="operations-overview-title">Operações</h2>
   <article v-for="mission in operationsToShow" :key="mission.id" class="command-alert">
+   <MissionThumbnail class="command-desktop-thumb" :region-id="mission.regionId" :type="mission.contractType" />
    <div>
     <h3><GameLabel kind="mission" :code="mission.contractType" :label="mission.contractTitle || 'Operação'" /><CardNews :game-id="game.id" :news-key="'operations.'+(mission.endedTurn==null?'missions:':'history:')+mission.id" :label="mission.contractTitle||'Operação'" /></h3>
     <StateBadge v-if="mission.endedTurn!=null" :status="mission.status" :label="operationEndLabels[mission.status]??'Encerrado'" />
@@ -276,7 +397,7 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
    <button class="secondary action-block" :disabled="busy||personnelWorking" @click="openOperationCard(mission.endedTurn==null?'missions':'history','operations-m-'+mission.id,mission.endedTurn!=null)">{{mission.endedTurn==null?'Acompanhar':'Ver resultado'}}</button>
   </article>
  </section>
-  <button v-if="!operationsToShow.length" class="secondary command-contracts action-block" :disabled="busy||personnelWorking" @click="contractRegion='';navigate('contracts')">Ver contratos · {{availableContracts}} disponíveis</button>
+  <button v-if="!operationsToShow.length" class="secondary command-contracts action-block desktop-command-operations" :disabled="busy||personnelWorking" @click="contractRegion='';navigate('contracts')">Ver contratos · {{availableContracts}} disponíveis</button>
   <details v-if="result||command?.latestAdvance" class="panel command-details">
    <summary>Último avanço · {{campaignDuration(result?.processedTurns??0)}}<template v-if="result?.status==='failed'"> · interrompido por falha</template></summary>
    <p v-if="result">Até {{dateAt(result.currentTurn)}} · {{campaignDuration(result.processedTurns)}} de {{campaignDuration(result.requestedTurns)}}.</p>
@@ -293,7 +414,7 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
     <div><div class="event-title">{{event.type==='turn_completed'?'Período concluído':event.title}}<small>{{dateAt(event.turn)}}</small></div><p>{{formatCampaignEvent(game,event)}}</p></div>
    </div>
   </details>
-  <details class="panel command-details">
+  <details class="panel command-details desktop-command-operations">
    <summary>Situação da companhia</summary>
    <div class="brief-line"><span>Reputação</span><strong>{{game.reputation}} / 100</strong></div>
    <div class="brief-line"><span>Operadores com vínculo</span><strong>{{personnelSummary.employed||0}} / {{personnelSummary.capacity||12}}</strong></div>
@@ -306,12 +427,15 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
    </nav>
   </details>
  </div>
- <WorldPanel v-if="visited.includes('world')" v-show="tab==='world'" :game="game" :agenda-region="agendaRegion" @open-contracts="contractRegion=$event;navigate('contracts')" @changed="select(game.id)" @processing="personnelWorking=$event" />
+ <WorldPanel v-if="tab==='world'" :game="game" @open-contracts="openCountryContracts" @changed="select(game.id)" @processing="personnelWorking=$event" />
+ <CampaignAlerts v-if="tab==='infrastructure'" :alerts="depotAlerts" />
+ <CampaignAlerts v-if="tab==='operators'" :alerts="personnelAlerts" />
  <LogisticsPanel v-if="visited.includes('infrastructure')" v-show="tab==='infrastructure'" :game="game" :section="sectionRoutes.infrastructure" :kit-navigation="kitNavigation" @update:section="kitNavigation=null;sectionRoutes.infrastructure=$event" @changed="select(game.id)" @processing="personnelWorking=$event" />
  <PersonnelPanel v-if="visited.includes('operators')" v-show="tab==='operators'" :game="game" :destination="personnelDestination" @changed="select(game.id)" @processing="personnelWorking=$event" />
- <OperationsPanel v-for="panelMode in ['contracts','operations'].filter(t=>visited.includes(t))" :key="panelMode" v-show="tab===panelMode" :game="game" :mode="panelMode" :active="tab===panelMode" :region-id="contractRegion" :region-name="contractCountryName" :ledger="ledger" :agenda-contract-id="agendaContractId" @clear-agenda-contract="agendaContractId=''" :card-target="panelMode==='operations'?operationTarget:null" @card-opened="operationTarget===$event&&(operationTarget=null)" @navigate="navigate" @clear-region="contractRegion=''" @open-world="openWorld($event)" @changed="select(game.id)" @processing="personnelWorking=$event" />
+ <OperationsPanel v-for="panelMode in ['contracts','operations'].filter(t=>visited.includes(t))" :key="panelMode" v-show="tab===panelMode" :game="game" :mode="panelMode" :active="tab===panelMode" :region-id="contractRegion" :region-name="contractCountryName" :ledger="ledger" :agenda-contract-id="agendaContractId" @clear-agenda-contract="agendaContractId=''" :card-target="panelMode==='operations'?operationTarget:null" @card-opened="operationTarget===$event&&(operationTarget=null)" @navigate="navigate" @follow-operation="openOperationCard('missions','operations-m-'+$event)" @clear-region="contractRegion=''" @open-world="openWorld($event)" @changed="select(game.id)" @processing="personnelWorking=$event" />
  <template v-if="tab==='finance'">
   <SectionNav :game-id="game.id" scope="finance" v-model="financeSection" label="Seções de finanças" :items="[['summary','Resumo'],['ledger','Livro-razão']]" />
+  <CampaignAlerts v-if="financeSection==='summary'" :alerts="financeAlerts" />
   <section v-if="financeSection==='ledger'" id="finance-ledger" class="panel finance-ledger" aria-labelledby="ledger-title">
    <div class="panel-heading"><h2 id="ledger-title">Movimentações confirmadas</h2></div>
    <p v-if="!ledgerNewest.length" class="empty">Nenhuma movimentação confirmada.</p>
@@ -357,6 +481,13 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
  margin:0 auto;
  padding-inline:20px;
 }
+@media(max-width:999px){
+ .planned-shell.has-campaign-area-nav{
+  grid-template-rows:auto minmax(0,1fr) auto auto;
+  grid-template-areas:"account" "campaign" "turn" "navigation";
+ }
+ .planned-shell>.campaign-area-nav{display:none}
+}
 @media(min-width:1000px){
  .planned-shell.has-campaign-area-nav{
   grid-template-rows:auto auto minmax(0,1fr) auto;
@@ -396,8 +527,21 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
  }
 }
 .command-overview{display:grid;gap:var(--space-3)}
+.command-map{display:grid;gap:var(--space-2);max-width:1080px;margin:auto;padding:var(--space-3) 38px 0}
+.command-map-actions{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:var(--space-2)}
+.command-map-actions :is(button,select){min-height:48px;padding:6px 8px}
+.command-map-actions select{min-width:0;border:1px solid var(--command-line);background:var(--command-surface);color:inherit}
+@media(max-width:999px){
+ .command-map{padding:0}
+ .command-map-actions{padding:0 var(--mobile-gutter)}
+}
+@media(min-width:1100px){
+ .command-map{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);align-items:start}
+}
 .command-overview .panel{margin:0;padding:var(--space-3) var(--space-4)}
 .command-attention h2,.command-overview .command-alerts h2{margin-bottom:var(--space-2)}
+.command-overview .command-alerts>.command-alert{display:grid;grid-template-columns:minmax(90px,16%) minmax(0,1fr) auto;gap:var(--space-3)}
+.command-desktop-thumb{align-self:stretch;min-height:80px}
 .command-attention>.agenda-item{min-height:50px}
 .command-details>summary{min-height:44px;display:list-item;padding:10px 0;cursor:pointer;font-weight:600}
 .command-overview>.command-details:not([open]){padding-block:0}

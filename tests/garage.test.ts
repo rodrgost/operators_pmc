@@ -47,7 +47,7 @@ it('Garagem cobra no avanço e libera veículos após entrega e manutenção',as
   expect(await garage()).toMatchObject({occupiedServiceSlots:0,fleet:[{status:'available',condition:100,dueTurn:null}]})
   const ledger=(await session.call(path+'/finances/ledger')).data
   expect(ledger.filter((row:{entryType:string})=>row.entryType.startsWith('vehicle_'))).toEqual(expect.arrayContaining([
-   expect.objectContaining({entryType:'vehicle_purchase',amountCents:-250000}),
+   expect.objectContaining({entryType:'vehicle_purchase',amountCents:-250000,description:'Compra de veículo'}),
    expect.objectContaining({entryType:'vehicle_maintenance',amountCents:-25000}),
   ]))
   expect(ledger.filter((row:{entryType:string})=>row.entryType.startsWith('vehicle_'))).toHaveLength(2)
