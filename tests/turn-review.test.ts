@@ -114,7 +114,7 @@ it('mantém a data de um prazo consistente no histórico e mostra a virada de an
  expect(formatCampaignEvent(game,{type:'critical_decision',description:'Evacuação · escolha uma ação até T13.'})).toBe('Evacuação · escolha uma ação até '+date+'.')
  expect(formatCampaignReport('O andamento desta fase exigiu um turno adicional. Consulte as condições atuais da formação.')).toBe('O andamento desta fase exigiu mais 6h.')
 })
-it('tempo: Passar turno abre sempre a revisão com um turno e só confirma uma vez',()=>{
+it('tempo: sem término previsto, Passar turno abre a revisão com um turno e só confirma uma vez',()=>{
  for(const props of [{},{turns:4},{command:{pendingOrders:[{id:'o'}]}}]){
   const f=fixture(props)
   f.h.requestAdvance()
@@ -126,6 +126,15 @@ it('tempo: Passar turno abre sempre a revisão com um turno e só confirma uma v
   expect(f.events).toEqual([['update:turns',1],['advance']])
  }
 })
+it('tempo: Passar turno seleciona o término mais próximo ao abrir a revisão',()=>{
+ const command={agenda:[{dueTurn:19,title:'Entrega'},{dueTurn:14,title:'Retorno da missão'}]}
+ const game={id:'g',date:'2030-01-09T12:00:00Z',currentTurn:0,stateVersion:1}
+ const f=fixture({game,command,turns:1})
+ f.h.requestAdvance()
+ expect(f.events).toEqual([['update:turns',14]])
+ expect(f.h.turnLabel(14)).toBe('Até dom, 13 jan · 00:00')
+ expect(f.h.reviewOpen.value).toBe(true)
+})
 it('tempo: revisão inclui os prazos e a previsão mesmo no avanço de um turno',()=>{
  const deadline=turnReview(3,1,{agenda:[{id:'d',dueTurn:4,requiresAction:true},{id:'later',dueTurn:5}]})
  expect(deadline.milestones.map((i:any)=>i.id)).toEqual(['d'])
@@ -135,9 +144,9 @@ it('a revisão mostra a atividade antes do primeiro período, mesmo com conclus�
  const activity={id:'training',dueTurn:4,firstPeriodPending:true}
  const command={agenda:[activity]}
  const f=fixture({command});f.h.requestAdvance()
- expect(f.h.reviewOpen.value).toBe(true);expect(f.events).toEqual([['update:turns',1]])
+ expect(f.h.reviewOpen.value).toBe(true);expect(f.events).toEqual([['update:turns',4]])
  expect(turnReview(0,1,command).startingActivities).toEqual([activity])
- f.h.confirmAdvance();expect(f.events).toEqual([['update:turns',1],['advance']])
+ f.h.confirmAdvance();expect(f.events).toEqual([['update:turns',4],['advance']])
 })
 it('tempo: recuperação consulta o mesmo avanço sem uma nova confirmação',()=>{
  const pending=fixture({pending:true,turns:28});pending.h.requestAdvance();expect(pending.events).toEqual([['advance']]);expect(pending.h.reviewOpen.value).toBe(false)
