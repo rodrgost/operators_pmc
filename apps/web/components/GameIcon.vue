@@ -2,6 +2,11 @@
 const props=defineProps<{name:string}>()
 const paths:Record<string,string>={command:'M4 20V10l8-6 8 6v10H4ZM9 20v-7h6v7',missions:'m12 3 8 4v5c0 5-8 9-8 9S4 17 4 12V7l8-4Zm-4 9 3 3 5-6',company:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm13 10v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75',world:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM3 12h18M12 3c4 5 4 13 0 18-4-5-4-13 0-18Z',clock:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2',check:'m5 12 4 4L19 6',alert:'m12 3 10 18H2L12 3Zm0 6v5m0 3v1',cross:'m6 6 12 12M18 6 6 18',info:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 11v6m0-10v1',kit:'M3 7h18v14H3V7Zm5 0V3h8v4M3 12h18m-10-2h2v5h-2v-5'}
 Object.assign(paths,{
+ antenna:'M12 10v11m-4 0h8M8 14a6 6 0 0 1 0-8m8 0a6 6 0 0 1 0 8M5 17A10 10 0 0 1 5 3m14 0a10 10 0 0 1 0 14M13 10a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z',
+ clipboard:'M8 5H5v16h14V5h-3M8 3h8v4H8V3Zm0 8h8m-8 4h8',
+ headquarters:'M3 21h18M5 21V8h14v13M8 8V4h8v4m-7 4h1m4 0h1m-6 4h1m4 0h1m-4 5v-3h2v3',
+ 'operator-shield':'m12 2 8 3v7c0 5-4 8-8 10-4-2-8-5-8-10V5l8-3ZM8.5 13l3.5-5 3.5 5M12 8v9',
+ 'company-shield':'m12 2 8 3v7c0 5-4 8-8 10-4-2-8-5-8-10V5l8-3Z',
  'kit-combat':'M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0ZM12 2v5m0 10v5M2 12h5m10 0h5',
  'kit-recon':'m3 14 2-7h4l1 4h4l1-4h4l2 7m-11 2a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0Zm11 0a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0Zm-11 0h4',
  'kit-medical':'M9 4h6v5h5v6h-5v5H9v-5H4V9h5V4Z',

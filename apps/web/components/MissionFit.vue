@@ -18,5 +18,5 @@ const ranked=computed(()=>(props.operators??[]).map(o=>({...o,fit:missionFitScor
  </section>
 </template>
 <style scoped>
-.mission-fit{padding:1rem;border:1px solid var(--border,#667085);border-radius:12px;margin:1rem 0;overflow-wrap:anywhere}.mission-fit h3{margin-top:0}.mission-fit li{margin:.65rem 0}.mission-fit ul{padding-left:1.25rem}.mission-fit summary{cursor:pointer;font-weight:600}
+.mission-fit{padding:1rem;border:1px solid var(--border,#667085);border-radius:0;margin:1rem 0;overflow-wrap:anywhere}.mission-fit h3{margin-top:0}.mission-fit li{margin:.65rem 0}.mission-fit ul{padding-left:1.25rem}.mission-fit summary{cursor:pointer;font-weight:600}
 </style>

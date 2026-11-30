@@ -96,9 +96,9 @@ async function returnToFacilities(){
  const fromGarage=mode.value==='garage'
  emit('update:section','headquarters')
  await nextTick()
- if(fromGarage)document.getElementById('logistics-m-garage')?.focus()
+ if(fromGarage)document.getElementById('logistics-m-garage')?.focus({preventScroll:true})
  else{
-  depotButton()?.focus()
+  depotButton()?.focus({preventScroll:true})
   selectedFacility.value='depot'
  }
 }
@@ -214,6 +214,7 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
    </div>
   </FocusDialog>
  <template v-if="mode==='headquarters'">
+  <h2 class="installations-title">Instalações</h2>
   <dl class="headquarters-maintenance">
    <dt>Manutenção semanal</dt><dd>{{money(data.headquarters.weeklyMaintenanceCents)}}</dd>
   </dl>
@@ -272,6 +273,10 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
   </FocusDialog>
  </template>
  <template v-else>
+  <dl class="headquarters-maintenance depot-summary">
+   <dt>Armazenagem comprometida</dt><dd>{{plannedLoad}} / {{data.loadCapacity}}</dd>
+   <dt>Vagas de serviço ocupadas</dt><dd>{{preparationUsage}} / {{data.preparationCapacity}}</dd>
+  </dl>
   <p class="service-note">Reparo e reposição automáticos ao passar o turno.</p>
   <div v-if="availableGroups.length" role="group" aria-labelledby="depot-buy-title">
    <h3 id="depot-buy-title" class="kit-buy-title">Comprar kits</h3>
@@ -310,7 +315,14 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
     <h3><GameLabel kind="kit" :code="kit.category" :label="'Kit '+kit.name" /></h3>
     <p>Condição {{kit.condition}} / 100<br>Suprimentos {{kit.supplies}} / 100<br>Carga {{kit.weight}}</p>
     <p v-if="kit.dueTurn!=null">Disponibilidade prevista para {{dateAt(kit.dueTurn)}}</p>
-    <p v-else-if="kit.status==='available'&&(kit.condition<100||kit.supplies<100)">Aguardando serviço automático</p>
+    <template v-else-if="kit.status==='available'&&kit.condition>0&&(kit.maintenanceCostCents||kit.resupplyCostCents)">
+     <p>Aguardando serviço automático</p>
+     <ul class="logistics-service-costs" aria-label="Custos dos serviços disponíveis">
+      <li v-if="kit.maintenanceCostCents">Reparo · {{money(kit.maintenanceCostCents)}}</li>
+      <li v-if="kit.resupplyCostCents">Reposição · {{money(kit.resupplyCostCents)}}</li>
+      <li v-if="kit.maintenanceCostCents&&kit.resupplyCostCents">Reparo e reposição · {{money(kit.refurbishCostCents)}}</li>
+     </ul>
+    </template>
     <PendingOrderNotice :orders="scheduled(kit.id)" label-kind="kit" :label-code="kit.category" :disabled="locked" @remove="cancelQueued" />
    </article>
   </div>
@@ -318,6 +330,9 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
  </template><p v-else>Carregando infraestrutura…</p></div></template>
 
 <style scoped>
+.installations-title{margin:0 0 var(--space-3)}
+.depot-summary{display:grid;grid-template-columns:auto auto;align-items:baseline}
+.logistics-service-costs{margin:var(--space-1) 0 0;padding-inline-start:var(--space-4);font-size:var(--text-caption);color:#bccbd2}
 .headquarters-maintenance{
  display:flex;
  align-items:baseline;
@@ -327,7 +342,7 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
  margin:0 0 var(--space-4);
  padding:var(--space-2) var(--space-3);
  border:1px solid var(--command-line);
- border-radius:8px;
+ border-radius:0;
  background:var(--command-surface);
  font-size:var(--text-caption);
  color:#adbdc4;
@@ -339,7 +354,7 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
  gap:var(--space-4);
  padding:var(--space-4);
  border:1px solid var(--command-line);
- border-radius:16px;
+ border-radius:0;
  background-color:#0d181d;
  background-image:
   linear-gradient(90deg,#263c45 0 1px,transparent 1px),
@@ -354,7 +369,7 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
  min-width:0;
  padding:var(--space-3);
  border:1px solid #47616b;
- border-radius:8px;
+ border-radius:0;
  background:#15262d;
  color:#e6edf0;
  text-align:left;
@@ -402,7 +417,7 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
  gap:var(--space-2);
  margin:0;
 }
-.facility-facts div{padding:var(--space-2) var(--space-3);background:var(--command-raised);border-radius:8px}
+.facility-facts div{padding:var(--space-2) var(--space-3);background:var(--command-raised);border-radius:0}
 .facility-facts dt{font-size:var(--text-caption);color:#bccbd2}
 .facility-facts dd{margin:var(--space-1) 0 0;font-weight:650;font-variant-numeric:tabular-nums}
 .logistics-section-heading{display:grid;justify-items:start;gap:var(--space-3);margin-bottom:var(--space-4)}

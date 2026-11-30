@@ -21,6 +21,7 @@ const runway=computed(()=>{
    <dl class="finance-facts">
     <div><dt>Autonomia estimada</dt><dd>{{runway}}</dd></div>
     <div><dt>Despesa semanal</dt><dd>{{money(finance.weeklyTotalCents)}}</dd></div>
+    <div><dt>Reputação</dt><dd>{{game.reputation}} / 100</dd></div>
    </dl>
    <p v-if="finance.totalArrearsCents" class="purchase-issue">Em atraso · {{money(finance.totalArrearsCents)}}</p>
   </section>

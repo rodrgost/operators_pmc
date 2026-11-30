@@ -48,7 +48,7 @@ const richOptions=import.meta.client && CSS.supports('appearance','base-select')
  }
  .game-label-select::picker(select) {
   border:1px solid var(--command-line);
-  border-radius:.5rem;
+  border-radius:0;
   background:var(--command-surface);
   color:#edf2f3;
  }

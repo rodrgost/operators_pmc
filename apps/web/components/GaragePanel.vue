@@ -15,6 +15,7 @@ interface Model {
  fatigueReduction:number
 }
 interface FleetVehicle extends Model {
+ maintenanceCostCents:number
  condition:number
  status:'in_delivery'|'available'|'maintenance'|'in_mission'
  dueTurn:number|null
@@ -67,10 +68,13 @@ const spendable=computed(()=>props.cashCents-props.orders.reduce((total,order)=>
     <p>{{vehicle.status==='available'&&vehicle.condition===0?'Requer manutenção':statuses[vehicle.status]}} · condição {{vehicle.condition}}%</p>
     <p v-if="vehicle.dueTurn!==null">Disponível em {{dateAt(vehicle.dueTurn)}}</p>
     <PendingOrderNotice :orders="maintenance(vehicle.id)" :disabled="locked" @remove="emit('cancel',$event)" />
-    <p v-if="vehicle.status==='available'&&vehicle.condition<100&&!maintenance(vehicle.id).length">Aguardando manutenção automática</p>
+    <p v-if="vehicle.status==='available'&&vehicle.condition<100&&!maintenance(vehicle.id).length">
+     Aguardando manutenção automática · {{money(vehicle.maintenanceCostCents)}}
+    </p>
    </article>
   </div>
  </section>
+ <p v-else class="service-note">Nenhum veículo na frota.</p>
  <section aria-label="Comprar veículos">
   <div class="personnel-grid">
    <article v-for="model in garage.catalog" :key="model.id" :id="'garage-model-'+model.id" class="panel" data-action-card>
