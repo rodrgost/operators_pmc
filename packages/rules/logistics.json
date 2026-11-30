@@ -108,6 +108,14 @@
       "weeklyBaseCents": 10000
     },
     {
+      "id": "garage",
+      "name": "Garagem",
+      "capacities": [1, 2, 3, 4, 5],
+      "upgradeBaseCents": 200000,
+      "upgradeTurns": 6,
+      "weeklyBaseCents": 0
+    },
+    {
       "id": "intelligence",
       "name": "Inteligência",
       "capacities": [

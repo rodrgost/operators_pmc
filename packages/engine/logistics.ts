@@ -1,5 +1,5 @@
 import config from '../rules/logistics.json' with {type:'json'};
-import {completeVehicleOrders,garageServiceCapacity,startVehicleMaintenance,vehicleMaintenanceCost,vehicleType,type Vehicle} from './garage.ts';
+import {completeVehicleOrders,startVehicleMaintenance,vehicleMaintenanceCost,vehicleType,type Vehicle} from './garage.ts';
 import type {Personnel} from './personnel.ts';
 export {config};
 export interface Logistics {headquarters:any;modules:any[];equipment:any[];vehicles:Vehicle[];assignments:any[];progress:any[];activities:any[]}
@@ -10,11 +10,16 @@ export function moduleLevel(l:Logistics|undefined,type:string){return l?.modules
 export function moduleCapacity(l:Logistics|undefined,type:string){return config.modules.find(m=>m.id===type)!.capacities[moduleLevel(l,type)-(type==='intelligence'?0:1)]}
 export function equipmentLoad(l:Logistics){return l.equipment.filter(k=>k.status!=='destroyed'&&(itemType(k).category!=='logistics'||k.mission_id)).reduce((n,k)=>n+itemType(k).weight,0)}
 export function weeklyMaintenance(l:Logistics){return config.modules.reduce((n,m)=>n+m.weeklyBaseCents*moduleLevel(l,m.id),0)+Math.max(0,equipmentLoad(l)-moduleCapacity(l,'depot'))*config.overflowWeeklyCents}
-export function ensureIntelligenceModule(l:Logistics){
- if(!l.modules.some(m=>m.type==='intelligence'))l.modules.push({type:'intelligence',level:0,target_level:null,due_turn:null});
+function initialModule(type:string){
+ return {type,level:moduleLevel(undefined,type),target_level:null,due_turn:null};
+}
+export function ensureLogisticsModules(l:Logistics){
+ for(const rule of config.modules){
+  if(!l.modules.some(m=>m.type===rule.id))l.modules.push(initialModule(rule.id));
+ }
 }
 export function moduleUpgradeScale(type:string,level:number){return type==='intelligence'?level+1:level;}
-export function seedLogistics(turn:number):Logistics{return {headquarters:{name:'Sede central',activated_turn:turn,arrears_cents:0,last_bill_turn:Math.floor(turn/28)*28},modules:config.modules.map(m=>({type:m.id,level:m.id==='intelligence'?0:1,target_level:null,due_turn:null})),equipment:[],vehicles:[],assignments:[],progress:[],activities:[]}}
+export function seedLogistics(turn:number):Logistics{return {headquarters:{name:'Sede central',activated_turn:turn,arrears_cents:0,last_bill_turn:Math.floor(turn/28)*28},modules:config.modules.map(m=>initialModule(m.id)),equipment:[],vehicles:[],assignments:[],progress:[],activities:[]}}
 export function ready(k:any){return k.status==='available'&&k.condition>=config.minimumCondition&&k.supplies>=config.minimumSupplies}
 export function missionLoad(kits:any[]){return kits.reduce((n,k)=>n+itemType(k).weight,0)}
 export function transportLoadCapacity(catalogId?:string){
@@ -39,6 +44,7 @@ export const depotServiceCapacity=(l:Logistics)=>depotPreparations[moduleLevel(l
 export const nextDepotServiceCapacity=(l:Logistics)=>depotPreparations[moduleLevel(l,'depot')]??null;
 export const equipmentServiceSlots=(task:string|null)=>task==='refurbish'?2:1;
 export const occupiedDepotSlots=(l:Logistics)=>l.equipment.reduce((slots,kit)=>slots+(kit.status==='maintenance'?equipmentServiceSlots(kit.task):0),0);
+export const occupiedGarageSlots=(l:Logistics)=>l.vehicles.filter(vehicle=>vehicle.status==='maintenance').length;
 export function isEquipmentService(task:string):task is EquipmentService{return task==='maintenance'||task==='resupply'||task==='refurbish'}
 export function serviceCost(k:any,task:EquipmentService):number{
  if(task==='refurbish')return serviceCost(k,'maintenance')+serviceCost(k,'resupply');
@@ -76,7 +82,7 @@ export function automaticLogisticsServices(l:Logistics,turn:number,cash:number){
   }
  }
 
- let garageSlots=garageServiceCapacity-l.vehicles.filter(vehicle=>vehicle.status==='maintenance').length;
+ let garageSlots=moduleCapacity(l,'garage')-occupiedGarageSlots(l);
  const vehicles=l.vehicles.filter(vehicle=>vehicle.status==='available'&&!vehicle.mission_id&&vehicle.condition<100)
   .sort((a,b)=>a.condition-b.condition||a.id.localeCompare(b.id,'en'));
  for(const vehicle of vehicles){

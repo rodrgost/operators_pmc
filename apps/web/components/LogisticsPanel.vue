@@ -5,7 +5,6 @@ const dateAt=(turn:number|null|undefined,includeYear=false)=>formatCampaignTurn(
 const data=ref<any>(null),busy=ref(false),error=ref(''),notice=ref(''),review=ref<any>(null),quantity=ref<number|string>(1)
 const mode=computed(()=>props.section==='catalog'?'inventory':props.section==='inventory'||props.section==='garage'?props.section:'headquarters')
 const depotButton=()=>document.getElementById('logistics-m-depot')
-const garageButton=ref<HTMLButtonElement|null>(null)
 const sectionHeading=ref<HTMLElement|null>(null)
 const pendingPurchases=ref<HTMLElement|null>(null)
 const news=useNavigationNews()
@@ -19,6 +18,7 @@ const facilities={
  training:{icon:'kit-combat',capacityLabel:'Vagas de treinamento'},
  intelligence:{icon:'command',capacityLabel:'Contatos por semana'},
  infirmary:{icon:'kit-medical',capacityLabel:'Vagas de tratamento'},
+ garage:{icon:'kit-technical',capacityLabel:'Vagas de conserto'},
 }
 type FacilityType=keyof typeof facilities
 interface Facility {
@@ -41,6 +41,19 @@ const facilityMap=computed(()=>facilityTypes.flatMap(type=>{
  return facility?[facility]:[]
 }))
 const facilityDetail=computed(()=>facilityMap.value.find(module=>module.type===selectedFacility.value))
+const nextGarageModels=computed<string[]>(()=>data.value?.garage.catalog
+ .filter((model:{requiredGarageLevel:number})=>model.requiredGarageLevel===data.value.garage.level+1)
+ .map((model:{name:string})=>model.name)??[])
+function capacityUsage(facility:Facility){
+ const logistics=data.value
+ const current={
+  ...logistics.facilityOccupancy,
+  depot:logistics.load,
+  intelligence:logistics.intelligenceContacts.remaining,
+  garage:logistics.garage.occupiedServiceSlots,
+ }
+ return `${current[facility.type]??0} / ${facility.capacity}`
+}
 const kitCategory=ref(''),selectedKitId=ref('')
 const purchaseOrders=computed(()=>(data.value?.pendingOrders??[]).filter((order:any)=>order.kind==='purchase'))
 const catalogGroups=computed(()=>kitCatalogGroups(data.value?.catalog??[]))
@@ -83,7 +96,7 @@ async function returnToFacilities(){
  const fromGarage=mode.value==='garage'
  emit('update:section','headquarters')
  await nextTick()
- if(fromGarage)garageButton.value?.focus()
+ if(fromGarage)document.getElementById('logistics-m-garage')?.focus()
  else{
   depotButton()?.focus()
   selectedFacility.value='depot'
@@ -144,44 +157,6 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
  </div>
  <div v-if="data.headquarters.arrearsCents" class="error">Manutenção em atraso: {{money(data.headquarters.arrearsCents)}}. Compras, serviços, melhorias, novas missões e treinos suspensos. A quitação ocorre ao avançar com caixa suficiente após os salários.</div>
 
- <template v-if="mode==='headquarters'">
-  <dl class="headquarters-maintenance">
-   <dt>Manutenção semanal</dt><dd>{{money(data.headquarters.weeklyMaintenanceCents)}}</dd>
-  </dl>
-  <div class="facility-map" role="group" aria-label="Planta da sede">
-   <button
-    v-for="facility in facilityMap" :id="'logistics-m-'+facility.type" :key="facility.type"
-    type="button" class="facility-room" :class="{'facility-room-operations':facility.type==='operations'}"
-    data-action-card
-    aria-haspopup="dialog" @click="selectedFacility=facility.type"
-   >
-    <span class="facility-room-top">
-     <GameIcon :name="facilities[facility.type].icon" />
-     <span>Nível {{facility.level}} / 5</span>
-     <span class="facility-room-arrow" aria-hidden="true">↗</span>
-    </span>
-    <strong class="facility-room-name">{{facility.name}} <NavigationBadge v-if="facility.type==='depot'" :status="news.status(game.id,'infrastructure.inventory')" /></strong>
-    <span class="facility-room-metric">
-     <span>{{facilities[facility.type].capacityLabel}}</span>
-     <strong>{{facility.type==='depot'?`${data.load} / ${data.loadCapacity}`:facility.type==='intelligence'?`${data.intelligenceContacts.remaining} / ${data.intelligenceContacts.total}`:facility.capacity}}</strong>
-    </span>
-    <span v-if="facility.type==='depot'" class="facility-room-metric">
-     <span>Vagas de serviço ocupadas</span><strong>{{preparationUsage}} / {{data.preparationCapacity}}</strong>
-    </span>
-    <span v-if="facility.targetLevel" class="facility-room-status">
-     <GameIcon name="clock" /> Em melhoria · falta {{formatCampaignDuration(remainingUpgradeTurns(facility))}}
-    </span>
-    <span v-else-if="facilityOrders(facility.type).length" class="facility-room-status">
-     <GameIcon name="clock" /> Melhoria agendada
-    </span>
-   </button>
-   <button ref="garageButton" type="button" class="facility-room" data-action-card :disabled="locked" @click="openSection('garage')">
-    <span class="facility-room-top"><GameIcon name="kit-technical" /><span class="facility-room-arrow" aria-hidden="true">↗</span></span>
-    <strong class="facility-room-name">Garagem <NavigationBadge :status="news.status(game.id,'infrastructure.garage')" /></strong>
-    <span class="facility-room-metric"><span>Veículos na frota</span><strong>{{data.garage.fleet.length}}</strong></span>
-   </button>
-  </div>
-
   <FocusDialog v-if="facilityDetail" :title="facilityDetail.name" :busy="busy" :error="error" @close="closeFacility">
    <div class="facility-details">
     <p v-if="notice" role="status">{{notice}}</p>
@@ -190,12 +165,12 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
      <div v-if="facilityDetail.type==='intelligence'"><dt>Renovação dos contatos</dt><dd>{{dateAt(data.intelligenceContacts.renewalTurn)}}</dd></div>
      <div>
       <dt>{{facilityDetail.type==='depot'?'Armazenagem comprometida':facilities[facilityDetail.type].capacityLabel}}</dt>
-      <dd>{{facilityDetail.type==='depot'?`${data.load} / ${data.loadCapacity}`:facilityDetail.type==='intelligence'?`${data.intelligenceContacts.remaining} / ${data.intelligenceContacts.total}`:facilityDetail.capacity}}</dd>
+      <dd>{{capacityUsage(facilityDetail)}}</dd>
      </div>
      <div v-if="facilityDetail.type==='depot'">
       <dt>Vagas de serviço ocupadas</dt><dd>{{preparationUsage}} / {{data.preparationCapacity}}</dd>
      </div>
-     <div><dt>Manutenção semanal</dt><dd>{{money(facilityDetail.weeklyCostCents)}}</dd></div>
+     <div v-if="facilityDetail.type!=='garage'"><dt>Manutenção semanal</dt><dd>{{money(facilityDetail.weeklyCostCents)}}</dd></div>
     </dl>
     <button v-if="facilityDetail.type==='depot'" type="button" class="secondary" :disabled="locked" @click="openSection('inventory')">Gerenciar kits</button>
 
@@ -219,14 +194,17 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
       <div v-if="facilityDetail.type==='depot'">
        <dt>Vagas de serviço</dt><dd>{{data.preparationCapacity}} → {{data.nextPreparationCapacity}}</dd>
       </div>
-      <div v-if="facilityDetail.nextWeeklyCostCents!==null">
+      <div v-if="facilityDetail.type==='garage'&&nextGarageModels.length">
+       <dt>Novos modelos</dt><dd>{{nextGarageModels.join(', ')}}</dd>
+      </div>
+      <div v-if="facilityDetail.type!=='garage'&&facilityDetail.nextWeeklyCostCents!==null">
        <dt>Manutenção semanal após a melhoria</dt><dd>{{money(facilityDetail.nextWeeklyCostCents)}}</dd>
       </div>
      </dl>
      <button
       v-if="!facilityDetail.targetLevel&&!facilityOrders(facilityDetail.type).length&&facilityDetail.upgradeCostCents!==null"
       type="button" class="primary"
-      :disabled="locked||!!data.headquarters.arrearsCents||game.cashCents<facilityDetail.upgradeCostCents"
+      :disabled="locked||!!data.headquarters.arrearsCents||spendableCash<facilityDetail.upgradeCostCents"
       @click="scheduleUpgrade(facilityDetail.type)"
      >Agendar melhoria</button>
      <PendingOrderNotice :orders="facilityOrders(facilityDetail.type)" :disabled="locked" @remove="cancelQueued" />
@@ -235,10 +213,54 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
     <button v-if="pending&&!busy" type="button" class="primary" @click="run">Repetir comando</button>
    </div>
   </FocusDialog>
+ <template v-if="mode==='headquarters'">
+  <dl class="headquarters-maintenance">
+   <dt>Manutenção semanal</dt><dd>{{money(data.headquarters.weeklyMaintenanceCents)}}</dd>
+  </dl>
+  <div class="facility-map" role="group" aria-label="Planta da sede">
+   <button
+    v-for="facility in facilityMap" :id="'logistics-m-'+facility.type" :key="facility.type"
+    type="button" class="facility-room" :class="{'facility-room-operations':facility.type==='operations'}"
+    data-action-card
+    :aria-haspopup="facility.type==='garage'?undefined:'dialog'"
+    :disabled="facility.type==='garage'&&locked"
+    @click="facility.type==='garage'?openSection('garage'):selectedFacility=facility.type"
+   >
+    <span class="facility-room-top">
+     <GameIcon :name="facilities[facility.type].icon" />
+     <span>Nível {{facility.level}} / 5</span>
+     <span class="facility-room-arrow" aria-hidden="true">↗</span>
+    </span>
+    <strong class="facility-room-name">{{facility.name}}
+     <NavigationBadge v-if="facility.type==='depot'" :status="news.status(game.id,'infrastructure.inventory')" />
+     <NavigationBadge v-if="facility.type==='garage'" :status="news.status(game.id,'infrastructure.garage')" />
+    </strong>
+    <span class="facility-room-metric">
+     <span>{{facilities[facility.type].capacityLabel}}</span>
+     <strong>{{capacityUsage(facility)}}</strong>
+    </span>
+    <span v-if="facility.type==='depot'" class="facility-room-metric">
+     <span>Vagas de serviço ocupadas</span><strong>{{preparationUsage}} / {{data.preparationCapacity}}</strong>
+    </span>
+    <span v-if="facility.type==='garage'" class="facility-room-metric">
+     <span>Veículos na frota</span><strong>{{data.garage.fleet.length}}</strong>
+    </span>
+    <span v-if="facility.targetLevel" class="facility-room-status">
+     <GameIcon name="clock" /> Em melhoria · falta {{formatCampaignDuration(remainingUpgradeTurns(facility))}}
+    </span>
+    <span v-else-if="facilityOrders(facility.type).length" class="facility-room-status">
+     <GameIcon name="clock" /> Melhoria agendada
+    </span>
+   </button>
+  </div>
+
  </template>
  <template v-else-if="mode==='garage'">
   <GaragePanel :garage="data.garage" :orders="data.pendingOrders" :locked="locked"
+   :upgrade-pending="facilityOrders('garage').length>0"
+   :upgrade-due-turn="facilityMap.find(facility=>facility.type==='garage')?.dueTurn??null"
    :arrears="!!data.headquarters.arrearsCents" :cash-cents="game.cashCents" :money="money" :date-at="dateAt"
+   @upgrade="selectedFacility='garage'"
    @purchase="model=>prepare('/garage/purchases',{catalogId:model.id},'Comprar '+model.name,model.priceCents,'Entrega prevista para '+dateAt(data.currentTurn+model.deliveryTurns)+'.')"
    @cancel="cancelQueued" />
   <FocusDialog v-if="review?.path.startsWith('/garage/')" :title="review.label" :busy="busy" :error="error" @close="review=null">

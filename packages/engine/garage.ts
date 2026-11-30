@@ -5,7 +5,12 @@ const vehicleFamilies={
 }
 
 export type VehicleFamily=keyof typeof vehicleFamilies
-export const garageServiceCapacity=1
+
+const requiredGarageLevels:Record<VehicleFamily,number[]>={
+ car:[1,2,3],
+ helicopter:[2,3,4],
+ airplane:[4,5,5],
+}
 
 const vehicleLevels:Record<VehicleFamily,{priceCents:number;loadBonus:number;fatigueReduction:number}[]>={
  car:[
@@ -29,6 +34,7 @@ export const vehicleCatalog=(Object.keys(vehicleFamilies) as VehicleFamily[]).fl
  const family=vehicleFamilies[type]
  return vehicleLevels[type].map((stats,index)=>({
   ...family,...stats,id:type+'-'+(index+1),type,level:index+1,
+  requiredGarageLevel:requiredGarageLevels[type][index],
   typeName:family.name,name:family.name+' '+['I','II','III'][index],
  }))
 })
