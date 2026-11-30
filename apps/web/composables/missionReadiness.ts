@@ -27,7 +27,7 @@ export function kitSupplyOptions(categories:string[],inventory:SupplyKit[],order
   if(service)return {category,section:'inventory',action:'Ver serviço agendado',dueTurn:service.dueTurn}
   const purchase=orders.find(order=>order.kind==='purchase'&&order.labelIcon?.code===category)
   if(purchase)return {category,section:'catalog',action:'Ver compra agendada',dueTurn:purchase.dueTurn,catalogId:purchase.command?.catalogId}
-  if(kits.some(kit=>kit.status==='available'))return {category,section:'inventory',action:'Preparar kit'}
+  if(kits.some(kit=>kit.status==='available'))return {category,section:'inventory',action:'Ver kit no Depósito'}
   return {category,section:'catalog',action:'Comprar kit'}
  })
 }

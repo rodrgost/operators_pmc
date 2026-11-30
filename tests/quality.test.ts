@@ -34,10 +34,7 @@ async function campaign(chunk:number){const s=await fixture();let sequence=0;con
  for(let week=0;week<12;week++){
   p=(await s.call(s.path+'/personnel')).data;
   for(const op of p.operators.filter((o:any)=>!o.reservation&&o.employment)){if(op.health<60||op.fatigue>=50){const r=await s.action('/operators/'+op.id+'/activities','care-'+week+'-'+op.id,{type:op.health<60?'recovery':'rest'});expect([200,422]).toContain(r.status)}}
-  const inventory=(await s.call(s.path+'/equipment/inventory')).data;let services=0;
-  for(const k of inventory.filter((k:any)=>k.status==='available'&&(k.condition<65||k.supplies<35))){if(services>=2)break;const kind=k.condition<65?'maintenance':'resupply',r=await s.action('/equipment/'+k.id+'/'+kind,'service-'+week+'-'+k.id);if(r.status===200)services++;else expect(r.data.code).toBe('PREPARATION_CAPACITY');}
   const carStatus=(await s.call(s.path+'/garage')).data.fleet[0];
-  if(carStatus.ready&&carStatus.condition<65)expect((await s.action('/garage/'+carStatus.id+'/maintenance','car-service-'+week)).status).toBe(200);
   const vehicleId=carStatus.ready&&carStatus.condition>=65?carStatus.id:null;
   p=(await s.call(s.path+'/personnel')).data;const free=p.operators.filter((o:any)=>ids.slice(0,2).includes(o.id)&&o.availability==='available'),kits=(await s.call(s.path+'/equipment/inventory')).data.filter((k:any)=>k.ready),offers=(await s.call(s.path+'/contracts')).data.filter((c:any)=>c.status==='available');
   const c=offers.find((c:any)=>c.requiredEquipment.every((category:string)=>kits.some((k:any)=>k.category===category)));
@@ -45,7 +42,7 @@ async function campaign(chunk:number){const s=await fixture();let sequence=0;con
   const third=p.operators.find((o:any)=>o.id===ids[2]);if(third?.availability==='available'&&third.fatigue<30)expect((await s.action('/operators/'+third.id+'/activities','train-'+week,{type:'training',attribute:'leadership'})).status).toBe(200);
   await drive((week+1)*28);
  }
- await invariant();const g=await s.state(),ledger=(await s.call(s.path+'/finances/ledger')).data,report={turn:g.currentTurn,cashCents:g.cashCents,reputation:g.reputation,status:g.status,missions:s.db.prepare('SELECT status,count(*) count FROM online_missions GROUP BY status ORDER BY status').all(),decisions:decisions.size,salaryPayments:ledger.filter((l:any)=>l.entryType==='salary_payment').length,headquartersPayments:ledger.filter((l:any)=>l.entryType==='headquarters_maintenance').length,services:ledger.filter((l:any)=>['equipment_maintenance','equipment_resupply'].includes(l.entryType)).length,intelRecords:(s.db.prepare('SELECT count(*) n FROM online_intel_records').get() as any).n};
+ await invariant();const g=await s.state(),ledger=(await s.call(s.path+'/finances/ledger')).data,report={turn:g.currentTurn,cashCents:g.cashCents,reputation:g.reputation,status:g.status,missions:s.db.prepare('SELECT status,count(*) count FROM online_missions GROUP BY status ORDER BY status').all(),decisions:decisions.size,salaryPayments:ledger.filter((l:any)=>l.entryType==='salary_payment').length,headquartersPayments:ledger.filter((l:any)=>l.entryType==='headquarters_maintenance').length,services:ledger.filter((l:any)=>['equipment_maintenance','equipment_resupply','equipment_refurbish'].includes(l.entryType)).length,intelRecords:(s.db.prepare('SELECT count(*) n FROM online_intel_records').get() as any).n};
  const hashes=s.db.prepare('SELECT turn,state_hash FROM online_turn_summaries ORDER BY turn').all();expect(report.turn).toBe(336);expect(report.salaryPayments).toBe(36);expect(report.headquartersPayments).toBe(12);expect(report.cashCents).toBeGreaterThan(0);expect(report.missions.length).toBeGreaterThan(0);expect(report.services).toBeGreaterThan(0);return {report,hashes};
  }finally{s.db.close()}
 }

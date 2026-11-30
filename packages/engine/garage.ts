@@ -5,6 +5,7 @@ const vehicleFamilies={
 }
 
 export type VehicleFamily=keyof typeof vehicleFamilies
+export const garageServiceCapacity=1
 
 const vehicleLevels:Record<VehicleFamily,{priceCents:number;loadBonus:number;fatigueReduction:number}[]>={
  car:[
@@ -52,6 +53,11 @@ export function vehicleType(catalogId:string){
 export function vehicleMaintenanceCost(vehicle:Vehicle){
  const price=vehicleType(vehicle.catalog_id)!.priceCents
  return Math.ceil(price*Math.max(0.02,(100-vehicle.condition)/200))
+}
+
+export function startVehicleMaintenance(vehicle:Vehicle,turn:number){
+ vehicle.status='maintenance'
+ vehicle.due_turn=turn+vehicleType(vehicle.catalog_id)!.maintenanceTurns
 }
 
 export function completeVehicleOrders(fleet:Vehicle[],turn:number){

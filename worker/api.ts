@@ -5,7 +5,7 @@ import {commandCenter,advanceSummary} from './command-center.ts';
 import {ensureIntelligence,readIntelligence,intelligenceWrites,intelligenceView,analysisAction,analysisSchema,intelligenceContacts} from './intelligence.ts';
 import {collectSources,resolveAnalyses,collectReconnaissance,intelligenceCanonical,dossier,config as intelligenceConfig} from '../packages/engine/intelligence.ts';
 import {ensureLogistics,readLogistics,logisticsWrites,logisticsView,logisticsAction,purchaseSchema,vehiclePurchaseSchema} from './logistics.ts';
-import {isEquipmentService,logisticsStart,facilityTurn,facilitiesFinance,logisticsCanonical,retireLogisticsKits,config as logisticsConfig} from '../packages/engine/logistics.ts';
+import {isEquipmentService,logisticsStart,facilityTurn,facilitiesFinance,automaticLogisticsServices,logisticsCanonical,retireLogisticsKits,config as logisticsConfig} from '../packages/engine/logistics.ts';
 import {ensureWorld,readWorld,worldWrites,worldRoute} from './world.ts';
 import {worldTurn,applyMissionResults,publishWorldContracts,refreshIntel,worldCanonical,worldNotifications,config as worldConfig} from '../packages/engine/world.ts';
 import { createGameSchema, advanceSchema, resumeSchema, paginationSchema } from '../packages/contracts/index.ts';
@@ -89,7 +89,13 @@ async function advance(db:Database,owner:string,id:string,command:any,resume=fal
     const managed=logistics?facilityTurn(logistics,turnPersonnel,next.state.turn):[];
     effects=await personnelTurn(turnPersonnel,next.state.turn,next.state.cashCents,g.seed,next.state.reputation,digest,managed,routine);
     next.state.cashCents=effects.cash;
-    if(logistics){const finance=facilitiesFinance(logistics,next.state.turn,next.state.cashCents);next.state.cashCents=finance.cash;logisticsLedger.push(...finance.ledger);logisticsEvents.push(...finance.events);}
+    if(logistics){
+     const finance=facilitiesFinance(logistics,next.state.turn,next.state.cashCents);
+     const services=automaticLogisticsServices(logistics,next.state.turn,finance.cash);
+     next.state.cashCents=services.cash;
+     logisticsLedger.push(...finance.ledger,...services.ledger);
+     logisticsEvents.push(...finance.events,...services.events);
+    }
     next.state.status=next.state.cashCents<0||logistics?.headquarters.arrears_cents>0?'financial_crisis':effects.status;
     if(worldEffects){await publishWorldContracts(worldEffects,opEffects.operations,g.seed,next.state.turn,digest,g.difficultyProfile,g.registrationCountryId);await refreshIntel(worldEffects,g.seed,next.state.turn,digest);next.summary.events=next.summary.events.filter(e=>e.type!=='public_bulletin');}
     if(intelligence){await collectSources(intelligence,worldEffects,opEffects.operations,next.state.turn,digest);intelligence.snapshots=intelligence.snapshots.filter((s:any)=>opEffects.operations.missions.some((m:any)=>m.id===s.mission_id&&['active','awaiting_decision','returning'].includes(m.status)));}

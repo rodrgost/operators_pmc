@@ -26,7 +26,7 @@ it('preparação: encaminha categoria para entrega, compra agendada, serviço ou
  expect(kitSupplyOptions(['medical','combat','technical','logistics'],inventory,orders)).toEqual([
   {category:'medical',section:'inventory',action:'Ver entrega',dueTurn:4},
   {category:'combat',section:'catalog',action:'Ver compra agendada',dueTurn:5,catalogId:'combat-2'},
-  {category:'technical',section:'inventory',action:'Preparar kit'},
+  {category:'technical',section:'inventory',action:'Ver kit no Depósito'},
   {category:'logistics',section:'catalog',action:'Comprar kit'},
  ])
 })

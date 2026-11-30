@@ -211,7 +211,7 @@ watch(()=>[props.game.id,props.game.currentTurn,props.command,props.pending],()=
      <div v-if="forecast.debtCents"><dt>Dívidas</dt><dd>{{money(forecast.debtCents)}}</dd></div>
      <div v-if="forecast.refundCents"><dt>Devoluções de adiantamentos</dt><dd>{{money(forecast.refundCents)}}</dd></div>
     </dl>
-    <p class="form-hint">Receitas futuras de missões ficam fora da previsão.</p>
+    <p class="form-hint">A previsão exclui receitas futuras de missões e serviços automáticos do Depósito e da Garagem.</p>
    </details>
    <details v-if="otherMilestones.length" class="review-detail">
     <summary>Outros eventos no intervalo</summary>

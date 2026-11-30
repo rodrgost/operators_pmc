@@ -76,6 +76,7 @@ it('planejamento: reparo e reposição juntos exigem duas vagas e cobram uma vez
   expect((await s.action('/headquarters/modules/depot/upgrade','upgrade-depot')).status).toBe(201);
   expect((await s.pass('upgrade-finish',depot.upgradeTurns)).data.status).toBe('completed');
   expect((await view()).preparationCapacity).toBe(2);
+  s.db.prepare("UPDATE online_equipment SET status='available',task=NULL,due_turn=NULL,condition=50,supplies=20").run();
   const otherRepair='/equipment/'+other.id+'/maintenance';
   expect((await s.action(otherRepair,'single-service')).status).toBe(201);
   expect((await s.action(route,'one-slot-left')).data).toMatchObject(capacityError);
@@ -102,13 +103,15 @@ it('planejamento: reparo e reposição juntos exigem duas vagas e cobram uma vez
   }));
   expect((await s.pass('service-finish')).data.status).toBe('completed');
   expect((await view()).inventory[0]).toMatchObject({status:'available',condition:100,supplies:100,refurbishCostCents:0});
-  expect((await s.action(route,'unnecessary')).data.code).toBe('SERVICE_UNNECESSARY');
-  expect((await s.call(s.path)).data.cashCents).toBe(before.cashCents-cost);
+  expect((await s.call(s.path)).data.cashCents).toBe(before.cashCents-2*cost);
   const ledger=(await s.call(s.path+'/finances/ledger')).data;
-  expect(ledger.filter((e:any)=>e.entryType==='equipment_refurbish')).toMatchObject([
-   {amountCents:-cost,turn:before.currentTurn+1}
-  ]);
-  expect((await s.action(otherRepair,'slot-free-again')).status).toBe(201);
+  expect(ledger.filter((e:any)=>e.entryType==='equipment_refurbish')).toEqual(expect.arrayContaining([
+   expect.objectContaining({amountCents:-cost,turn:before.currentTurn+1}),
+   expect.objectContaining({amountCents:-cost,turn:dueTurn}),
+  ]));
+  expect((await view()).inventory[1]).toMatchObject({status:'maintenance',task:'refurbish'});
+  await s.pass('finish-automatic',logisticsConfig.serviceTurns);
+  expect((await s.action(route,'unnecessary')).data.code).toBe('SERVICE_UNNECESSARY');
  }finally{s.db.close()}
 });
 it('planejamento: compra não debita nem cria kit; remoção é livre e idempotente',async()=>{const s=await fixture();try{const before=(await s.call(s.path)).data;const queued=await s.action('/equipment/purchases','buy',{catalogId:'combat-1',quantity:1});expect(queued.status).toBe(201);expect(queued.data).toMatchObject({queued:true,costCents:180000,cashCents:before.cashCents});expect((await s.call(s.path+'/logistics')).data.inventory).toHaveLength(0);const center=(await s.call(s.path+'/command-center')).data;expect(center.pendingOrders).toHaveLength(1);expect(center.projectedCashCents).toBe(before.cashCents-180000);const cancelled=await s.action('/orders/buy/cancel','cancel');expect(cancelled.status).toBe(200);expect((await s.call(s.path+'/orders')).data.orders).toHaveLength(0);await s.pass();expect((await s.call(s.path)).data.cashCents).toBe(before.cashCents);expect((await s.call(s.path+'/logistics')).data.inventory).toHaveLength(0);}finally{s.db.close()}});
