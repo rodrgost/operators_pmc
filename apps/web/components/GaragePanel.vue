@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {missionTypeNames} from '../utils/gameLabels'
+import {transportLoadCapacity} from '../../../packages/engine/logistics.ts'
 import type {VehicleFamily} from '../../../packages/engine/garage.ts'
 interface Model {
  id:string
@@ -11,10 +12,11 @@ interface Model {
  maintenanceTurns:number
  priceCents:number
  deliveryTurns:number
- loadBonus:number
+ operatorCapacity:number
  fatigueReduction:number
 }
 interface FleetVehicle extends Model {
+ catalogId:string
  maintenanceCostCents:number
  condition:number
  status:'in_delivery'|'available'|'maintenance'|'in_mission'
@@ -66,6 +68,7 @@ const spendable=computed(()=>props.cashCents-props.orders.reduce((total,order)=>
    <article v-for="vehicle in garage.fleet" :key="vehicle.id" :id="'garage-fleet-'+vehicle.id" class="panel" data-action-card>
     <h4>{{vehicle.name}}</h4>
     <p>{{vehicle.status==='available'&&vehicle.condition===0?'Requer manutenção':statuses[vehicle.status]}} · condição {{vehicle.condition}}%</p>
+    <p>Até {{vehicle.operatorCapacity}} operadores · carga {{transportLoadCapacity(vehicle.catalogId)}}</p>
     <p v-if="vehicle.dueTurn!==null">Disponível em {{dateAt(vehicle.dueTurn)}}</p>
     <PendingOrderNotice :orders="maintenance(vehicle.id)" :disabled="locked" @remove="emit('cancel',$event)" />
     <p v-if="vehicle.status==='available'&&vehicle.condition<100&&!maintenance(vehicle.id).length">
@@ -80,7 +83,7 @@ const spendable=computed(()=>props.cashCents-props.orders.reduce((total,order)=>
    <article v-for="model in garage.catalog" :key="model.id" :id="'garage-model-'+model.id" class="panel" data-action-card>
     <h4>{{model.name}}</h4>
     <p>{{compatibleMissions(model)}}</p>
-    <p>+{{model.loadBonus}} de carga · −{{model.fatigueReduction}} de fadiga na primeira e na última etapa</p>
+    <p>Até {{model.operatorCapacity}} operadores · carga {{transportLoadCapacity(model.id)}} · −{{model.fatigueReduction}} de fadiga na primeira e na última etapa</p>
     <p>{{money(model.priceCents)}} · entrega em {{formatCampaignDuration(model.deliveryTurns)}}<br>Manutenção em {{formatCampaignDuration(model.maintenanceTurns)}}</p>
     <p v-if="model.requiredGarageLevel>garage.level">Requer Garagem nível {{model.requiredGarageLevel}}</p>
     <button v-else type="button" class="primary action-block" :disabled="locked||arrears||spendable<model.priceCents"

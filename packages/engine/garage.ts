@@ -12,21 +12,21 @@ const requiredGarageLevels:Record<VehicleFamily,number[]>={
  airplane:[4,5,5],
 }
 
-const vehicleLevels:Record<VehicleFamily,{priceCents:number;loadBonus:number;fatigueReduction:number}[]>={
+const vehicleLevels:Record<VehicleFamily,{priceCents:number;loadBonus:number;operatorCapacity:number;fatigueReduction:number}[]>={
  car:[
-  {priceCents:250000,loadBonus:4,fatigueReduction:1},
-  {priceCents:450000,loadBonus:8,fatigueReduction:2},
-  {priceCents:700000,loadBonus:12,fatigueReduction:3},
+  {priceCents:250000,loadBonus:4,operatorCapacity:4,fatigueReduction:1},
+  {priceCents:450000,loadBonus:8,operatorCapacity:5,fatigueReduction:2},
+  {priceCents:700000,loadBonus:12,operatorCapacity:6,fatigueReduction:3},
  ],
  helicopter:[
-  {priceCents:950000,loadBonus:6,fatigueReduction:4},
-  {priceCents:1350000,loadBonus:9,fatigueReduction:4},
-  {priceCents:1800000,loadBonus:12,fatigueReduction:4},
+  {priceCents:950000,loadBonus:6,operatorCapacity:4,fatigueReduction:4},
+  {priceCents:1350000,loadBonus:9,operatorCapacity:6,fatigueReduction:4},
+  {priceCents:1800000,loadBonus:12,operatorCapacity:8,fatigueReduction:4},
  ],
  airplane:[
-  {priceCents:1400000,loadBonus:14,fatigueReduction:1},
-  {priceCents:2000000,loadBonus:17,fatigueReduction:2},
-  {priceCents:2800000,loadBonus:20,fatigueReduction:2},
+  {priceCents:1400000,loadBonus:14,operatorCapacity:6,fatigueReduction:1},
+  {priceCents:2000000,loadBonus:17,operatorCapacity:7,fatigueReduction:2},
+  {priceCents:2800000,loadBonus:20,operatorCapacity:8,fatigueReduction:2},
  ],
 }
 

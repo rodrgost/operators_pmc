@@ -17,7 +17,11 @@ async function fixture(hook?:(sql:string,args:any[])=>void,type='security',db?:D
  s.db.prepare('UPDATE online_contracts SET difficulty=1,risk=1 WHERE game_id=? AND id=?').run(g.id,contract.id);
  async function action(url:string,requestId:string,extra:any={}){const state=(await s.call(path)).data;return s.call(path+url,{requestId,expectedVersion:state.stateVersion,...extra});}
  async function advance(turns:number,requestId='advance'){return action('/advance',requestId,{turns,stopOnImportant:false})}
- const plan={squadId:squad,memberIds:ids.slice(0,2),reinforcementIds:[ids[2]],leaderId:ids[0],deputyId:ids[1]};
+ expect((await s.call(path+'/logistics')).status).toBe(200);
+ const vehicleId='test-car',kitId='test-kit';
+ s.db.prepare("INSERT INTO online_vehicles (game_id,id,catalog_id,condition,status) VALUES (?,?,'car-1',100,'available')").run(g.id,vehicleId);
+ s.db.prepare("INSERT INTO online_equipment (game_id,id,catalog_id,condition,supplies,status) VALUES (?,?,'combat-1',100,100,'available')").run(g.id,kitId);
+ const plan={squadId:squad,memberIds:ids.slice(0,2),reinforcementIds:[ids[2]],leaderId:ids[0],deputyId:ids[1],vehicleId,equipmentIds:[kitId]};
  async function start(){expect((await action('/contracts/'+contract.id+'/accept','accept')).status).toBe(200);return action('/contracts/'+contract.id+'/start','start',plan)}
  return {...s,g,path,ids,squad,contract,plan,action,advance,start};
 }
@@ -55,7 +59,9 @@ it('operações: aceitar, planejar sem reservar e executar gera relatório e led
   const mission=(await s.call(s.path+'/missions/'+started.data.missionId)).data;expect(mission.status).toBe('completed');expect(mission.crew.filter((a:any)=>a.assignmentType==='reinforcement')).toHaveLength(1);
   const reports=(await s.call(s.path+'/missions/'+mission.id+'/reports')).data;expect(reports.some((r:any)=>r.outcome==='completed')).toBe(true);expect(JSON.stringify(reports)).not.toMatch(/difficulty|complicationDraw|capacity|audit_json/);
   const ledger=(await s.call(s.path+'/finances/ledger')).data;expect(ledger.reduce((n:number,e:any)=>n+e.amountCents,0)).toBe((await s.call(s.path)).data.cashCents);
-  expect((await s.call(s.path)).data.cashCents).toBe(initial+s.contract.rewardCents-60000);
+  const serviceCosts=ledger.filter((entry:any)=>entry.sourceId.startsWith('auto-kit:')||entry.sourceId.startsWith('auto-vehicle:'))
+   .reduce((sum:number,entry:any)=>sum+entry.amountCents,0);
+  expect((await s.call(s.path)).data.cashCents).toBe(initial+s.contract.rewardCents-60000+serviceCosts);
   expect((await s.call(s.path)).data.reputation).toBe(12);
   const {operators:after}=(await s.call(s.path+'/personnel')).data;
   for(const operator of before){
@@ -188,8 +194,11 @@ it('operações: fracasso devolve adiantamento e mantém custo, sem recompensa',
   await s.advance(8);const decision=(await s.call(s.path+'/decisions')).data[0];
   if(decision)await s.action('/decisions/'+decision.id+'/resolve','continue-failure',{choice:'proceed'});
   await s.advance(5,'finish-failure');expect((await s.call(s.path+'/missions/'+m)).data.status).toBe('failed');
-  expect((await s.call(s.path)).data.cashCents).toBe(initial-60000);
-  expect((await s.call(s.path+'/finances/ledger')).data.filter((e:any)=>e.entryType==='mission_completion')).toHaveLength(0);
+  const ledger=(await s.call(s.path+'/finances/ledger')).data;
+  const serviceCosts=ledger.filter((entry:any)=>entry.sourceId.startsWith('auto-kit:')||entry.sourceId.startsWith('auto-vehicle:'))
+   .reduce((sum:number,entry:any)=>sum+entry.amountCents,0);
+  expect((await s.call(s.path)).data.cashCents).toBe(initial-60000+serviceCosts);
+  expect(ledger.filter((e:any)=>e.entryType==='mission_completion')).toHaveLength(0);
  }finally{s.db.close()}
 });
 it('operações: inícios concorrentes com mesmo ID criam somente uma missão e um adiantamento',async()=>{
