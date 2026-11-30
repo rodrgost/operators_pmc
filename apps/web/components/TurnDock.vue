@@ -64,7 +64,7 @@ function requestAdvance(){
  if(blocked.value||reviewOpen.value)return
  if(props.result?.status==='failed'){emit('resume');return}
  if(props.pending){emit('advance');return}
- emit('update:turns',1)
+ emit('update:turns',suggestion.value.turns)
  reviewOpen.value=true
 }
 function confirmAdvance(){if(blocked.value||props.pending||!reviewOpen.value)return;reviewOpen.value=false;emit('advance')}
