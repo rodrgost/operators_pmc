@@ -77,7 +77,9 @@ let preparationScrollTop:number|undefined
 const missionContext=useState<any>('mission-preparation',()=>null)
 const readiness=computed(()=>missionReadiness(selectedContract.value,people.value,planBody(),data.value.logistics?.inventory??[]))
 const preparationSteps=[['team','Equipe'],['kits','Kits'],['plan','Plano'],['launch','Mobilização']]
-const readyKits=computed(()=>(data.value.logistics?.inventory??[]).filter((kit:any)=>kit.ready&&kit.category!=='logistics'))
+type PlanningKit={id:string;category:string;catalogId:string;name:string;weight:number;condition:number;supplies:number;ready:boolean}
+const readyKits=computed(()=>((data.value.logistics?.inventory as PlanningKit[]|undefined)??[])
+ .filter(kit=>kit.ready&&kit.category!=='logistics'))
 const missingReadyKits=computed(()=>readiness.value.missingEquipment.filter(category=>!readyKits.value.some((kit:any)=>kit.category===category)))
 const kitOptions=computed(()=>kitSupplyOptions(missingReadyKits.value,data.value.logistics?.inventory??[],data.value.pendingOrders??[]))
 const blockedStep=computed(()=>readiness.value.teamIssues.length?'team':!stepReady('kits')?'kits':null)
@@ -139,6 +141,29 @@ const statusFilter=ref('board'),search=ref('')
 const activeFilters=computed(()=>Number(!!filter.value)+Number(statusFilter.value!=='board'))
 const intelContract=ref<any>(null),departure=ref<any>(null)
 const equipmentIds=ref<string[]>([])
+const preselectedKitCategories=new Set<string>()
+watch([preparationStep,readyKits,selectedContract,()=>props.active],([step,kits,contract,active])=>{
+ if(step!=='kits'||!contract||active===false)return
+ const committed=new Set<string>()
+ for(const order of data.value.pendingOrders??[]){
+  if(order.kind==='start'){
+   for(const id of order.command?.equipmentIds??[])committed.add(id)
+  }
+  if(['maintenance','resupply','refurbish'].includes(order.kind))committed.add(order.target)
+ }
+ const selection=[...equipmentIds.value]
+ for(const category of contract.requiredEquipment??[]){
+  if(preselectedKitCategories.has(category))continue
+  const kit=kits.find(kit=>kit.category===category&&!committed.has(kit.id))
+  if(!kit)continue
+  preselectedKitCategories.add(category)
+  if(!kits.some(kit=>kit.category===category&&selection.includes(kit.id)))selection.push(kit.id)
+ }
+ if(selection.length===equipmentIds.value.length)return
+ equipmentIds.value=selection
+ preview.value=null
+ planError.value=''
+})
 interface MissionVehicle {id:string;catalogId:string;name:string;ready:boolean;condition:number;loadBonus:number;fatigueReduction:number;missionTypes:string[]|null}
 const vehicleId=ref('')
 const readyVehicles=computed(()=>(data.value.logistics?.garage?.fleet as MissionVehicle[]|undefined)?.filter(vehicle=>
@@ -278,7 +303,7 @@ async function run(path:string,body:any={}){
  if(done){if(command.path.endsWith('/accept')&&selectedContract.value?.status==='accepted'&&preparationStep.value==='plan')await review();emit('changed')}
 }
 function chooseSquad(){const s=availableSquads.value.find((s:any)=>s.id===squadId.value);members.value=[...(s?.memberIds??[])];reinforcements.value=[];leader.value=s?.effectiveLeaderId||s?.leaderId||'';deputy.value=s?.deputyId===leader.value?'':s?.deputyId||'';posture.value=s?.directives.posture||'balanced';priority.value=s?.directives.priority||'team_safety';risk.value=s?.directives.riskTolerance||'medium';policy.value=s?.directives.withdrawalPolicy||'normal';preview.value=null}
-function plan(c:any){preparationScrollTop=contractScrollport?.scrollTop;preparationStep.value='team';missionContext.value={gameId:props.game.id,contractId:c.id,title:c.title,type:c.type,requiredEquipment:c.requiredEquipment};planError.value='';equipmentIds.value=[];vehicleId.value='';selectedContract.value=c;preview.value=null;squadId.value=availableSquads.value[0]?.id||'';chooseSquad()}
+function plan(c:any){preparationScrollTop=contractScrollport?.scrollTop;preparationStep.value='team';missionContext.value={gameId:props.game.id,contractId:c.id,title:c.title,type:c.type,requiredEquipment:c.requiredEquipment};planError.value='';preselectedKitCategories.clear();equipmentIds.value=[];vehicleId.value='';selectedContract.value=c;preview.value=null;squadId.value=availableSquads.value[0]?.id||'';chooseSquad()}
 function planBody(){return {equipmentIds:equipmentIds.value,vehicleId:selectedVehicle.value?.id??null,squadId:squadId.value,memberIds:members.value,reinforcementIds:reinforcements.value,leaderId:leader.value||undefined,deputyId:deputy.value||null,directives:{posture:posture.value,priority:priority.value,riskTolerance:risk.value,withdrawalPolicy:policy.value}}}
 async function review(){if(locked.value)return;busy.value=true;emit('processing',true);error.value='';notice.value='';planError.value='';preview.value=null;try{const body=planBody();preview.value={...await $fetch<any>(base()+'/contracts/'+selectedContract.value.id+'/plan',{method:'POST',body}),body};preparationStep.value='launch'}catch(e:any){planError.value=e.data?.message||'Formação inválida.'}finally{busy.value=false;emit('processing',false)}}
 const reportsLoading=ref(false)
