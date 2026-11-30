@@ -1,13 +1,14 @@
 import {z} from 'zod';
 import {ApiError,getGame,mutate,projection,type Database,type Campaign} from './persistence.ts';
 import {ensurePersonnel} from './personnel.ts';
-import {config,purchasableKits,itemType,seedLogistics,ensureIntelligenceModule,moduleUpgradeScale,moduleLevel,moduleCapacity,equipmentLoad,weeklyMaintenance,ready,missionLoad,transportLoadCapacity,isEquipmentService,serviceCost,depotServiceCapacity,nextDepotServiceCapacity,equipmentServiceSlots,occupiedDepotSlots,startEquipmentService,type Logistics} from '../packages/engine/logistics.ts';
-import {vehicleCatalog,vehicleType,vehicleMaintenanceCost,vehicleAvailable,supportsMission,garageServiceCapacity,startVehicleMaintenance} from '../packages/engine/garage.ts';
+import {config,purchasableKits,itemType,seedLogistics,ensureLogisticsModules,moduleUpgradeScale,moduleLevel,moduleCapacity,equipmentLoad,weeklyMaintenance,ready,missionLoad,transportLoadCapacity,isEquipmentService,serviceCost,depotServiceCapacity,nextDepotServiceCapacity,equipmentServiceSlots,occupiedDepotSlots,occupiedGarageSlots,startEquipmentService,type Logistics} from '../packages/engine/logistics.ts';
+import {vehicleCatalog,vehicleType,vehicleMaintenanceCost,vehicleAvailable,supportsMission,startVehicleMaintenance} from '../packages/engine/garage.ts';
+import {liveStatuses} from '../packages/engine/operations.ts';
 import type {Digest} from '../packages/engine/personnel.ts';
 export const purchaseSchema=z.object({requestId:z.string().min(1).max(100).regex(/^[a-zA-Z0-9_-]+$/),expectedVersion:z.number().int().nonnegative(),catalogId:z.string().max(40),quantity:z.number().int().min(1).max(10).default(1)}).strict();
 export const vehiclePurchaseSchema=purchaseSchema.omit({quantity:true});
 const tables={vehicles:{table:'online_vehicles',columns:['id','catalog_id','condition','status','due_turn','mission_id'],keys:['id']},modules:{table:'online_hq_modules',columns:['type','level','target_level','due_turn'],keys:['type']},equipment:{table:'online_equipment',columns:['id','catalog_id','condition','supplies','status','mission_id','due_turn','task'],keys:['id']},assignments:{table:'online_mission_equipment',columns:['mission_id','equipment_id','snapshot_json','status','returned_turn'],keys:['mission_id','equipment_id']},progress:{table:'online_training_progress',columns:['operator_id','attribute','progress'],keys:['operator_id','attribute']},activities:{table:'online_facility_activities',columns:['operator_id','request_id','kind','attribute','started_turn','minimum_end_turn','status'],keys:['operator_id']}};
-export async function readLogistics(db:Database,id:string):Promise<Logistics>{if(db.planning)return db.planning.l;const entries=Object.entries(tables),rows=await db.batch([db.prepare('SELECT * FROM online_headquarters WHERE game_id=?').bind(id),...entries.map(([key,v])=>db.prepare('SELECT * FROM '+v.table+' WHERE game_id=?'+(key==='assignments'?" AND status='assigned'":'')+' ORDER BY '+v.keys.join(',')).bind(id))]);const clean=({game_id,...r}:any)=>r;const logistics={headquarters:rows[0].results[0]?clean(rows[0].results[0]):null,...Object.fromEntries(entries.map(([k],i)=>[k,rows[i+1].results.map(clean)]))} as Logistics;ensureIntelligenceModule(logistics);return logistics;}
+export async function readLogistics(db:Database,id:string):Promise<Logistics>{if(db.planning)return db.planning.l;const entries=Object.entries(tables),rows=await db.batch([db.prepare('SELECT * FROM online_headquarters WHERE game_id=?').bind(id),...entries.map(([key,v])=>db.prepare('SELECT * FROM '+v.table+' WHERE game_id=?'+(key==='assignments'?" AND status='assigned'":'')+' ORDER BY '+v.keys.join(',')).bind(id))]);const clean=({game_id,...r}:any)=>r;const logistics={headquarters:rows[0].results[0]?clean(rows[0].results[0]):null,...Object.fromEntries(entries.map(([k],i)=>[k,rows[i+1].results.map(clean)]))} as Logistics;ensureLogisticsModules(logistics);return logistics;}
 export function logisticsWrites(db:Database,g:Campaign,l:Logistics,guard:string,args:any[]){return [db.prepare(`INSERT INTO online_headquarters SELECT ?,?,?,?,? WHERE ${guard} ON CONFLICT(game_id) DO UPDATE SET arrears_cents=excluded.arrears_cents,last_bill_turn=excluded.last_bill_turn`).bind(g.id,l.headquarters.name,l.headquarters.activated_turn,l.headquarters.arrears_cents,l.headquarters.last_bill_turn,...args),...Object.entries(tables).map(([key,v])=>{const updates=v.columns.filter(c=>!v.keys.includes(c)&&!(key==='assignments'&&c==='snapshot_json')).map(c=>c+'=excluded.'+c).join(',');return db.prepare(`INSERT INTO ${v.table}(game_id,${v.columns.join(',')}) SELECT ?,${v.columns.map(c=>"json_extract(value,'$."+c+"')").join(',')} FROM json_each(?) WHERE ${guard} ON CONFLICT(game_id,${v.keys.join(',')}) DO UPDATE SET ${updates}`).bind(g.id,JSON.stringify((l as any)[key]),...args)})];}
 export async function ensureLogistics(db:Database,id:string,owner:string,digest:Digest){await ensurePersonnel(db,id,owner,digest);for(let i=0;i<30;i++){const g=await getGame(db,id,owner);if(g.logisticsVersion!==config.version)throw new ApiError(422,'LOGISTICS_RULES_MISMATCH','Regras de logística indisponíveis.');if(g.logisticsInitialized)return;if(g.activeRequest)throw new ApiError(409,'LOCKED','Conclua o lote antes de abrir a sede.');const l=seedLogistics(g.state.turn);if(await mutate(db,g,{...g,logisticsInitialized:true},(guard,args)=>logisticsWrites(db,g,l,guard,args)))return;}throw new ApiError(409,'BUSY','Tente novamente.');}
 function assert(c:unknown,code:string,message:string):asserts c{if(!c)throw new ApiError(422,code,message)}
@@ -28,27 +29,40 @@ export function equipmentPlan(l:Logistics,type:string,ids:string[],vehicleId?:st
  assert(load<=loadCapacity,'MISSION_LOAD','Carga acima do limite logístico da formação.');
  return {kits,vehicle,load,loadCapacity,requiredEquipment:requirements};
 }
+export async function facilityOccupancy(db:Database,id:string){
+ return db.prepare(`SELECT
+  (SELECT COUNT(*) FROM online_employment WHERE game_id=? AND status='active') AS administration,
+  (SELECT COUNT(*) FROM online_missions WHERE game_id=? AND status IN (${liveStatuses.map(()=>'?').join(',')})) AS operations,
+  (SELECT COUNT(*) FROM online_reservations WHERE game_id=? AND kind='training') AS training,
+  (SELECT COUNT(*) FROM online_reservations WHERE game_id=? AND kind='recovery') AS infirmary
+ `).bind(id,id,...liveStatuses,id,id).first();
+}
 export function logisticsView(g:Campaign,l:Logistics){return {stateVersion:g.stateVersion,currentTurn:g.state.turn,garage:{
  catalog:vehicleCatalog,
- serviceCapacity:garageServiceCapacity,
+ level:moduleLevel(l,'garage'),
+ serviceCapacity:moduleCapacity(l,'garage'),
+ occupiedServiceSlots:occupiedGarageSlots(l),
  fleet:l.vehicles.map(vehicle=>({
   ...vehicleType(vehicle.catalog_id)!,id:vehicle.id,condition:vehicle.condition,
   status:vehicle.mission_id?'in_mission':vehicle.status,ready:vehicleAvailable(vehicle),missionId:vehicle.mission_id,catalogId:vehicle.catalog_id,dueTurn:vehicle.due_turn,maintenanceCostCents:vehicleMaintenanceCost(vehicle),
  })),
  },headquarters:{name:l.headquarters.name,activatedTurn:l.headquarters.activated_turn,arrearsCents:l.headquarters.arrears_cents,weeklyMaintenanceCents:weeklyMaintenance(l)},modules:l.modules.map(m=>{const rule=config.modules.find(c=>c.id===m.type)!;return {type:m.type,name:rule.name,level:m.level,capacity:moduleCapacity(l,m.type),targetLevel:m.target_level,dueTurn:m.due_turn,nextCapacity:m.level<5?rule.capacities[m.level+(m.type==='intelligence'?1:0)]:null,nextWeeklyCostCents:m.level<5?rule.weeklyBaseCents*(m.level+1):null,upgradeCostCents:m.level<5?rule.upgradeBaseCents*moduleUpgradeScale(m.type,m.level):null,upgradeTurns:m.level<5?rule.upgradeTurns*moduleUpgradeScale(m.type,m.level):null,weeklyCostCents:rule.weeklyBaseCents*m.level}}),catalog:purchasableKits,inventory:l.equipment.filter(k=>itemType(k).category!=='logistics'||k.mission_id).map(k=>({...itemType(k),id:k.id,catalogId:k.catalog_id,condition:k.condition,supplies:k.supplies,status:k.status,missionId:k.mission_id,dueTurn:k.due_turn,task:k.task,ready:ready(k),maintenanceCostCents:serviceCost(k,'maintenance'),resupplyCostCents:serviceCost(k,'resupply'),refurbishCostCents:serviceCost(k,'refurbish')})),load:equipmentLoad(l),loadCapacity:moduleCapacity(l,'depot'),preparationCapacity:depotServiceCapacity(l),nextPreparationCapacity:nextDepotServiceCapacity(l),trainingProgress:l.progress.map(p=>({operatorId:p.operator_id,attribute:p.attribute,progress:p.progress})),activities:l.activities,requirements:config.requirements,minimumCondition:config.minimumCondition,minimumSupplies:config.minimumSupplies};}
-export async function logisticsAction(db:Database,id:string,owner:string,kind:string,target:string,command:any,digest:Digest){await ensureLogistics(db,id,owner,digest);const payload=JSON.stringify({kind,target,command});for(let i=0;i<30;i++){
+export async function logisticsAction(db:Database,id:string,owner:string,kind:string,target:string,command:any,digest:Digest,replayingOrder=false){await ensureLogistics(db,id,owner,digest);const payload=JSON.stringify({kind,target,command});for(let i=0;i<30;i++){
  const g=await getGame(db,id,owner),l=await readLogistics(db,id);const old=await db.prepare('SELECT * FROM online_actions WHERE game_id=? AND request_id=?').bind(id,command.requestId).first();if(old){if(old.payload_json!==payload)throw new ApiError(409,'REQUEST_REUSED','Identificador reutilizado com outros dados.');return JSON.parse(old.result_json)}if(await db.prepare('SELECT request_id FROM online_commands WHERE game_id=? AND request_id=?').bind(id,command.requestId).first())throw new ApiError(409,'REQUEST_REUSED','Identificador utilizado em outro comando.');if(g.activeRequest)throw new ApiError(409,'LOCKED','Existe um lote em andamento.');if(g.stateVersion!==command.expectedVersion)throw new ApiError(409,'VERSION_CONFLICT','A partida mudou. Atualize os dados.');assert(!l.headquarters.arrears_cents,'HEADQUARTERS_ARREARS','Manutenção da sede em atraso. Avance o tempo com caixa suficiente para quitar.');
  const next={...g,state:{...g.state},stateVersion:g.stateVersion+1};let cost=0,entityId=target,entryType='';
  if(kind==='purchase'){const c=purchasableKits.find(c=>c.id===command.catalogId);assert(c,'CATALOG_NOT_FOUND','Kit não encontrado.');assert(equipmentLoad(l)+c.weight*command.quantity<=moduleCapacity(l,'depot'),'DEPOT_CAPACITY','Capacidade do depósito insuficiente.');cost=c.priceCents*command.quantity;entryType='equipment_purchase';for(let n=0;n<command.quantity;n++){entityId='kit-'+command.requestId+'-'+n;l.equipment.push({id:entityId,catalog_id:c.id,condition:100,supplies:100,status:'in_delivery',mission_id:null,due_turn:g.state.turn+config.deliveryTurns,task:'delivery'});}}
  else if(kind==='vehicle_purchase'){
   const model=vehicleType(command.catalogId);
   assert(model,'VEHICLE_NOT_FOUND','Modelo de veículo não encontrado.');
+  // Orders saved before garage upgrades were introduced can still be confirmed.
+  assert(replayingOrder||moduleLevel(l,'garage')>=model.requiredGarageLevel,'GARAGE_LEVEL_REQUIRED','Este modelo exige Garagem nível '+model.requiredGarageLevel+'.');
   cost=model.priceCents;entryType='vehicle_purchase';entityId='vehicle-'+command.requestId;
   l.vehicles.push({id:entityId,catalog_id:model.id,condition:100,status:'in_delivery',due_turn:g.state.turn+model.deliveryTurns,mission_id:null});
  }
  else if(kind==='vehicle_maintenance'){
   const vehicle=l.vehicles.find(vehicle=>vehicle.id===target);
   assert(vehicle&&vehicle.status==='available'&&!vehicle.mission_id,'VEHICLE_UNAVAILABLE','Veículo indisponível para manutenção.');
+  assert(replayingOrder||occupiedGarageSlots(l)<moduleCapacity(l,'garage'),'GARAGE_SERVICE_CAPACITY','Todas as vagas de conserto da Garagem estão ocupadas.');
   cost=vehicleMaintenanceCost(vehicle);entryType='vehicle_maintenance';
   startVehicleMaintenance(vehicle,g.state.turn);
  }

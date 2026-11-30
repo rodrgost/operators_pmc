@@ -4,7 +4,7 @@ import {orderRoute,enqueue,orders,cancelOrder,prepareOrders,plannedFacts,orderCo
 import {commandCenter,advanceSummary} from './command-center.ts';
 import {ensureIntelligence,readIntelligence,intelligenceWrites,intelligenceView,analysisAction,analysisSchema,intelligenceContacts} from './intelligence.ts';
 import {collectSources,resolveAnalyses,collectReconnaissance,intelligenceCanonical,dossier,config as intelligenceConfig} from '../packages/engine/intelligence.ts';
-import {ensureLogistics,readLogistics,logisticsWrites,logisticsView,logisticsAction,purchaseSchema,vehiclePurchaseSchema} from './logistics.ts';
+import {ensureLogistics,readLogistics,logisticsWrites,logisticsView,facilityOccupancy,logisticsAction,purchaseSchema,vehiclePurchaseSchema} from './logistics.ts';
 import {isEquipmentService,logisticsStart,facilityTurn,facilitiesFinance,automaticLogisticsServices,logisticsCanonical,retireLogisticsKits,config as logisticsConfig} from '../packages/engine/logistics.ts';
 import {ensureWorld,readWorld,worldWrites,worldRoute} from './world.ts';
 import {worldTurn,applyMissionResults,publishWorldContracts,refreshIntel,worldCanonical,worldNotifications,config as worldConfig} from '../packages/engine/world.ts';
@@ -199,7 +199,20 @@ export async function handleApi(request:Request,env:{DB:Database},execution:'que
   if(path[2]==='world'&&request.method==='GET'){await ensureWorld(db,id,owner,digest);const current=await getGame(db,id,owner);const {offset,limit}=paginationSchema.parse(Object.fromEntries(url.searchParams));return json(await worldRoute(db,current,path,url,offset,limit));}
   if(['logistics','equipment','headquarters','garage'].includes(path[2])){
    await ensureLogistics(db,id,owner,digest);const current=await getGame(db,id,owner);
-   if(request.method==='GET'){const pendingOrders=await orders(db,id);const view={...logisticsView(current,await readLogistics(db,id)),pendingOrders,intelligenceContacts:await intelligenceContacts(db,current,pendingOrders.filter(o=>o.kind==='analysis'&&o.command.payment==='contact').length)};if(path[2]==='equipment'&&path[3]==='catalog')return json(view.catalog);if(path[2]==='equipment'&&path[3]==='inventory')return json(view.inventory);if(path[2]==='garage'&&path.length===3)return json({...view.garage,stateVersion:view.stateVersion,currentTurn:view.currentTurn,pendingOrders:pendingOrders.filter(o=>o.kind.startsWith('vehicle_'))});if(path[2]==='logistics'||path[2]==='headquarters')return json(view);}
+   if(request.method==='GET'){
+    const view=logisticsView(current,await readLogistics(db,id));
+    if(path[2]==='equipment'&&path[3]==='catalog')return json(view.catalog);
+    if(path[2]==='equipment'&&path[3]==='inventory')return json(view.inventory);
+    const pendingOrders=await orders(db,id);
+    if(path[2]==='garage'&&path.length===3)return json({
+     ...view.garage,stateVersion:view.stateVersion,currentTurn:view.currentTurn,
+     pendingOrders:pendingOrders.filter(o=>o.kind.startsWith('vehicle_')||(o.kind==='upgrade'&&o.target==='garage')),
+    });
+    if(path[2]==='logistics'||path[2]==='headquarters'){
+     const scheduledContacts=pendingOrders.filter(o=>o.kind==='analysis'&&o.command.payment==='contact').length;
+     return json({...view,pendingOrders,intelligenceContacts:await intelligenceContacts(db,current,scheduledContacts),facilityOccupancy:await facilityOccupancy(db,id)});
+    }
+   }
    if(request.method==='POST'&&path[2]==='garage'){
     if(path[3]==='purchases')return json(await logisticsAction(db,id,owner,'vehicle_purchase','',vehiclePurchaseSchema.parse(await request.json()),digest),201);
     if(path[4]==='maintenance')return json(await logisticsAction(db,id,owner,'vehicle_maintenance',path[3],commandSchema.parse(await request.json()),digest));

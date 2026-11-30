@@ -72,13 +72,13 @@ export async function planContext(db:Database,g:Campaign){
  const planned:Database={planning:context,batch:stmts=>db.batch(stmts),prepare(sql){let values:any[]=[];const stmt:any={planningSql:sql,bind(...args:any[]){values=args;return stmt;},first:()=>db.prepare(sql).bind(...values).first(),all:()=>db.prepare(sql).bind(...values).all(),run:()=>{throw new Error('Planning cannot execute SQL writes')},materialize:(turn:number)=>{const final=[...values];if(/^INSERT INTO online_ledger\b/.test(sql))final[3]=turn;if(/^INSERT INTO online_personnel_history\b/.test(sql))final[2]=turn;return db.prepare(sql).bind(...final)}};return stmt;}};
  context.db=planned;return context;
 }
-export async function applyOrder(context:any,order:Order,digest:Digest){const db=context.db,g=context.g,command={...order.command,expectedVersion:g.stateVersion};
- if(order.scope==='logistics')return logisticsAction(db,g.id,g.owner,order.kind,order.target,command,digest);
+export async function applyOrder(context:any,order:Order,digest:Digest,replayingOrder=false){const db=context.db,g=context.g,command={...order.command,expectedVersion:g.stateVersion};
+ if(order.scope==='logistics')return logisticsAction(db,g.id,g.owner,order.kind,order.target,command,digest,replayingOrder);
  if(order.scope==='personnel')return personnelAction(db,g.id,g.owner,order.kind,order.target||undefined,command,digest);
  if(order.scope==='operations')return operationAction(db,g.id,g.owner,order.kind,order.target,command,digest);
  return analysisAction(db,g.id,g.owner,command,digest);
 }
-export async function prepareOrders(db:Database,g:Campaign,digest:Digest,pending?:Order[]){const list=pending??await orders(db,g.id),context=await planContext(db,g);for(const order of list){try{await applyOrder(context,order,digest);order.dueTurn=dueTurn(order,context);order.previewText=preview(order,context);}catch(e){if(e instanceof ApiError)throw new ApiError(422,'PENDING_ORDER_INVALID',order.title+': '+e.message);throw e;}}return {context,list};}
+export async function prepareOrders(db:Database,g:Campaign,digest:Digest,pending?:Order[]){const list=pending??await orders(db,g.id),context=await planContext(db,g);for(const order of list){try{await applyOrder(context,order,digest,true);order.dueTurn=dueTurn(order,context);order.previewText=preview(order,context);}catch(e){if(e instanceof ApiError)throw new ApiError(422,'PENDING_ORDER_INVALID',order.title+': '+e.message);throw e;}}return {context,list};}
 function label(order:Order,context:any){const names:any={hire:'Contratar operador',renew:'Renovar vínculo',squad_create:'Criar equipe',squad_update:'Editar equipe',squad_member_add:'Adicionar integrante',squad_member_remove:'Remover integrante',activity:'Iniciar atividade',activity_cancel:'Interromper atividade',squad_training:'Treinar equipe',purchase:'Comprar kits',upgrade:'Melhorar módulo',maintenance:'Reparar kit',resupply:'Repor suprimentos',refurbish:'Reparar e repor kit',accept:'Aceitar contrato',cancel:'Cancelar contrato',start:'Iniciar missão',withdraw:'Retirar equipe',decision:'Responder decisão'};
  if(order.kind==='purchase')return `Comprar ${order.command.quantity} ${order.command.quantity===1?'kit':'kits'} ${catalog.find(c=>c.id===order.command.catalogId)?.name??''}`;
  if(order.kind==='vehicle_purchase')return 'Comprar '+(vehicleType(order.command.catalogId)?.name??'veículo');

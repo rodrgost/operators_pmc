@@ -17,10 +17,13 @@ it('Garagem cobra no avanço e libera veículos após entrega e manutenção',as
   const advance=(turns:number,requestId:string)=>action('/advance',requestId,{turns,stopOnImportant:false})
 
   const starting=await garage()
+  expect(starting).toMatchObject({level:1,serviceCapacity:1,occupiedServiceSlots:0})
+  expect(starting.catalog.map((model:{requiredGarageLevel:number})=>model.requiredGarageLevel)).toEqual([1,2,3,2,3,4,4,5,5])
   expect(starting.catalog.map((model:{type:string;level:number})=>model.type+'-'+model.level)).toEqual([
    'car-1','car-2','car-3','helicopter-1','helicopter-2','helicopter-3','airplane-1','airplane-2','airplane-3',
   ])
   expect(starting.fleet).toEqual([])
+  expect((await action('/garage/purchases','locked',{catalogId:'helicopter-1'})).data.code).toBe('GARAGE_LEVEL_REQUIRED')
   const cash=(await session.call(path)).data.cashCents
   const purchase=await action('/garage/purchases','buy',{catalogId:'car-1'})
   expect(purchase.data).toMatchObject({queued:true,costCents:250000,dueTurn:4})
@@ -38,10 +41,10 @@ it('Garagem cobra no avanço e libera veículos após entrega e manutenção',as
   expect((await action(maintenanceRoute,'service')).data).toMatchObject({queued:true,costCents:25000,dueTurn:8})
   expect((await action(maintenanceRoute,'duplicate')).data.code).toBe('ORDER_ALREADY_PENDING')
   await advance(1,'commit-service')
-  expect((await garage()).fleet[0]).toMatchObject({status:'maintenance',condition:80,dueTurn:8})
+  expect(await garage()).toMatchObject({occupiedServiceSlots:1,fleet:[{status:'maintenance',condition:80,dueTurn:8}]})
   expect((await action(maintenanceRoute,'busy')).data.code).toBe('VEHICLE_UNAVAILABLE')
   await advance(3,'complete-service')
-  expect((await garage()).fleet[0]).toMatchObject({status:'available',condition:100,dueTurn:null})
+  expect(await garage()).toMatchObject({occupiedServiceSlots:0,fleet:[{status:'available',condition:100,dueTurn:null}]})
   const ledger=(await session.call(path+'/finances/ledger')).data
   expect(ledger.filter((row:{entryType:string})=>row.entryType.startsWith('vehicle_'))).toEqual(expect.arrayContaining([
    expect.objectContaining({entryType:'vehicle_purchase',amountCents:-250000}),
@@ -85,20 +88,62 @@ it('aeronaves têm prazos de entrega e manutenção próprios no fluxo de ordens
   const action=async(route:string,requestId:string,body={})=>session.call(path+route,{
    requestId,expectedVersion:(await garage()).stateVersion,...body,
   })
+  // Campanhas com a sede ativada antes da expansão não têm a linha da Garagem.
+  await garage()
+  session.db.prepare("DELETE FROM online_hq_modules WHERE game_id=? AND type='garage'").run(game.id)
+  const advance=(turns:number,requestId:string)=>action('/advance',requestId,{turns,stopOnImportant:false})
+  const upgrade=(level:number)=>action('/headquarters/modules/garage/upgrade','upgrade-'+level)
+  expect((await upgrade(2)).data).toMatchObject({queued:true,dueTurn:6})
+  expect((await action('/garage/purchases','too-early',{catalogId:'helicopter-1'})).data.code).toBe('GARAGE_LEVEL_REQUIRED')
+  await advance(6,'complete-2')
+  expect(await garage()).toMatchObject({level:2,serviceCapacity:2})
+  expect((await upgrade(3)).data).toMatchObject({queued:true,dueTurn:18})
+  await advance(12,'complete-3')
+  expect((await upgrade(4)).data).toMatchObject({queued:true,dueTurn:36})
+  await advance(18,'complete-4')
+  expect(await garage()).toMatchObject({level:4,serviceCapacity:4})
   const families=['helicopter','airplane']
   for(const type of families){
    const catalogId=type+'-1'
    const model=vehicleType(catalogId)!
    const order=await action('/garage/purchases','buy-'+type,{catalogId})
-   expect(order.data).toMatchObject({queued:true,dueTurn:model.deliveryTurns,costCents:model.priceCents})
+   expect(order.data).toMatchObject({queued:true,dueTurn:36+model.deliveryTurns,costCents:model.priceCents})
   }
-  await action('/advance','deliver',{turns:8,stopOnImportant:false})
+  await advance(8,'deliver')
   for(const type of families){
    const model=vehicleType(type+'-1')!
    const selected=(await garage()).fleet.find((vehicle:{type:string})=>vehicle.type===type)
    expect(selected).toMatchObject({status:'available',maintenanceTurns:model.maintenanceTurns})
    const service=await action('/garage/'+selected.id+'/maintenance','service-'+type)
-   expect(service.data).toMatchObject({queued:true,dueTurn:8+model.maintenanceTurns,costCents:Math.ceil(model.priceCents*0.02)})
+   expect(service.data).toMatchObject({queued:true,dueTurn:44+model.maintenanceTurns,costCents:Math.ceil(model.priceCents*0.02)})
   }
+  await advance(1,'start-services')
+  expect(await garage()).toMatchObject({occupiedServiceSlots:2})
+  expect((await upgrade(5)).data).toMatchObject({queued:true,dueTurn:69})
+  await advance(24,'complete-5')
+  expect(await garage()).toMatchObject({level:5,serviceCapacity:5,occupiedServiceSlots:0})
+  expect((await upgrade(6)).data.code).toBe('UPGRADE_UNAVAILABLE')
+ }finally{session.db.close()}
+})
+
+it('uma compra planejada antes da expansão da Garagem ainda pode ser confirmada',async()=>{
+ const session=setup()
+ try{
+  const {id}=(await session.call('/games',{requestId:'create',name:'Legacy Garage PMC',seed:'legacy-garage'})).data
+  const path='/games/'+id
+  const garage=async()=>(await session.call(path+'/garage')).data
+  await garage()
+  session.db.prepare("UPDATE online_hq_modules SET level=4 WHERE game_id=? AND type='garage'").run(id)
+  const purchase=await session.call(path+'/garage/purchases',{
+   requestId:'existing-order',expectedVersion:(await garage()).stateVersion,catalogId:'airplane-1',
+  })
+  expect(purchase.data).toMatchObject({queued:true})
+  session.db.prepare("DELETE FROM online_hq_modules WHERE game_id=? AND type='garage'").run(id)
+  expect(await garage()).toMatchObject({level:1,pendingOrders:[{id:'existing-order'}]})
+  const advance=await session.call(path+'/advance',{
+   requestId:'confirm',expectedVersion:(await garage()).stateVersion,turns:8,stopOnImportant:false,
+  })
+  expect(advance.data.status).toBe('completed')
+  expect(await garage()).toMatchObject({level:1,fleet:[{catalogId:'airplane-1',status:'available'}]})
  }finally{session.db.close()}
 })
