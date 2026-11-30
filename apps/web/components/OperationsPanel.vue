@@ -328,11 +328,13 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
   <p v-if="acceptReview.contract.offerUpdate?.analysisOutdated||acceptReview.contract.operationalReport?.stale">Sua inteligência é anterior à mudança. Você pode confirmar com a informação atual ou consultar a inteligência.</p>
   <p>Pagamento máximo · {{money(acceptReview.contract.rewardCents)}}</p>
   <p v-if="acceptReview.version!==data.stateVersion">A partida avançou. Atualize esta revisão antes de confirmar.</p>
-  <div class="personnel-actions">
-   <button type="button" class="secondary" @click="reviewIntel=!reviewIntel">{{reviewIntel?'Ocultar inteligência':'Consultar inteligência'}}</button>
-   <button type="button" class="primary" :disabled="locked" @click="confirmOffer">{{acceptReview.version!==data.stateVersion?'Rever condições atuais':'Aceitar condições atuais'}}</button>
-  </div>
   <IntelligencePanel v-if="reviewIntel" compact :game="game" target-type="contract" :target-id="acceptReview.contract.id" @changed="emit('changed')" @processing="emit('processing',$event)" />
+  <template #footer>
+   <div class="action-row">
+    <button type="button" class="secondary" @click="reviewIntel=!reviewIntel">{{reviewIntel?'Ocultar inteligência':'Consultar inteligência'}}</button>
+    <button type="button" class="primary" :disabled="locked" @click="confirmOffer">{{acceptReview.version!==data.stateVersion?'Rever condições atuais':'Aceitar condições atuais'}}</button>
+   </div>
+  </template>
  </FocusDialog>
  <section v-if="pending&&!busy" class="panel"><p>Comando aguardando confirmação. A repetição não duplica efeitos.</p><button class="primary action-block" @click="run(pending.path,pending.body)">Repetir comando</button></section>
  <section v-if="mode==='contracts'&&(launchScheduled||launchedMission)" class="panel mission-handoff">

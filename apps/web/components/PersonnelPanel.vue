@@ -7,7 +7,7 @@ const dateAt=(turn:number|null|undefined,includeYear=false)=>formatCampaignTurn(
 const navigationNews=useNavigationNews()
 const missionContext=useState<any>('mission-preparation',()=>null)
 const emit=defineEmits(['changed','processing'])
-const data=ref<any>({operators:[],candidates:[],squads:[],familiarity:[]}),busy=ref(false),error=ref(''),notice=ref(''),confirmation=ref<any>(null),selected=ref<any>(null),history=ref<any[]>([])
+const data=ref<any>({operators:[],candidates:[],squads:[],familiarity:[]}),busy=ref(false),error=ref(''),notice=ref(''),selected=ref<any>(null),history=ref<any[]>([])
 const pendingStore=useState<Record<string,any>>('personnel-commands',()=>({}))
 const pending=computed({get:()=>pendingStore.value[props.game.id]??null,set:(value:any)=>{pendingStore.value={...pendingStore.value,[props.game.id]:value}}})
 const comparisonOpen=ref(false)
@@ -155,7 +155,7 @@ async function run(path:string,body:any,method='POST'){
  pending.value=command;busy.value=true;emit('processing',true);error.value='';notice.value='';let done=false
  try{
   const response=await $fetch<any>(base()+command.path,{method:command.method as any,body:command.body})
-  if(!await refresh())return;pending.value=null;confirmation.value=null;editing.value=false;selected.value=null;notice.value=commandNotice(response);done=true
+  if(!await refresh())return;pending.value=null;editing.value=false;selected.value=null;notice.value=commandNotice(response);done=true
  }catch(e:any){
   if(e.status>=400&&e.status<500){pending.value=null;await refresh()}
   error.value=e.data?.message||'Falha de conexão. Repetir usará o mesmo comando, sem duplicar efeitos.'
@@ -164,7 +164,7 @@ async function run(path:string,body:any,method='POST'){
 }
 function edit(s?:any){editorId.value=s?.id||'';squadName.value=s?.name||'';squadSpec.value=s?.specialization||'general';members.value=[...(s?.memberIds||[])];leader.value=s?.leaderId||'';deputy.value=s?.deputyId||'';posture.value=s?.directives.posture||'balanced';priority.value=s?.directives.priority||'team_safety';risk.value=s?.directives.riskTolerance||'medium';withdrawal.value=s?.directives.withdrawalPolicy||'normal';editing.value=true}
 function save(){return run('/squads'+(editorId.value?'/'+editorId.value:''),{name:squadName.value,specialization:squadSpec.value,memberIds:members.value,leaderId:members.value.includes(leader.value)?leader.value:null,deputyId:members.value.includes(deputy.value)?deputy.value:null,directives:{posture:posture.value,priority:priority.value,riskTolerance:risk.value,withdrawalPolicy:withdrawal.value}},editorId.value?'PATCH':'POST')}
-watch(()=>[props.game.id,props.game.stateVersion],async()=>{confirmation.value=null;selected.value=null;await refresh();comparisonIds.value=comparisonIds.value.filter(id=>data.value.candidates.some((candidate:any)=>candidate.id===id));if(!comparisonIds.value.length)comparisonOpen.value=false})
+watch(()=>[props.game.id,props.game.stateVersion],async()=>{selected.value=null;await refresh();comparisonIds.value=comparisonIds.value.filter(id=>data.value.candidates.some((candidate:any)=>candidate.id===id));if(!comparisonIds.value.length)comparisonOpen.value=false})
 onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 
 </script>
@@ -306,15 +306,17 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
          <p v-if="!canUndo(o)&&(o.minimumTreatmentEndTurn??0)>data.currentTurn">Tratamento mínimo até {{dateAt(o.minimumTreatmentEndTurn)}}.</p>
          <p v-else-if="!canUndo(o)">A interrupção preserva os ganhos obtidos, sem reembolso.</p>
         </template>
-        <div class="action-row">
-         <button v-if="operatorView==='dismiss'" type="button" class="primary" :disabled="locked||!!o.reservation||!!scheduled(o.id).length" @click="run('/operators/'+o.id+'/dismiss',{})">Confirmar dispensa</button>
-         <button v-else-if="operatorView==='reactivate'" type="button" class="primary" :disabled="locked||!!o.arrearsCents||data.employed>=data.capacity" @click="run('/operators/'+o.id+'/renew-contract',{})">Confirmar reativação</button>
-         <button v-else-if="operatorView==='rest'||operatorView==='recovery'" type="button" class="primary" :disabled="locked||!!o.reservation||!!scheduled(o.id).length" @click="run('/operators/'+o.id+'/activities',{type:operatorView})">{{operatorView==='rest'?'Confirmar descanso':'Confirmar tratamento'}}</button>
-         <button v-else-if="operatorView==='cancel'&&o.reservation" type="button" class="primary" :disabled="locked||!!scheduled(o.id).length||(!canUndo(o)&&(o.minimumTreatmentEndTurn??0)>data.currentTurn)" @click="run('/operators/'+o.id+'/activities/cancel',{})">{{canUndo(o)?(isJointTraining(o)?'Desfazer treino conjunto':'Desfazer atividade'):'Interromper atividade'}}</button>
-         <button type="button" class="secondary" :disabled="busy" @click="details(o)">Voltar à ficha</button>
-        </div>
        </template>
       </section>
+      <template v-if="operatorView!=='profile'" #footer>
+       <div class="action-row">
+        <button v-if="operatorView==='dismiss'" type="button" class="primary" :disabled="locked||!!o.reservation||!!scheduled(o.id).length" @click="run('/operators/'+o.id+'/dismiss',{})">Confirmar dispensa</button>
+        <button v-else-if="operatorView==='reactivate'" type="button" class="primary" :disabled="locked||!!o.arrearsCents||data.employed>=data.capacity" @click="run('/operators/'+o.id+'/renew-contract',{})">Confirmar reativação</button>
+        <button v-else-if="operatorView==='rest'||operatorView==='recovery'" type="button" class="primary" :disabled="locked||!!o.reservation||!!scheduled(o.id).length" @click="run('/operators/'+o.id+'/activities',{type:operatorView})">{{operatorView==='rest'?'Confirmar descanso':'Confirmar tratamento'}}</button>
+        <button v-else-if="operatorView==='cancel'&&o.reservation" type="button" class="primary" :disabled="locked||!!scheduled(o.id).length||(!canUndo(o)&&(o.minimumTreatmentEndTurn??0)>data.currentTurn)" @click="run('/operators/'+o.id+'/activities/cancel',{})">{{canUndo(o)?(isJointTraining(o)?'Desfazer treino conjunto':'Desfazer atividade'):'Interromper atividade'}}</button>
+        <button type="button" class="secondary" :disabled="busy" @click="details(o)">Voltar à ficha</button>
+       </div>
+      </template>
      </FocusDialog>
     </article>
    </div>
@@ -348,12 +350,11 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
      <p v-if="fitWeights.length">A adequação usa os atributos da missão e serve para comparar perfis. O resultado também depende da equipe e das condições da operação.</p>
     </div>
     <div class="candidate-actions personnel-card-actions action-row">
-     <button type="button" class="primary" :disabled="locked||!!c.scheduledOrderId||game.cashCents<c.signingBonusCents||data.employed>=data.capacity" @click="navigationNews.markRead(game.id,'operators.recruitment:'+c.id);confirmation={candidate:c}" :aria-expanded="confirmation?.candidate.id===c.id">{{c.scheduledOrderId?'Contratação agendada':'Revisar contratação'}}</button>
+     <button type="button" class="primary" :disabled="locked||!!c.scheduledOrderId||game.cashCents<c.signingBonusCents||data.employed>=data.capacity" @click="navigationNews.markRead(game.id,'operators.recruitment:'+c.id);run('/recruitment/hire',{candidateId:c.id})">{{c.scheduledOrderId?'Contratação agendada':'Agendar contratação'}}</button>
      <button type="button" class="secondary compare-toggle" :disabled="comparison.length>=2&&!comparisonIds.includes(c.id)" :aria-pressed="comparisonIds.includes(c.id)" :aria-label="(comparisonIds.includes(c.id)?'Remover da comparação: ':'Comparar ')+c.name" @click="compareCandidate(c.id)">{{comparisonIds.includes(c.id)?'Selecionado':'Comparar'}}</button>
     </div>
     <p v-if="!c.scheduledOrderId&&(data.employed>=data.capacity||game.cashCents<c.signingBonusCents)" class="form-hint">{{data.employed>=data.capacity?'Limite de vínculos atingido.':'Caixa insuficiente para o bônus.'}}</p>
     <PendingOrderNotice :orders="hireOrders(c.id)" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
-    <FocusDialog v-if="confirmation?.candidate.id===c.id&&!c.scheduledOrderId" title="Revisar contratação" :busy="busy" :error="error" @close="confirmation=null"><section class="inline-action hire-confirm"><h3>Contratar {{confirmation.candidate.name}}?</h3><p>O bônus de {{money(confirmation.candidate.signingBonusCents)}} será cobrado ao confirmar o avanço. Salário: {{money(confirmation.candidate.salaryCents)}} por semana. Vínculo por prazo indeterminado.</p><p>Saldo previsto após confirmação: {{money(game.cashCents-confirmation.candidate.signingBonusCents)}}.</p><div class="personnel-actions"><button class="primary" :disabled="locked" @click="run('/recruitment/hire',{candidateId:confirmation.candidate.id})">Agendar contratação</button><button class="secondary" :disabled="locked" @click="confirmation=null">Cancelar</button></div></section></FocusDialog><small v-if="game.cashCents<c.signingBonusCents">Caixa insuficiente para assinatura.</small><small v-else-if="data.employed>=data.capacity">Capacidade administrativa atingida.</small>
    </article>
   </div>
  </section>

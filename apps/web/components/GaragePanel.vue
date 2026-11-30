@@ -84,7 +84,7 @@ const spendable=computed(()=>props.cashCents-props.orders.reduce((total,order)=>
     <p>{{money(model.priceCents)}} · entrega em {{formatCampaignDuration(model.deliveryTurns)}}<br>Manutenção em {{formatCampaignDuration(model.maintenanceTurns)}}</p>
     <p v-if="model.requiredGarageLevel>garage.level">Requer Garagem nível {{model.requiredGarageLevel}}</p>
     <button v-else type="button" class="primary action-block" :disabled="locked||arrears||spendable<model.priceCents"
-     @click="emit('purchase',model)">Revisar compra</button>
+     @click="emit('purchase',model)">Agendar compra</button>
     <PendingOrderNotice :orders="purchases(model.id)" :disabled="locked" @remove="emit('cancel',$event)" />
    </article>
   </div>
