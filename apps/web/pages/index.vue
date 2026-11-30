@@ -324,6 +324,14 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
 </template>
 
 <style scoped>
+:deep(.card-list-options){margin-block-end:var(--space-3)}
+:deep(.card-list-options>summary){
+ min-height:44px;
+ padding-block:10px;
+ cursor:pointer;
+ color:#cbd8df;
+}
+:deep(.card-list-options>summary small){margin-inline-start:var(--space-2);color:var(--command-info)}
 .planned-shell.has-campaign-area-nav{
  grid-template-rows:auto auto minmax(0,1fr) auto auto;
  grid-template-areas:"account" "area-tabs" "campaign" "turn" "navigation";
@@ -349,8 +357,13 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
   container-type:size;
   scroll-snap-type:y proximity;
  }
- :global(.contract-scroll-snap:has(.mission-planner)){
+ :global(.contract-scroll-snap:has(.mission-planner, .card-list-options[open])),
+ :global(.personnel-scroll-snap:has(.card-list-options[open])){
   scroll-snap-type:none;
+ }
+ .personnel-scroll-snap>.content,
+ .contract-scroll-snap>.content{
+  scroll-snap-align:start;
  }
  .personnel-scroll-snap :deep(.personnel-directory .operator-card[data-action-card]),
  .contract-scroll-snap :deep(.contract-snap-item),
