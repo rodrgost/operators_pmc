@@ -106,7 +106,6 @@ watch(()=>[props.game.id,props.game.currentTurn],()=>emit('update:turns',1))
    <p role="status">Avanço interrompido por uma decisão.</p>
    <button type="button" class="secondary action-block" :disabled="busy||locked" @click="emit('open-decision')">Ver decisão</button>
   </div>
-  <p v-else-if="!busy&&!pending&&!error&&result?.status==='completed'" class="dock-result" role="status">Avanço confirmado · {{campaignDuration(result.processedTurns)}}.</p>
   <p v-else-if="!busy&&!pending&&!error&&result?.status==='interrupted'" class="dock-result" role="status">Avanço interrompido após {{campaignDuration(result.processedTurns)}}.</p>
   <p v-if="error||command?.planningError" class="dock-error" role="alert">{{error||command.planningError}}</p>
   <p v-else-if="!busy&&!pending&&result?.status==='failed'" class="dock-error" role="alert">O avanço falhou. Retome o lote para continuar.</p>

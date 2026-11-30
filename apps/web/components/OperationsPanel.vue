@@ -723,7 +723,6 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
    <summary>Decisão de evacuação</summary>
    <p>{{closingReport.evacuationChoice.label==='Aguardar mais um turno'?'Aguardar mais '+formatCampaignDuration(1):closingReport.evacuationChoice.label}} · {{dateAt(closingReport.evacuationChoice.turn,true)}}<span v-if="closingReport.evacuationChoice.automatic"> · decisão automática</span></p>
   </details>
-  <button class="secondary action-block" @click="selectedMission=null;emit('clear-region');emit('navigate','contracts')">Ver próximos contratos</button>
  </section>
  <section v-else-if="!reportsLoading&&m.endedTurn==null" class="mission-closing">
   <h3>{{m.contractTitle||'Operação em andamento'}}</h3>
