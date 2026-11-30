@@ -6,7 +6,7 @@ const browserStorage=useRuntimeConfig().public.storageMode==='browser'
 const games=ref<any[]>([]),game=ref<any>(null),events=ref<any[]>([]),world=ref<any[]>([]),ledger=ref<any[]>([])
 const tab=ref('overview'),busy=ref(false),error=ref(''),name=ref('Vanguard Security'),seed=ref(''),batch=ref(1),stop=ref(true),result=ref<any>(null),selectedCountry=ref(''),showCreate=ref(false)
 useHead(()=>({title:game.value?game.value.name+' · OPERATORS — PMC Command':'OPERATORS — PMC Command'}))
-const financeSection=ref('summary'),targetSection=ref('')
+const financeSection=ref('summary')
 const sectionRoutes=useState<Record<string,string>>('campaign-sections',()=>({}))
 const activeScope=useState('campaign-active-scope',()=> 'overview')
 const visited=ref<string[]>([])
@@ -15,18 +15,20 @@ const kitNavigation=ref<{category:string;catalogId?:string}|null>(null)
 const personnelDestination=ref<{section:string}|null>(null)
 const area=computed(()=>['contracts','operations'].includes(tab.value)?'missions':['operators','infrastructure','finance'].includes(tab.value)?'company':tab.value)
 const areaItems=[['overview','◈','Comando'],['missions','▤','Missões'],['company','♙','Companhia'],['world','◎','Mundo']]
-const areaTabs=computed(()=>area.value==='missions'?[['contracts','Contratos'],['operations','Operações']]:area.value==='company'?[['operators','Operadores'],['infrastructure','Sede e logística'],['finance','Finanças']]:[])
+const areaTabs=computed(()=>area.value==='missions'?[['contracts','Contratos'],['operations','Operações']]:area.value==='company'?[['operators','Operadores'],['infrastructure','Instalações'],['finance','Finanças']]:[])
 const lastArea=ref<Record<string,string>>({})
 function navigate(destination:string,section='',kit?:{category:string;catalogId?:string}){
  agendaContractId.value=''
  agendaFocus?.()
  const next=destination==='missions'?(lastArea.value.missions||'contracts'):destination==='company'?(lastArea.value.company||'operators'):destination
- if(next==='infrastructure')kitNavigation.value=kit??null
+ if(next==='infrastructure'){
+  section=section||'headquarters'
+  kitNavigation.value=kit??null
+ }
  if(next==='operators'){
   section=section||'roster'
   personnelDestination.value={section}
  }
- targetSection.value=section
  if(next==='finance'&&section)financeSection.value=section
  if(section)sectionRoutes.value={...sectionRoutes.value,[next]:section}
  tab.value=next
@@ -289,12 +291,12 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
    <nav class="command-shortcuts action-row" aria-label="Atalhos da companhia">
     <button class="secondary" :disabled="busy||personnelWorking" @click="navigate('operators','recruitment')">Recrutar operadores</button>
     <button class="secondary" :disabled="busy||personnelWorking" @click="navigate('operators','squads')">Gerenciar equipes</button>
-    <button class="secondary" :disabled="busy||personnelWorking" @click="navigate('infrastructure','catalog')">Comprar kits</button>
+    <button class="secondary" :disabled="busy||personnelWorking" @click="navigate('infrastructure','inventory')">Comprar kits</button>
    </nav>
   </details>
  </div>
  <WorldPanel v-if="visited.includes('world')" v-show="tab==='world'" :game="game" :agenda-region="agendaRegion" @open-contracts="contractRegion=$event;navigate('contracts')" @changed="select(game.id)" @processing="personnelWorking=$event" />
- <LogisticsPanel v-if="visited.includes('infrastructure')" v-show="tab==='infrastructure'" :game="game" :initial-section="targetSection" :kit-navigation="kitNavigation" @changed="select(game.id)" @processing="personnelWorking=$event" />
+ <LogisticsPanel v-if="visited.includes('infrastructure')" v-show="tab==='infrastructure'" :game="game" :section="sectionRoutes.infrastructure" :kit-navigation="kitNavigation" @update:section="kitNavigation=null;sectionRoutes.infrastructure=$event" @changed="select(game.id)" @processing="personnelWorking=$event" />
  <PersonnelPanel v-if="visited.includes('operators')" v-show="tab==='operators'" :game="game" :destination="personnelDestination" @changed="select(game.id)" @processing="personnelWorking=$event" />
  <OperationsPanel v-for="panelMode in ['contracts','operations'].filter(t=>visited.includes(t))" :key="panelMode" v-show="tab===panelMode" :game="game" :mode="panelMode" :active="tab===panelMode" :region-id="contractRegion" :region-name="contractCountryName" :ledger="ledger" :agenda-contract-id="agendaContractId" @clear-agenda-contract="agendaContractId=''" :card-target="panelMode==='operations'?operationTarget:null" @card-opened="operationTarget===$event&&(operationTarget=null)" @navigate="navigate" @clear-region="contractRegion=''" @open-world="openWorld($event)" @changed="select(game.id)" @processing="personnelWorking=$event" />
  <template v-if="tab==='finance'">

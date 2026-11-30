@@ -1,5 +1,5 @@
 import config from '../rules/logistics.json' with {type:'json'};
-import {completeVehicleOrders,vehicleType,type Vehicle} from './garage.ts';
+import {completeVehicleOrders,garageServiceCapacity,startVehicleMaintenance,vehicleMaintenanceCost,vehicleType,type Vehicle} from './garage.ts';
 import type {Personnel} from './personnel.ts';
 export {config};
 export interface Logistics {headquarters:any;modules:any[];equipment:any[];vehicles:Vehicle[];assignments:any[];progress:any[];activities:any[]}
@@ -34,11 +34,62 @@ export function retireLogisticsKits(l:Logistics,turn:number){
  return ledger
 }
 type EquipmentService='maintenance'|'resupply'|'refurbish';
+const depotPreparations=config.modules.find(m=>m.id==='depot')!.preparations!;
+export const depotServiceCapacity=(l:Logistics)=>depotPreparations[moduleLevel(l,'depot')-1];
+export const nextDepotServiceCapacity=(l:Logistics)=>depotPreparations[moduleLevel(l,'depot')]??null;
+export const equipmentServiceSlots=(task:string|null)=>task==='refurbish'?2:1;
+export const occupiedDepotSlots=(l:Logistics)=>l.equipment.reduce((slots,kit)=>slots+(kit.status==='maintenance'?equipmentServiceSlots(kit.task):0),0);
 export function isEquipmentService(task:string):task is EquipmentService{return task==='maintenance'||task==='resupply'||task==='refurbish'}
 export function serviceCost(k:any,task:EquipmentService):number{
  if(task==='refurbish')return serviceCost(k,'maintenance')+serviceCost(k,'resupply');
  const c=itemType(k);
  return Math.ceil(c.priceCents*(100-(task==='maintenance'?k.condition:k.supplies))/(task==='maintenance'?200:500));
+}
+export function startEquipmentService(kit:any,task:EquipmentService,turn:number){
+ kit.status='maintenance';
+ kit.task=task;
+ kit.due_turn=turn+config.serviceTurns;
+}
+
+export function automaticLogisticsServices(l:Logistics,turn:number,cash:number){
+ const ledger:{sourceId:string;entryType:string;turn:number;amountCents:number}[]=[];
+ const events:{type:string;title:string;description:string;important:boolean}[]=[];
+ if(l.headquarters.arrears_cents>0)return {cash,ledger,events};
+
+ let depotSlots=depotServiceCapacity(l)-occupiedDepotSlots(l);
+ const kits=l.equipment.filter(kit=>kit.status==='available'&&!kit.mission_id&&kit.condition>0&&itemType(kit).category!=='logistics'&&(kit.condition<100||kit.supplies<100))
+  .sort((a,b)=>Number(ready(a))-Number(ready(b))||(a.condition+a.supplies)-(b.condition+b.supplies)||a.id.localeCompare(b.id,'en'));
+ for(const kit of kits){
+  if(depotSlots<=0)break;
+  const tasks:EquipmentService[]=kit.condition<=kit.supplies?['maintenance','resupply']:['resupply','maintenance'];
+  if(kit.condition<100&&kit.supplies<100)tasks.unshift('refurbish');
+  for(const task of tasks){
+   const slots=equipmentServiceSlots(task),cost=serviceCost(kit,task);
+   if(slots>depotSlots||cost<=0||cost>cash)continue;
+   startEquipmentService(kit,task,turn);
+   depotSlots-=slots;
+   cash-=cost;
+   ledger.push({sourceId:'auto-kit:'+turn+':'+kit.id,entryType:'equipment_'+task,turn,amountCents:-cost});
+   const title={maintenance:'Reparo automático iniciado',resupply:'Reposição automática iniciada',refurbish:'Reparo e reposição automáticos iniciados'}[task];
+   events.push({type:'equipment_service_started',title,description:itemType(kit).name,important:false});
+   break;
+  }
+ }
+
+ let garageSlots=garageServiceCapacity-l.vehicles.filter(vehicle=>vehicle.status==='maintenance').length;
+ const vehicles=l.vehicles.filter(vehicle=>vehicle.status==='available'&&!vehicle.mission_id&&vehicle.condition<100)
+  .sort((a,b)=>a.condition-b.condition||a.id.localeCompare(b.id,'en'));
+ for(const vehicle of vehicles){
+  if(garageSlots<=0)break;
+  const cost=vehicleMaintenanceCost(vehicle);
+  if(cost>cash)continue;
+  startVehicleMaintenance(vehicle,turn);
+  garageSlots--;
+  cash-=cost;
+  ledger.push({sourceId:'auto-vehicle:'+turn+':'+vehicle.id,entryType:'vehicle_maintenance',turn,amountCents:-cost});
+  events.push({type:'vehicle_service_started',title:'Manutenção automática iniciada',description:vehicleType(vehicle.catalog_id)!.name,important:false});
+ }
+ return {cash,ledger,events};
 }
 export function logisticsStart(l:Logistics,turn:number){const events:any[]=[];
  for(const m of l.modules)if(m.target_level&&m.due_turn<=turn){m.level=m.target_level;m.target_level=null;m.due_turn=null;events.push({type:'hq_upgrade_completed',title:'Melhoria concluída',description:config.modules.find(c=>c.id===m.type)!.name+' agora no nível '+m.level+'.',important:false})}

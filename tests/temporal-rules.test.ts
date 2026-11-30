@@ -142,7 +142,10 @@ it('resposta e retirada são registradas agora; execução e devolução do adia
   expect((await s.action('/missions/'+mission+'/withdraw','withdraw')).data).toMatchObject({action:'withdraw',currentTurn:turn});
   expect((await s.call(s.path+'/missions/'+mission)).data.status).toBe('returning');expect((await s.state()).cashCents).toBe(cash);
   const forecast=(await s.call(s.path+'/command-center')).data.advanceForecasts[0];expect(forecast.refundCents).toBe(s.contract.advanceCents);
-  await s.pass('return');expect((await s.call(s.path+'/missions/'+mission)).data.status).toBe('withdrawn');expect((await s.state()).cashCents).toBe(cash-s.contract.advanceCents);
+  const [kit]=(await s.call(s.path+'/equipment/inventory')).data;
+  await s.pass('return');
+  expect((await s.call(s.path+'/missions/'+mission)).data.status).toBe('withdrawn');
+  expect((await s.state()).cashCents).toBe(cash-s.contract.advanceCents-kit.resupplyCostCents);
  }finally{s.db.close()}
 });
 it('comando sugere duração da compra e prevê folha, sede e ordens no intervalo selecionado',async()=>{

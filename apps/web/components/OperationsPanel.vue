@@ -440,13 +440,9 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
        </span>
       </label>
      </fieldset>
-     <details class="card-details">
-      <summary>Catálogo e estoque</summary>
-      <div class="preparation-links action-row">
-       <button type="button" class="secondary" :disabled="locked" @click="leavePreparation('infrastructure','catalog')">Comprar kits</button>
-       <button type="button" class="secondary" :disabled="locked" @click="leavePreparation('infrastructure','inventory')">Estoque e serviços</button>
-      </div>
-     </details>
+     <div class="preparation-links action-row">
+      <button type="button" class="secondary" :disabled="locked" @click="leavePreparation('infrastructure','inventory')">Abrir Depósito</button>
+     </div>
     </section>
 
     <section v-show="preparationStep==='plan'" class="preparation-stage">
