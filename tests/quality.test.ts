@@ -4,8 +4,32 @@ async function fixture(seed='quality-336'){
  const s=setup(),g=(await s.call('/games',{requestId:'create',name:'Quality PMC',seed})).data,path='/games/'+g.id;
  async function state(){return (await s.call(path)).data}async function action(url:string,id:string,extra:any={}){return s.call(path+url,{requestId:id,expectedVersion:(await state()).stateVersion,...extra})}return {...s,g,path,state,action};
 }
-it('comando: leitura inicial não ativa módulos ou altera campanha e respeita owner',async()=>{const s=await fixture();try{const before=s.db.prepare('SELECT * FROM online_games').get();const v=await s.call(s.path+'/command-center');expect(v.status).toBe(200);expect(v.data.finance.weeklyTotalCents).toBe(0);expect(v.data.steps).toHaveLength(4);expect(v.data.latestAdvance).toBeNull();expect(s.db.prepare('SELECT * FROM online_games').get()).toEqual(before);expect((await s.call(s.path+'/command-center',undefined,'intruder')).status).toBe(404);}finally{s.db.close()}});
-it('comando: totais semanais, agenda e alertas de dívida vêm do estado real autorizado',async()=>{const s=await fixture();try{await s.call(s.path+'/logistics');const p=(await s.call(s.path+'/personnel')).data;await s.action('/recruitment/hire','hire',{candidateId:p.candidates[0].id,weeks:4});await s.action('/equipment/purchases','buy',{catalogId:'combat-1',quantity:1});await s.action('/headquarters/modules/training/upgrade','upgrade');let v=(await s.call(s.path+'/command-center')).data;expect(v.finance.weeklyTotalCents).toBe(v.finance.weeklySalariesCents+60000);expect(v.agenda.map((a:any)=>a.dueTurn)).toEqual([...v.agenda.map((a:any)=>a.dueTurn)].sort((a,b)=>a-b));expect(v.agenda.some((a:any)=>a.title.includes('entrega'))).toBe(true);s.db.prepare('UPDATE online_games SET cash_cents=0').run();s.db.prepare('UPDATE online_employment SET arrears_cents=10000').run();s.db.prepare('UPDATE online_headquarters SET arrears_cents=60000').run();v=(await s.call(s.path+'/command-center')).data;expect(v.finance.totalArrearsCents).toBe(70000);expect(v.finance.runwayWeeks).toBe(0);expect(v.alerts.map((a:any)=>a.id)).toEqual(expect.arrayContaining(['salary-debt','hq-debt','runway']));expect(JSON.stringify(v)).not.toMatch(/"(seed|resources|risk|difficulty|audit_json)":/);}finally{s.db.close()}});
+it('salário, sede e mercado fecham no dia 28 da campanha diária',async()=>{
+ const s=await fixture();
+ try{
+  await s.call(s.path+'/logistics');
+  const {candidates}= (await s.call(s.path+'/personnel')).data;
+  await s.action('/recruitment/hire','salary',{candidateId:candidates[0].id});
+  const market=(await s.call(s.path+'/contracts')).data;
+  expect(market.every((offer:any)=>offer.expiresTurn===28)).toBe(true);
+  const center=(await s.call(s.path+'/command-center')).data;
+  expect(center.advanceForecasts[6]).toMatchObject({throughTurn:7,salaryCents:0,headquartersCents:0});
+  expect(center.advanceForecasts[27]).toMatchObject({throughTurn:28,salaryCents:candidates[0].salaryCents,headquartersCents:60000});
+  await s.action('/advance','first-week',{turns:7});
+  expect((await s.state()).date).toBe('2030-01-13T00:00:00.000Z');
+  expect((await s.call(s.path+'/personnel')).data.nextMarketTurn).toBe(28);
+  expect((await s.call(s.path+'/finances/ledger')).data.map((entry:any)=>entry.entryType)).not.toContain('salary_payment');
+  await s.action('/advance','month-end',{turns:21});
+  expect((await s.state()).date).toBe('2030-02-03T00:00:00.000Z');
+  expect((await s.call(s.path+'/personnel')).data.nextMarketTurn).toBe(56);
+  expect((await s.call(s.path+'/finances/ledger')).data).toEqual(expect.arrayContaining([
+   expect.objectContaining({turn:28,entryType:'salary_payment'}),
+   expect.objectContaining({turn:28,entryType:'headquarters_maintenance'}),
+  ]));
+ }finally{s.db.close()}
+});
+it('comando: leitura inicial não ativa módulos ou altera campanha e respeita owner',async()=>{const s=await fixture();try{const before=s.db.prepare('SELECT * FROM online_games').get();const v=await s.call(s.path+'/command-center');expect(v.status).toBe(200);expect(v.data.finance.monthlyTotalCents).toBe(0);expect(v.data.steps).toHaveLength(4);expect(v.data.latestAdvance).toBeNull();expect(s.db.prepare('SELECT * FROM online_games').get()).toEqual(before);expect((await s.call(s.path+'/command-center',undefined,'intruder')).status).toBe(404);}finally{s.db.close()}});
+it('comando: totais mensais, agenda e alertas de dívida vêm do estado real autorizado',async()=>{const s=await fixture();try{await s.call(s.path+'/logistics');const p=(await s.call(s.path+'/personnel')).data;await s.action('/recruitment/hire','hire',{candidateId:p.candidates[0].id,weeks:4});await s.action('/equipment/purchases','buy',{catalogId:'combat-1',quantity:1});await s.action('/headquarters/modules/training/upgrade','upgrade');let v=(await s.call(s.path+'/command-center')).data;expect(v.finance.monthlyTotalCents).toBe(v.finance.monthlySalariesCents+60000);expect(v.agenda.map((a:any)=>a.dueTurn)).toEqual([...v.agenda.map((a:any)=>a.dueTurn)].sort((a,b)=>a-b));expect(v.agenda.some((a:any)=>a.title.includes('entrega'))).toBe(true);s.db.prepare('UPDATE online_games SET cash_cents=0').run();s.db.prepare('UPDATE online_employment SET arrears_cents=10000').run();s.db.prepare('UPDATE online_headquarters SET arrears_cents=60000').run();v=(await s.call(s.path+'/command-center')).data;expect(v.finance.totalArrearsCents).toBe(70000);expect(v.finance.runwayMonths).toBe(0);expect(v.alerts.map((a:any)=>a.id)).toEqual(expect.arrayContaining(['salary-debt','hq-debt','runway']));expect(JSON.stringify(v)).not.toMatch(/"(seed|resources|risk|difficulty|audit_json)":/);}finally{s.db.close()}});
 it('avanço: resumo recupera intervalo e exclui compras posteriores no mesmo turno',async()=>{const s=await fixture();try{await s.call(s.path+'/logistics');await s.action('/advance','week',{turns:28,stopOnImportant:false});const before=(await s.call(s.path+'/advances/week/summary')).data;expect(before).toMatchObject({startTurn:0,endTurn:28,processedTurns:28,expensesCents:60000,cashMovementCents:-60000});await s.action('/equipment/purchases','buy-after',{catalogId:'combat-1',quantity:1});expect((await s.call(s.path+'/advances/week/summary')).data).toEqual(before);expect((await s.call(s.path+'/command-center')).data.latestAdvance).toEqual(before);expect((await s.call(s.path+'/advances/week/summary',undefined,'intruder')).status).toBe(404);}finally{s.db.close()}});
 async function campaign(chunk:number){const s=await fixture();let sequence=0;const decisions=new Set<string>();
  try{await s.call(s.path+'/logistics');await s.call(s.path+'/intelligence');for(let n=0;n<3;n++){const p=(await s.call(s.path+'/personnel')).data;expect((await s.action('/recruitment/hire','hire-'+n,{candidateId:p.candidates[0].id,weeks:4})).status).toBe(201)}
@@ -46,4 +70,4 @@ async function campaign(chunk:number){const s=await fixture();let sequence=0;con
  const hashes=s.db.prepare('SELECT turn,state_hash FROM online_turn_summaries ORDER BY turn').all();expect(report.turn).toBe(336);expect(report.salaryPayments).toBe(36);expect(report.headquartersPayments).toBe(12);expect(report.cashCents).toBeGreaterThan(0);expect(report.missions.length).toBeGreaterThan(0);expect(report.services).toBeGreaterThan(0);return {report,hashes};
  }finally{s.db.close()}
 }
-it('qualidade: campanha de 12 semanas com todos os módulos reconcilia e reproduz lote/individual',async()=>{const batch=await campaign(28),single=await campaign(1);expect(batch.hashes).toEqual(single.hashes);expect(batch.report).toEqual(single.report);console.info('QUALITY_336 '+JSON.stringify(batch.report));},60000);
+it('qualidade: campanha de 12 meses com todos os módulos reconcilia e reproduz lote/individual',async()=>{const batch=await campaign(28),single=await campaign(1);expect(batch.hashes).toEqual(single.hashes);expect(batch.report).toEqual(single.report);console.info('QUALITY_336 '+JSON.stringify(batch.report));},60000);

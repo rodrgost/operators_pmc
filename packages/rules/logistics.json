@@ -16,7 +16,7 @@
   "treatmentCostCents": 3000,
   "trainingProgressPerTurn": 28,
   "restFatiguePerTurn": 5,
-  "overflowWeeklyCents": 2000,
+  "overflowMonthlyCents": 2000,
   "trainingEfficiency": [
     100,
     110,
@@ -44,7 +44,7 @@
       ],
       "upgradeBaseCents": 250000,
       "upgradeTurns": 8,
-      "weeklyBaseCents": 10000
+      "monthlyBaseCents": 10000
     },
     {
       "id": "infirmary",
@@ -58,7 +58,7 @@
       ],
       "upgradeBaseCents": 300000,
       "upgradeTurns": 8,
-      "weeklyBaseCents": 12000
+      "monthlyBaseCents": 12000
     },
     {
       "id": "depot",
@@ -79,7 +79,7 @@
       ],
       "upgradeBaseCents": 200000,
       "upgradeTurns": 6,
-      "weeklyBaseCents": 8000
+      "monthlyBaseCents": 8000
     },
     {
       "id": "operations",
@@ -93,7 +93,7 @@
       ],
       "upgradeBaseCents": 500000,
       "upgradeTurns": 12,
-      "weeklyBaseCents": 20000
+      "monthlyBaseCents": 20000
     },
     {
       "id": "administration",
@@ -107,7 +107,7 @@
       ],
       "upgradeBaseCents": 350000,
       "upgradeTurns": 8,
-      "weeklyBaseCents": 10000
+      "monthlyBaseCents": 10000
     },
     {
       "id": "garage",
@@ -115,7 +115,7 @@
       "capacities": [1, 2, 3, 4, 5],
       "upgradeBaseCents": 200000,
       "upgradeTurns": 6,
-      "weeklyBaseCents": 0
+      "monthlyBaseCents": 0
     },
     {
       "id": "intelligence",
@@ -130,7 +130,7 @@
       ],
       "upgradeBaseCents": 100000,
       "upgradeTurns": 4,
-      "weeklyBaseCents": 37500
+      "monthlyBaseCents": 37500
     }
   ],
   "categories": [

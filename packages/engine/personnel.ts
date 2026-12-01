@@ -1,6 +1,7 @@
 import {operatorIdentity,uniqueOperatorName,operatorAppearance} from './content.ts';
 import balance from '../rules/personnel.json' with { type:'json' };
 import operationsRules from '../rules/operations.json' with { type:'json' };
+import {rules} from '../rules/index.ts';
 export { balance };
 export const restFatiguePerTurn=balance.restFatigue/balance.activityTurns;
 export const restTurns=(fatigue:number)=>Math.max(1,Math.ceil(fatigue/restFatiguePerTurn));
@@ -112,7 +113,7 @@ export async function personnelTurn(original:Personnel,turn:number,cash:number,s
  for(const c of p.contracts){
   const op=p.operators.find(o=>o.id===c.operator_id);if(!op)continue;
   const due=c.status==='active'&&c.next_pay_turn<=turn;
-  if(due){c.arrears_cents+=c.salary_cents;c.next_pay_turn+=28;}
+  if(due){c.arrears_cents+=c.salary_cents;c.next_pay_turn+=rules.turnsPerMonth;}
   if(c.arrears_cents>0&&cash>=c.arrears_cents){
    const amount=c.arrears_cents;cash-=amount;c.arrears_cents=0;
    ledger.push({sourceId:'salary:'+c.id+':'+turn,entryType:'salary_payment',turn,amountCents:-amount});
@@ -147,6 +148,6 @@ export async function personnelTurn(original:Personnel,turn:number,cash:number,s
  for(const ids of routine.training)gainFamiliarity(p,ids,balance.routineFamiliarityGain);
  if(ended.length)add('activity_completed','Atividades concluídas',ended.length+' operador(es) concluíram atividades.');
  p.reservations=p.reservations.filter(r=>!ended.includes(r));
- if(turn%28===0){p.candidates=await market(seed,turn/28,reputation,digest,p.operators);add('recruitment_refreshed','Mercado renovado','Novos candidatos disponíveis para contratação.');}
+ if(turn%rules.turnsPerMonth===0){p.candidates=await market(seed,turn/rules.turnsPerMonth,reputation,digest,p.operators);add('recruitment_refreshed','Mercado renovado','Novos candidatos disponíveis para contratação.');}
  return {personnel:p,cash,ledger,events,history,status:p.contracts.some(c=>c.arrears_cents>0)?'financial_crisis' as const:'active' as const};
 }

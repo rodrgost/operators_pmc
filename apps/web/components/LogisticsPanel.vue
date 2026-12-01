@@ -15,7 +15,7 @@ const facilities={
  operations:{icon:'command',capacityLabel:'Operações simultâneas'},
  depot:{icon:'kit-logistics',capacityLabel:'Armazenagem'},
  training:{icon:'kit-combat',capacityLabel:'Vagas de treinamento'},
- intelligence:{icon:'command',capacityLabel:'Contatos por semana'},
+ intelligence:{icon:'command',capacityLabel:'Contatos por mês'},
  infirmary:{icon:'kit-medical',capacityLabel:'Vagas de tratamento'},
  garage:{icon:'kit-technical',capacityLabel:'Vagas de conserto'},
 }
@@ -25,11 +25,11 @@ interface Facility {
  name:string
  level:number
  capacity:number
- weeklyCostCents:number
+ monthlyCostCents:number
  targetLevel:number|null
  dueTurn:number|null
  nextCapacity:number|null
- nextWeeklyCostCents:number|null
+ nextMonthlyCostCents:number|null
  upgradeCostCents:number|null
  upgradeTurns:number|null
 }
@@ -192,7 +192,7 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
      <div v-if="facilityDetail.type==='depot'">
       <dt>Vagas de serviço ocupadas</dt><dd>{{preparationUsage}} / {{data.preparationCapacity}}</dd>
      </div>
-     <div v-if="facilityDetail.type!=='garage'"><dt>Manutenção semanal</dt><dd>{{money(facilityDetail.weeklyCostCents)}}</dd></div>
+     <div v-if="facilityDetail.type!=='garage'"><dt>Manutenção mensal</dt><dd>{{money(facilityDetail.monthlyCostCents)}}</dd></div>
     </dl>
     <button v-if="facilityDetail.type==='depot'" type="button" class="secondary" :disabled="locked" @click="openSection('inventory')">Gerenciar kits</button>
 
@@ -219,8 +219,8 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
       <div v-if="facilityDetail.type==='garage'&&nextGarageModels.length">
        <dt>Novos modelos</dt><dd>{{nextGarageModels.join(', ')}}</dd>
       </div>
-      <div v-if="facilityDetail.type!=='garage'&&facilityDetail.nextWeeklyCostCents!==null">
-       <dt>Manutenção semanal após a melhoria</dt><dd>{{money(facilityDetail.nextWeeklyCostCents)}}</dd>
+      <div v-if="facilityDetail.type!=='garage'&&facilityDetail.nextMonthlyCostCents!==null">
+       <dt>Manutenção mensal após a melhoria</dt><dd>{{money(facilityDetail.nextMonthlyCostCents)}}</dd>
       </div>
      </dl>
      <PendingOrderNotice :orders="facilityOrders(facilityDetail.type)" :disabled="locked" @remove="cancelQueued" />
@@ -237,7 +237,7 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
  <template v-if="mode==='headquarters'">
   <h2 class="installations-title">Instalações</h2>
   <dl class="headquarters-maintenance">
-   <dt>Manutenção semanal</dt><dd>{{money(data.headquarters.weeklyMaintenanceCents)}}</dd>
+   <dt>Manutenção mensal</dt><dd>{{money(data.headquarters.monthlyMaintenanceCents)}}</dd>
   </dl>
   <div class="facility-map" role="group" aria-label="Planta da sede">
    <button
@@ -288,7 +288,7 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
    <dt>Armazenagem comprometida</dt><dd>{{plannedLoad}} / {{data.loadCapacity}}</dd>
    <dt>Vagas de serviço ocupadas</dt><dd>{{preparationUsage}} / {{data.preparationCapacity}}</dd>
   </dl>
-  <p class="service-note">Reparo e reposição automáticos ao passar o turno.</p>
+  <p class="service-note">Reparo e reposição automáticos ao avançar o tempo.</p>
   <div v-if="availableGroups.length" role="group" aria-labelledby="depot-buy-title">
    <h3 id="depot-buy-title" class="kit-buy-title">Comprar kits</h3>
    <div class="kit-buy-options">

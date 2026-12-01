@@ -26,7 +26,7 @@ export async function ensureWorld(db:Database,id:string,owner:string,digest:Dige
   const g=await getGame(db,id,owner);if(g.worldVersion!==config.version)throw new ApiError(422,'WORLD_RULES_MISMATCH','Regras mundiais indisponíveis.');if(g.worldInitialized)return;
   if(g.activeRequest)throw new ApiError(409,'LOCKED','Conclua o lote antes de abrir o mundo.');
   const w=await seedWorld(g.seed,g.state.turn,digest);const operations=await readOperations(db,id);
-  applyDiplomaticOffers(w,operations,Math.floor(g.state.turn/rules.turnsPerWeek)*rules.turnsPerWeek,g.registrationCountryId);
+  applyDiplomaticOffers(w,operations,Math.floor(g.state.turn/rules.turnsPerMonth)*rules.turnsPerMonth,g.registrationCountryId);
   refreshOpenOffers(w,operations,g.state.turn,g.registrationCountryId);
   if(await mutate(db,g,{...g,worldInitialized:true},(guard,args)=>[...worldWrites(db,g,w,guard,args),...operationsWrites(db,g,operations,guard,args)]))return;
  }throw new ApiError(409,'BUSY','Tente novamente.');
@@ -35,7 +35,7 @@ const eventProjection=(e:any)=>({id:e.id,regionId:e.region_id,type:e.type,catego
 export async function worldHistory(db:Database,id:string,offset:number,limit:number,region?:string){const rows=await db.prepare('SELECT id,region_id,type,category,created_turn,end_turn,status,origin_id,contract_id,summary FROM online_world_events WHERE game_id=?'+(region?' AND region_id=?':'')+' ORDER BY created_turn DESC,id LIMIT ? OFFSET ?').bind(id,...(region?[region]:[]),limit,offset).all();return rows.results.map(eventProjection);}
 export async function worldView(db:Database,g:Campaign){
  const w=await readWorld(db,g.id),intelligence=g.intelligenceInitialized?await readIntelligence(db,g):null,name=(id:string)=>w.organizations.find(o=>o.id===id)?.name??id;
- const rows=await db.prepare("SELECT target_id, topic, collected_turn, estimate_json FROM online_intel_records WHERE game_id=? AND target_type='region' AND source='public' AND collected_turn>=? ORDER BY collected_turn").bind(g.id,g.state.turn-rules.turnsPerWeek).all();
+ const rows=await db.prepare("SELECT target_id, topic, collected_turn, estimate_json FROM online_intel_records WHERE game_id=? AND target_type='region' AND source='public' AND collected_turn>=? ORDER BY collected_turn").bind(g.id,g.state.turn-rules.turnsPerMonth).all();
  const publicHistory=new Map<string,Map<number,Record<string,{min:number;max:number}>>>();
  for(const row of rows.results){
   const area=publicHistory.get(row.target_id)??new Map();

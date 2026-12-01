@@ -14,7 +14,7 @@ it('nomes: corrige colisões de candidatos antigos sem renomear contratados',()=
  expect(names(operators)).toEqual(['Ana Vale']);expect(names(candidates)).toEqual(['Ana Vale','Ana Vale']);
  for(const c of result){const profile=JSON.parse(c.profile_json);expect(profile).toMatchObject(operatorAppearance(profile.name));}
 });
-it('nomes: renovação semanal evita todo o histórico de operadores',async()=>{
+it('nomes: renovação mensal evita todo o histórico de operadores',async()=>{
  const p=emptyPersonnel();p.candidates=await market('names',0,10,digest);
  p.operators=p.candidates.map(c=>({...c,health:100,fatigue:0}));
  const next=await personnelTurn(p,28,0,'names',10,digest);

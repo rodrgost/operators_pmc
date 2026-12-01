@@ -18,7 +18,7 @@ export function legacyFixture(db:DatabaseSync,options:{owner?:string;turns?:numb
  const create={requestId:options.creationId??'legacy-create',name:'Legacy PMC',seed:'asterra'};
  const id=createHash('sha256').update(JSON.stringify([owner,create.requestId])).digest('hex');
  let state:State={turn:0,cashCents:10000000,reputation:10,status:'active'};const events:any[]=[],summaries:Record<string,any>={};
- for(let i=0;i<turns;i++){const next=advanceTurn(state,create.seed,'2030-01-01T00:00:00.000Z');state=next.state;events.push(...next.summary.events);summaries[state.turn]=next.summary;}
+ for(let i=0;i<turns;i++){const next=advanceTurn(state,create.seed,'2030-01-01T00:00:00.000Z',turns);state=next.state;events.push(...next.summary.events);summaries[state.turn]=next.summary;}
  const command={requestId,expectedVersion:0,turns:28,stopOnImportant:false};
  const result={requestId,requestedTurns:28,processedTurns:turns,currentTurn:turns,stateVersion:turns,status,reason:status==='failed'?'turn_failed':null};
  const campaign={id,name:create.name,seed:create.seed,startDate:'2030-01-01T00:00:00.000Z',rulesVersion:'0.1.0',state,stateVersion:turns,events,summaries,requests:{[requestId]:{command,payload:JSON.stringify(command),processed:turns,result}},activeRequest:status==='processing'?requestId:null};

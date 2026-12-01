@@ -61,7 +61,7 @@ async function advance(db:Database,owner:string,id:string,command:any,resume=fal
    const turnState=planned?.context.g.state??g.state;
    const nextState={...turnState,turn:g.state.turn+1};
    const [randomHash,hash]=await Promise.all([digest(drawInput(g.seed,nextState.turn,'bulletin','world','country')),digest(stateInput(nextState))]);
-   const next=resolveTurn(turnState,g.startDate,drawFromHash(randomHash),hash);
+   const next=resolveTurn(turnState,g.startDate,drawFromHash(randomHash),hash,g.dailyFromTurn);
    let effects:any=null,opEffects:any=null,worldEffects:any=null,logistics:any=null,logisticsEvents:any[]=[],logisticsLedger:any[]=[],intelligence:any=null,intelligenceEvents:any[]=[];
    if(g.intelligenceInitialized){if(g.intelligenceVersion!==intelligenceConfig.version)throw new ApiError(422,'INTELLIGENCE_RULES_MISMATCH','Regras de inteligência indisponíveis.');intelligence=planned?.context.i??await readIntelligence(db,g);}
    if(g.logisticsInitialized){if(g.logisticsVersion!==logisticsConfig.version)throw new ApiError(422,'LOGISTICS_RULES_MISMATCH','Regras de logística indisponíveis.');logistics=planned?.context.l??await readLogistics(db,id);logisticsEvents=logisticsStart(logistics,next.state.turn);}
@@ -99,9 +99,9 @@ async function advance(db:Database,owner:string,id:string,command:any,resume=fal
     next.state.status=next.state.cashCents<0||logistics?.headquarters.arrears_cents>0?'financial_crisis':effects.status;
     if(worldEffects){await publishWorldContracts(worldEffects,opEffects.operations,g.seed,next.state.turn,digest,g.difficultyProfile,g.registrationCountryId);await refreshIntel(worldEffects,g.seed,next.state.turn,digest);next.summary.events=next.summary.events.filter(e=>e.type!=='public_bulletin');}
     if(intelligence){await collectSources(intelligence,worldEffects,opEffects.operations,next.state.turn,digest);intelligence.snapshots=intelligence.snapshots.filter((s:any)=>opEffects.operations.missions.some((m:any)=>m.id===s.mission_id&&['active','awaiting_decision','returning'].includes(m.status)));}
-    const weekly=next.summary.events.find(e=>e.type==='weekly_close');if(weekly)weekly.description='Semana encerrada. Consulte os pagamentos e vínculos no livro-razão.';
+    const monthly=next.summary.events.find(e=>e.type==='monthly_close');if(monthly)monthly.description='Mês encerrado. Consulte os pagamentos e vínculos no livro-razão.';
     for(const e of [...intelligenceEvents,...logisticsEvents,...(worldEffects?worldNotifications(worldEffects,next.state.turn):[]),...(opEffects?.events??[]),...effects.events])next.summary.events.push({...e,turn:next.state.turn,sequence:next.summary.events.length});
-    if(planned?.list.length)next.summary.events.push({turn:next.state.turn,sequence:next.summary.events.length,type:'orders_committed',title:'Ordens confirmadas',description:planned.list.length+' ordem(ns) aplicadas no início do turno.',important:false});
+    if(planned?.list.length)next.summary.events.push({turn:next.state.turn,sequence:next.summary.events.length,type:'orders_committed',title:'Ordens confirmadas',description:planned.list.length+' ordem(ns) aplicadas no início do avanço.',important:false});
     next.summary.events.forEach((e,i)=>e.sequence=i);
     next.summary.stateHash=await digest([stateInput(next.state),balance.version,canonical(effects.personnel),...(opEffects?[opsConfig.version,opsCanonical(opEffects.operations)]:[]),...(worldEffects?[worldConfig.version,worldCanonical(worldEffects)]:[]),...(logistics?[logisticsConfig.version,logisticsCanonical(logistics)]:[]),...(intelligence?[intelligenceConfig.version,intelligenceCanonical(intelligence)]:[])]);
    }
@@ -164,7 +164,7 @@ export async function handleApi(request:Request,env:{DB:Database},execution:'que
    const queued=await db.prepare('SELECT id FROM online_pending_orders WHERE game_id=? AND id=?').bind(id,body.requestId).first();
    const previous=await db.prepare('SELECT request_id FROM online_actions WHERE game_id=? AND request_id=?').bind(id,body.requestId).first();
    if(!queued&&!previous&&(route.kind==='squad_training'||(route.kind==='activity'&&body.type==='training'))){
-    throw new ApiError(422,'TRAINING_AUTOMATIC','O treino agora acontece automaticamente em equipe ao passar o turno.');
+    throw new ApiError(422,'TRAINING_AUTOMATIC','O treino em equipe acontece automaticamente ao avançar o tempo.');
    }
    const pending=await orders(db,id);
    const futureHire=['renew','activity'].includes(route.kind)&&pending.some(o=>o.kind==='hire'&&'operator-'+o.command.candidateId===route.target);

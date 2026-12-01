@@ -273,7 +273,7 @@ it.each([
   expect(reports.some((report:any)=>report.title==='Missão encerrada com sucesso parcial')).toBe(partial);
   const finalReport=reports.find((report:any)=>report.outcome==='completed');
   expect(finalReport.evacuationChoice).toEqual({
-   label:partial?'Encerrar com sucesso parcial':'Aguardar mais um turno',
+   label:partial?'Encerrar com sucesso parcial':'Aguardar mais 1 dia',
    turn:choice==='wait_transport'?4:choice?3:5,
    automatic:choice===null,
   });

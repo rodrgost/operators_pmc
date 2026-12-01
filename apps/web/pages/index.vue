@@ -1,13 +1,22 @@
 <script setup lang="ts">
 import {isImportantMissionEvent} from '../../../packages/domain/index'
 import type {AgendaItem} from '../utils/agendaItem'
-import {campaignDateTime,campaignDuration} from '../../../packages/rules/campaign-time'
+import {campaignDateTime} from '../../../packages/rules/campaign-time'
 import {commandOperations,type CommandOperation} from '../utils/commandOperations'
 const browserStorage=useRuntimeConfig().public.storageMode==='browser'
 const games=ref<any[]>([]),game=ref<any>(null),events=ref<any[]>([]),world=ref<any[]>([]),ledger=ref<any[]>([])
 const companyInitials=computed(()=>(game.value?.name?.match(/[\p{L}\p{N}]+/gu)??[])
  .slice(0,2).map((word:string)=>[...word][0]).join('').toLocaleUpperCase('pt-BR'))
 const tab=ref('overview'),busy=ref(false),error=ref(''),name=ref('Vanguard Security'),seed=ref(''),batch=ref(1),stop=ref(true),result=ref<any>(null),showCreate=ref(false)
+const advanceDuration=computed(()=>{
+ const last=result.value
+ if(!last)return null
+ const start=last.currentTurn-last.processedTurns
+ return {
+  processed:formatCampaignInterval(game.value,start,last.currentTurn),
+  requested:formatCampaignInterval(game.value,start,start+last.requestedTurns),
+ }
+})
 useHead(()=>({title:game.value?game.value.name+' · OPERATORS — PMC Command':'OPERATORS — PMC Command'}))
 const financeSection=ref('summary'),financeOpen=ref(false)
 function closeFinance(){
@@ -297,10 +306,10 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
      <button class="secondary" :disabled="busy||personnelWorking" @click="home">← Trocar companhia</button>
     </div>
    </details>
-   <small>Semana {{campaignWeek(game.currentTurn)}} · {{dateAt(game.currentTurn)}}</small>
+   <small>{{dateAt(game.currentTurn)}}</small>
   </div>
-  <button class="account-balance balance-link" aria-haspopup="dialog" :disabled="busy||personnelWorking" :aria-label="'Abrir finanças. '+(financeAlerts.length?'Há avisos financeiros. ':'')+'Turno '+game.currentTurn+'. Saldo de '+currency(game.cashCents,true)" @click="navigate('finance','summary')">
-   <span class="mobile-turn-number" aria-hidden="true">Turno {{game.currentTurn}}</span>
+  <button class="account-balance balance-link" aria-haspopup="dialog" :disabled="busy||personnelWorking" :aria-label="'Abrir finanças. '+(financeAlerts.length?'Há avisos financeiros. ':'')+dateAt(game.currentTurn)+'. Saldo de '+currency(game.cashCents,true)" @click="navigate('finance','summary')">
+   <span class="mobile-turn-number" aria-hidden="true">{{dateAt(game.currentTurn)}}</span>
    <strong>{{currency(game.cashCents,true)}} <NavigationBadge v-if="financeAlerts.length" status="attention" /></strong>
   </button>
   <button v-if="missionContext?.gameId===game.id&&tab!=='contracts'" type="button" class="secondary preparation-return-link" :disabled="busy||personnelWorking" @click="navigate('contracts')">
@@ -407,8 +416,8 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
  </section>
   <button v-if="!operationsToShow.length" class="secondary command-contracts action-block desktop-command-operations" :disabled="busy||personnelWorking" @click="contractRegion='';navigate('contracts')">Ver contratos · {{availableContracts}} disponíveis</button>
   <details v-if="result||command?.latestAdvance" class="panel command-details">
-   <summary>Último avanço · {{campaignDuration(result?.processedTurns??0)}}<template v-if="result?.status==='failed'"> · interrompido por falha</template></summary>
-   <p v-if="result">Até {{dateAt(result.currentTurn)}} · {{campaignDuration(result.processedTurns)}} de {{campaignDuration(result.requestedTurns)}}.</p>
+   <summary>Último avanço · {{advanceDuration?.processed??'0 dias'}}<template v-if="result?.status==='failed'"> · interrompido por falha</template></summary>
+   <p v-if="advanceDuration">Até {{dateAt(result.currentTurn)}} · {{advanceDuration.processed}} de {{advanceDuration.requested}}.</p>
    <template v-if="command?.latestAdvance">
     <p>Receitas {{currency(command.latestAdvance.receiptsCents,true)}} · despesas {{currency(command.latestAdvance.expensesCents,true)}}</p>
     <ul><li v-for="e in command.latestAdvance.events" :key="e.type+e.title">{{e.title}} <strong>× {{e.count}}</strong></li></ul>
@@ -419,15 +428,15 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
    <p v-if="!events.length">Nenhum evento registrado.</p>
    <div v-for="event in events.slice(0,8)" :key="event.turn+'-'+event.sequence" class="event">
    <span class="event-marker" :class="{important:isImportantMissionEvent(event)}"></span>
-    <div><div class="event-title">{{event.type==='turn_completed'?'Período concluído':event.title}}<small>{{dateAt(event.turn)}}</small></div><p>{{formatCampaignEvent(game,event)}}</p></div>
+    <div><div class="event-title">{{event.title==='Turno concluído'&&event.type==='turn_completed'?'Período concluído':event.title}}<small>{{dateAt(event.turn)}}</small></div><p>{{formatCampaignEvent(game,event)}}</p></div>
    </div>
   </details>
   <details class="panel command-details desktop-command-operations">
    <summary>Situação da companhia</summary>
    <div class="brief-line"><span>Reputação</span><strong>{{game.reputation}} / 100</strong></div>
    <div class="brief-line"><span>Operadores com vínculo</span><strong>{{personnelSummary.employed||0}} / {{personnelSummary.capacity||12}}</strong></div>
-   <div class="brief-line"><span>Tempo de campanha</span><strong>{{campaignDuration(game.currentTurn)}}</strong></div>
-   <div class="brief-line"><span>Custo semanal</span><strong>{{currency(command?.finance?.weeklyTotalCents||0)}}</strong></div>
+   <div class="brief-line"><span>Tempo de campanha</span><strong>{{formatCampaignInterval(game,0,game.currentTurn)}}</strong></div>
+   <div class="brief-line"><span>Custo mensal</span><strong>{{currency(command?.finance?.monthlyTotalCents||0)}}</strong></div>
    <nav class="command-shortcuts action-row" aria-label="Atalhos da companhia">
     <button class="secondary" :disabled="busy||personnelWorking" @click="navigate('operators','recruitment')">Recrutar operadores</button>
     <button class="secondary" :disabled="busy||personnelWorking" @click="navigate('operators','squads')">Gerenciar equipes</button>

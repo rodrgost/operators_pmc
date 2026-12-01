@@ -20,7 +20,7 @@ export class GameService {
  });
  }
  get(id:string):Game {const row=this.db.prepare('SELECT * FROM games WHERE id=?').get(id);if(!row)throw new DomainError('NOT_FOUND','Partida não encontrada.',404);return rowGame(row)}
- project(game:Game){return {registrationCountryId:game.registrationCountryId??null,registrationCountryName:countries.find(c=>c.id===game.registrationCountryId)?.name??null,difficulty:(game.difficultyProfile??NORMAL_V1).id,difficultyLabel:(game.difficultyProfile??NORMAL_V1).label,difficultyVersion:(game.difficultyProfile??NORMAL_V1).version,id:game.id,name:game.name,rulesVersion:game.rulesVersion,currentTurn:game.state.turn,stateVersion:game.stateVersion,cashCents:game.state.cashCents,reputation:game.state.reputation,status:game.state.status,date:gameDate(game.startDate,game.state.turn)}}
+ project(game:Game){return {registrationCountryId:game.registrationCountryId??null,registrationCountryName:countries.find(c=>c.id===game.registrationCountryId)?.name??null,difficulty:(game.difficultyProfile??NORMAL_V1).id,difficultyLabel:(game.difficultyProfile??NORMAL_V1).label,difficultyVersion:(game.difficultyProfile??NORMAL_V1).version,id:game.id,name:game.name,rulesVersion:game.rulesVersion,currentTurn:game.state.turn,stateVersion:game.stateVersion,cashCents:game.state.cashCents,reputation:game.state.reputation,status:game.state.status,date:gameDate(game.startDate,game.state.turn,game.dailyFromTurn),dailyFromTurn:game.dailyFromTurn}}
  list(){return this.db.prepare('SELECT * FROM games ORDER BY rowid DESC').all().map(r=>this.project(rowGame(r)))}
  create(command:{requestId:string;name:string;seed:string;difficulty?:DifficultyId;registrationCountryId?:string}){
  return transaction(this.db,()=>{
@@ -55,7 +55,7 @@ export class GameService {
  for(;;){
  try{result=transaction(this.db,()=>{
  const row=this.db.prepare('SELECT * FROM advance_requests WHERE game_id=? AND request_id=?').get(id,command.requestId) as any;
- const game=this.get(id);const next=advanceTurn(game.state,game.seed,game.startDate);
+ const game=this.get(id);const next=advanceTurn(game.state,game.seed,game.startDate,game.dailyFromTurn);
  this.db.prepare('UPDATE games SET current_turn=?,state_version=state_version+1,cash_cents=?,reputation=?,status=? WHERE id=?').run(next.state.turn,next.state.cashCents,next.state.reputation,next.state.status,id);
  for(const event of next.summary.events)this.db.prepare('INSERT INTO game_events VALUES(?,?,?,?,?)').run(id,event.turn,event.sequence,event.type,JSON.stringify(event));
  this.db.prepare('INSERT INTO turn_summaries VALUES(?,?,?,?)').run(id,next.state.turn,JSON.stringify(next.summary),next.summary.stateHash);

@@ -154,7 +154,7 @@ it('comando sugere duração da compra e prevê folha, sede e ordens no interval
   await s.action('/equipment/purchases','extra-kit',{catalogId:'combat-1',quantity:1});
   const before=await s.state(),center=(await s.call(s.path+'/command-center')).data,f=center.advanceForecasts[0];
   expect(nextTurnCount(27,center)).toBe(1); // Payroll and headquarters fall before the delivery.
-  expect(f.salaryCents).toBe((await s.people()).weeklySalaryCents);expect(f.headquartersCents).toBe(60000);
+  expect(f.salaryCents).toBe((await s.people()).monthlySalaryCents);expect(f.headquartersCents).toBe(60000);
   expect(f.cashAfterObligationsCents).toBe(before.cashCents-180000-f.salaryCents-f.headquartersCents);
   await s.pass('pay');expect((await s.state()).cashCents).toBe(f.cashAfterObligationsCents);
  }finally{s.db.close()}

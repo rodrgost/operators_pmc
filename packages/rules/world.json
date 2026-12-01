@@ -9,7 +9,7 @@
   "rivalFailureRewardIncrease": 0.20,
   "rivalReofferTurns": 28,
   "rivalCostCents": 50000,
-  "rivalWeeklyCents": 200000,
+  "rivalMonthlyCents": 200000,
   "rivalBudgetCapCents": 50000000,
   "rivalInfluenceGain": 3,
   "missionInfluenceGain": 3,

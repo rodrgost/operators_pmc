@@ -4,7 +4,7 @@ import { it, expect } from 'vitest';
 import { handleApi } from '../worker/api.ts';
 import { advanceTurn } from '../packages/engine/index.ts';
 it('online: isolamento por identidade, idempotência e determinismo com motor local',async()=>{const {db,call}=setup();try{const {data:g}=await call('/games',{requestId:'c',name:'Online PMC',seed:'asterra'});expect((await call('/games/'+g.id,undefined,'other')).status).toBe(404);const cmd={requestId:'a',expectedVersion:0,turns:4,stopOnImportant:false};const {data:r}=await call(`/games/${g.id}/advance`,cmd);expect(r.currentTurn).toBe(4);expect((await call(`/games/${g.id}/advance`,cmd)).data).toEqual(r);const summary=(await call(`/games/${g.id}/turns/4/summary`)).data;let state:State={turn:0,cashCents:10000000,reputation:10,status:'active'};let local:any;for(let i=0;i<4;i++){local=advanceTurn(state,'asterra',g.date);state=local.state}expect(summary).toEqual(local.summary);expect((await call(`/games/${g.id}/advance`,{...cmd,turns:5})).status).toBe(409);expect((await call('/games/'+g.id)).data.seed).toBeUndefined()}finally{db.close()}});
-it('online: requisições concorrentes com mesmo ID não duplicam turnos',async()=>{const {db,call}=setup();try{const {data:g}=await call('/games',{requestId:'c',name:'Online PMC',seed:'x'});const command={requestId:'same',expectedVersion:0,turns:28,stopOnImportant:false};const [a,b]=await Promise.all([call(`/games/${g.id}/advance`,command),call(`/games/${g.id}/advance`,command)]);expect(a.data).toEqual(b.data);expect(a.data.currentTurn).toBe(28);const entries=(await call(`/games/${g.id}/timeline?limit=100`)).data;expect(entries.filter((e:any)=>e.type==='weekly_close')).toHaveLength(1)}finally{db.close()}});
+it('online: requisições concorrentes com mesmo ID não duplicam turnos',async()=>{const {db,call}=setup();try{const {data:g}=await call('/games',{requestId:'c',name:'Online PMC',seed:'x'});const command={requestId:'same',expectedVersion:0,turns:28,stopOnImportant:false};const [a,b]=await Promise.all([call(`/games/${g.id}/advance`,command),call(`/games/${g.id}/advance`,command)]);expect(a.data).toEqual(b.data);expect(a.data.currentTurn).toBe(28);const entries=(await call(`/games/${g.id}/timeline?limit=100`)).data;expect(entries.filter((e:any)=>e.type==='monthly_close')).toHaveLength(1)}finally{db.close()}});
 it('online: exige identidade de usuário',async()=>{const {db,DB}=setup();try{expect((await handleApi(new Request('https://pmc.example/api/v1/games'),{DB})).status).toBe(401)}finally{db.close()}});
 
 it('online: IDs herdados são comandos válidos e consultas ausentes retornam 404',async()=>{
@@ -36,7 +36,7 @@ it('online: falha no turno 17 preserva 16, libera lock e retoma os restantes',as
   fail=false;
   expect((await call(`/games/${g.id}/advances/a/resume`,{expectedVersion:16})).data).toMatchObject({status:'completed',processedTurns:28,currentTurn:28});
   expect((await call(`/games/${g.id}/advances/a/resume`,{expectedVersion:28})).status).toBe(409);
-  expect((await call(`/games/${g.id}/timeline?limit=100`)).data.filter((e:any)=>e.type==='weekly_close')).toHaveLength(1);
+  expect((await call(`/games/${g.id}/timeline?limit=100`)).data.filter((e:any)=>e.type==='monthly_close')).toHaveLength(1);
  }finally{db.close()}
 });
 it('online: histórico acima de 1,5 MB não impede novos turnos ou regrava histórico',async()=>{
@@ -53,7 +53,7 @@ it('online: histórico acima de 1,5 MB não impede novos turnos ou regrava hist�
   expect((await call(`/games/${g.id}/timeline?offset=2&limit=3`)).data).toHaveLength(3);
  }finally{db.close()}
 });
-it('online: comando concorrente diferente não toma lote e fechamento semanal não interrompe',async()=>{
+it('online: comando concorrente diferente não toma lote e fechamento mensal não interrompe',async()=>{
  const {db,call}=setup();try{
   const {data:g}=await call('/games',{requestId:'c',name:'Concurrent PMC',seed:'x'});
   const responses=await Promise.all(['a','b'].map(requestId=>call(`/games/${g.id}/advance`,{requestId,expectedVersion:0,turns:27,stopOnImportant:false})));

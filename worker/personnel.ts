@@ -6,6 +6,7 @@ import { ApiError, type Database,type Statement,type Campaign,rowGame,mutate,get
 import { balance,restTurns,restFatiguePerTurn,recoveryHealthPerTurn,market,maximumCandidateLevel,uniqueCandidateNames,emptyPersonnel,employment,availability,injurySeverity,shockTurnsRemaining,baseRoutine,squadProjection,specializations,type Personnel,type Digest } from '../packages/engine/personnel.ts';
 const requestId=z.string().min(1).max(100).regex(/^[a-zA-Z0-9_-]+$/);
 const id=z.string().min(1).max(180);
+import {rules} from '../packages/rules/index.ts';
 const weeks=z.union([z.literal(4),z.literal(8),z.literal(12)]);
 const base={requestId,expectedVersion:z.number().int().nonnegative()};
 export const hireSchema=z.object({...base,candidateId:id,weeks:weeks.optional()}).strict();
@@ -23,7 +24,7 @@ export async function readPersonnel(db:Database,id:string,owner:string):Promise<
   db.prepare('SELECT * FROM online_games WHERE id=? AND owner=?').bind(id,owner),
   db.prepare('SELECT * FROM online_operators WHERE game_id=? ORDER BY id').bind(id),
   db.prepare("SELECT * FROM online_employment WHERE game_id=? AND (status='active' OR arrears_cents>0 OR rowid IN(SELECT max(rowid) FROM online_employment WHERE game_id=? GROUP BY operator_id)) ORDER BY id").bind(id,id),
-  db.prepare('SELECT * FROM online_recruitment WHERE game_id=? AND week=(SELECT current_turn/28 FROM online_games WHERE id=?) ORDER BY id').bind(id,id),
+  db.prepare(`SELECT * FROM online_recruitment WHERE game_id=? AND week=(SELECT current_turn/${rules.turnsPerMonth} FROM online_games WHERE id=?) ORDER BY id`).bind(id,id),
   db.prepare('SELECT * FROM online_squads WHERE game_id=? ORDER BY id').bind(id),
   db.prepare('SELECT * FROM online_squad_members WHERE game_id=? AND left_turn IS NULL ORDER BY squad_id,operator_id').bind(id),
   db.prepare('SELECT * FROM online_familiarity WHERE game_id=? ORDER BY operator_low,operator_high').bind(id),
@@ -66,7 +67,7 @@ export async function ensurePersonnel(db:Database,id:string,owner:string,digest:
   const g=await getGame(db,id,owner);if(g.personnelVersion!==balance.version)throw new ApiError(422,'PERSONNEL_RULES_MISMATCH','Regras de pessoal indisponíveis.');
   if(g.personnelInitialized)return;
   if(g.activeRequest)throw new ApiError(409,'LOCKED','Conclua ou retome o lote antes de abrir pessoal.');
-  const p=emptyPersonnel();p.candidates=await market(g.seed,Math.floor(g.state.turn/28),g.state.reputation,digest);
+  const p=emptyPersonnel();p.candidates=await market(g.seed,Math.floor(g.state.turn/rules.turnsPerMonth),g.state.reputation,digest);
   if(await mutate(db,g,{...g,personnelInitialized:true},(guard,args)=>personnelWrites(db,g,p,guard,args)))return;
  }throw new ApiError(409,'BUSY','Tente novamente.');
 }
@@ -77,7 +78,7 @@ export function personnelProjection(g:Campaign,p:Personnel,l?:Logistics){
   const contract=employment(p,op.id,g.state.turn);
   return {id:op.id,baseActivity:resting.has(op.id)?'rest':training.has(op.id)?'team_training':null,...JSON.parse(op.profile_json),health:op.health,injurySeverity:injurySeverity(op.health),shakenTurns:shockTurnsRemaining(JSON.parse(op.profile_json),g.state.turn),fatigue:op.fatigue,recoveryTurns:Math.ceil((100-op.health)/(l?logisticsConfig.infirmaryHealing[moduleLevel(l,'infirmary')-1]:recoveryHealthPerTurn)),trainingEstimates:l?Object.fromEntries(['combat','stealth','technical','perception','endurance','leadership'].map(attribute=>[attribute,trainingEstimate(l,op,attribute,g.state.turn)])):null,restTurns:op.fatigue>0?restTurns(op.fatigue):0,morale:op.morale,loyalty:op.loyalty,hiredTurn:op.hired_turn,availability:availability(p,op,g.state.turn),employment:contract?{...contract,end_turn:null}:null,lastEmployment:p.contracts.filter(c=>c.operator_id===op.id).sort((a,b)=>b.start_turn-a.start_turn)[0]??null,arrearsCents:p.contracts.filter(c=>c.operator_id===op.id).reduce((n,c)=>n+c.arrears_cents,0),minimumTreatmentEndTurn:l?.activities.find(a=>a.operator_id===op.id&&a.status==='active'&&a.kind==='recovery')?.minimum_end_turn??null,reservation:p.reservations.find(r=>r.operator_id===op.id)??null};
  });
- return {restFatiguePerTurn,recoveryHealthPerTurn:l?logisticsConfig.infirmaryHealing[moduleLevel(l,'infirmary')-1]:recoveryHealthPerTurn,squadNameSuggestions:catalog.squadNames,stateVersion:g.stateVersion,currentTurn:g.state.turn,operators,candidates:p.candidates.filter(c=>!c.hired).map(c=>({id:c.id,...JSON.parse(c.profile_json),salaryCents:c.salary_cents,signingBonusCents:c.bonus_cents,expiresTurn:(c.week+1)*28})),squads:p.squads.filter(s=>!JSON.parse(s.directives_json).disbanded).map(s=>squadProjection(p,s,g.state.turn)),familiarity:p.familiarity,capacity:moduleCapacity(l,'administration'),facilityRules:l?{trainingCostCents:logisticsConfig.trainingCostCents,treatmentCostCents:logisticsConfig.treatmentCostCents,activityTurns:logisticsConfig.trainingTurns,seriousRecoveryTurns:logisticsConfig.seriousRecoveryTurns}:null,trainingCapacity:l?moduleCapacity(l,'training'):null,recoveryCapacity:l?moduleCapacity(l,'infirmary'):null,trainingProgress:l?.progress??[],headquartersArrearsCents:l?.headquarters.arrears_cents??0,employed:operators.filter(o=>o.employment).length,weeklySalaryCents:p.contracts.filter(c=>c.status==='active'&&c.start_turn<=g.state.turn).reduce((n,c)=>n+c.salary_cents,0),arrearsCents:p.contracts.reduce((n,c)=>n+c.arrears_cents,0),nextMarketTurn:(Math.floor(g.state.turn/28)+1)*28};
+ return {restFatiguePerTurn,recoveryHealthPerTurn:l?logisticsConfig.infirmaryHealing[moduleLevel(l,'infirmary')-1]:recoveryHealthPerTurn,squadNameSuggestions:catalog.squadNames,stateVersion:g.stateVersion,currentTurn:g.state.turn,operators,candidates:p.candidates.filter(c=>!c.hired).map(c=>({id:c.id,...JSON.parse(c.profile_json),salaryCents:c.salary_cents,signingBonusCents:c.bonus_cents,expiresTurn:(c.week+1)*rules.turnsPerMonth})),squads:p.squads.filter(s=>!JSON.parse(s.directives_json).disbanded).map(s=>squadProjection(p,s,g.state.turn)),familiarity:p.familiarity,capacity:moduleCapacity(l,'administration'),facilityRules:l?{trainingCostCents:logisticsConfig.trainingCostCents,treatmentCostCents:logisticsConfig.treatmentCostCents,activityTurns:logisticsConfig.trainingTurns,seriousRecoveryTurns:logisticsConfig.seriousRecoveryTurns}:null,trainingCapacity:l?moduleCapacity(l,'training'):null,recoveryCapacity:l?moduleCapacity(l,'infirmary'):null,trainingProgress:l?.progress??[],headquartersArrearsCents:l?.headquarters.arrears_cents??0,employed:operators.filter(o=>o.employment).length,monthlySalaryCents:p.contracts.filter(c=>c.status==='active'&&c.start_turn<=g.state.turn).reduce((n,c)=>n+c.salary_cents,0),arrearsCents:p.contracts.reduce((n,c)=>n+c.arrears_cents,0),nextMarketTurn:(Math.floor(g.state.turn/rules.turnsPerMonth)+1)*rules.turnsPerMonth};
 }
 function assert(condition:unknown,code:string,message:string):asserts condition{if(!condition)throw new ApiError(422,code,message);}
 export async function personnelAction(db:Database,id:string,owner:string,kind:string,target:string|undefined,command:any,digest:Digest){
@@ -104,14 +105,14 @@ export async function personnelAction(db:Database,id:string,owner:string,kind:st
    profile.level=Math.min(profile.level,maximumCandidateLevel);
    profile.xp=0;
    p.operators.push({id:entityId,profile_json:JSON.stringify(profile),health:balance.initialHealth,fatigue:balance.initialFatigue,morale:balance.initialMorale,loyalty:balance.initialLoyalty,hired_turn:g.state.turn});
-   p.contracts.push({id:'employment-'+command.requestId,operator_id:entityId,salary_cents:c.salary_cents,start_turn:g.state.turn,end_turn:g.state.turn+1,next_pay_turn:g.state.turn+28,arrears_cents:0,status:'active'});
+   p.contracts.push({id:'employment-'+command.requestId,operator_id:entityId,salary_cents:c.salary_cents,start_turn:g.state.turn,end_turn:g.state.turn+1,next_pay_turn:g.state.turn+rules.turnsPerMonth,arrears_cents:0,status:'active'});
    next.state.cashCents-=c.bonus_cents;ledger.push({sourceId:'hire:'+command.requestId,entryType:'signing_bonus',turn:g.state.turn,amountCents:-c.bonus_cents});
   }else if(kind==='renew'){
    op(target!);assert(!p.contracts.some(c=>c.operator_id===target&&c.arrears_cents>0),'SALARY_ARREARS','Quite as dívidas salariais antes de renovar.');
    const existing=employment(p,target!,g.state.turn);
    if(!existing){const previous=p.contracts.filter(c=>c.operator_id===target).sort((a,b)=>b.start_turn-a.start_turn)[0];assert(previous?.status==='expired','EMPLOYMENT_REQUIRED','Somente vínculos expirados no sistema anterior podem ser reativados.');
     assert(p.contracts.filter(c=>c.status==='active').length<moduleCapacity(l,'administration'),'CAPACITY','Capacidade administrativa atingida.');
-    p.contracts.push({id:'employment-'+command.requestId,operator_id:target,salary_cents:previous.salary_cents,start_turn:g.state.turn,end_turn:g.state.turn+1,next_pay_turn:g.state.turn+28,arrears_cents:0,status:'active'});
+    p.contracts.push({id:'employment-'+command.requestId,operator_id:target,salary_cents:previous.salary_cents,start_turn:g.state.turn,end_turn:g.state.turn+1,next_pay_turn:g.state.turn+rules.turnsPerMonth,arrears_cents:0,status:'active'});
    }
   }else if(kind==='dismiss'){
    active(target!);

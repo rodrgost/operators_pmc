@@ -4,7 +4,7 @@ import {dossier,operationalReport,type Intelligence} from '../packages/engine/in
 import {readLogistics,logisticsWrites,equipmentPlan,logisticsView} from './logistics.ts';
 import {moduleCapacity,transportOperatorCapacity,config as logisticsConfig,type Logistics} from '../packages/engine/logistics.ts';
 import {z} from 'zod';
-import {countries,organizations} from '../packages/rules/index.ts';
+import {countries,organizations,rules} from '../packages/rules/index.ts';
 import {type Database,type Statement,type Campaign,ApiError,mutate,getGame,projection} from './persistence.ts';
 import {ensurePersonnel,readPersonnel,personnelWrites,directives,commandSchema} from './personnel.ts';
 import {availability,type Personnel,type Digest} from '../packages/engine/personnel.ts';
@@ -43,7 +43,7 @@ export async function ensureOperations(db:Database,id:string,owner:string,digest
   const g=await getGame(db,id,owner);if(g.operationsVersion!==config.version)throw new ApiError(422,'OPERATIONS_RULES_MISMATCH','Regras de operações indisponíveis.');
   if(g.operationsInitialized)return;
   if(g.activeRequest)throw new ApiError(409,'LOCKED','Conclua o lote antes de abrir os contratos.');
-  const o=emptyOperations();o.contracts=await offers(g.seed,Math.floor(g.state.turn/28),digest,g.difficultyProfile);
+  const o=emptyOperations();o.contracts=await offers(g.seed,Math.floor(g.state.turn/rules.turnsPerMonth),digest,g.difficultyProfile);
   if(await mutate(db,g,{...g,operationsInitialized:true},(guard,args)=>operationsWrites(db,g,o,guard,args)))return;
  }throw new ApiError(409,'BUSY','Tente novamente.');
 }

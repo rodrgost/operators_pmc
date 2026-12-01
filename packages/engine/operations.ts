@@ -5,10 +5,10 @@ import {perceivedRisk,type Intelligence} from './intelligence.ts';
 import {useMissionVehicle} from './garage.ts';
 import {stageEquipment,returnEquipment,type Logistics} from './logistics.ts';
 import config from '../rules/operations.json' with {type:'json'};
-import {countries,organizations} from '../rules/index.ts';
+import {countries,organizations,rules} from '../rules/index.ts';
 import {availability,employment,injurySeverity,shockTurnsRemaining,type Personnel,type Digest} from './personnel.ts';
 export {config};
-// Acceptance starts a separate two-day mobilization window. Older saves retain their deadline.
+// Acceptance starts a separate mobilization window. Older saves retain their deadline.
 export const mobilizationTurns=config.mobilizationTurns;
 export function contractDeadline(c:any){return c.status==='accepted'?(JSON.parse(c.intel_json).mobilizationDueTurn??c.expires_turn):c.expires_turn;}
 export interface Operations {contracts:any[];missions:any[];assignments:any[];decisions:any[]}
@@ -19,8 +19,8 @@ export const evacuationDecision={
  title:'Atraso no transporte',
  description:'Parte da evacuação foi concluída. O transporte para concluir o restante sofreu atraso.',
  options:[
-  {id:'wait_transport',label:'Aguardar mais um turno',consequence:'A equipe continua reservada por um turno extra. A missão pode atingir o pagamento integral.'},
-  {id:'complete_partial',label:'Encerrar com sucesso parcial',consequence:'A missão termina no turno em que a ordem é aplicada, com pagamento proporcional. A disponibilidade segue as condições dos operadores.'},
+  {id:'wait_transport',label:'Aguardar mais 1 dia',consequence:'A equipe continua reservada por mais 1 dia. A missão pode atingir o pagamento integral.'},
+  {id:'complete_partial',label:'Encerrar com sucesso parcial',consequence:'A missão termina no dia em que a ordem é aplicada, com pagamento proporcional. A disponibilidade segue as condições dos operadores.'},
  ],
 };
 export const shockDecision={
@@ -38,7 +38,7 @@ export async function offers(seed:string,week:number,digest:Digest,difficultyPro
  const country=countries[n(0,countries.length)],difficulty=t.baseDifficulty+n(4,11),risk=t.baseRisk+n(8,11);
  const content=contractContent(t.type,'contract-'+h.slice(0,24),country.name,organizations.find(o=>o.id==='gov-'+country.id)!.name,'commercial');
  const estimate=(v:number,offset:number)=>{const center=clamp(v+n(offset,15)-7);return {min:Math.max(1,center-12),max:Math.min(100,center+12)}};
- return {id:'contract-'+h.slice(0,24),type:t.type,title:content.title,region_id:country.id,client_id:'gov-'+country.id,source:'commercial',origin_event_id:null,offered_turn:week*28,expires_turn:(week+1)*28,difficulty,risk,intel_json:JSON.stringify({estimatedDifficulty:estimate(difficulty,16),estimatedRisk:estimate(risk,20),confidence:45,source:'Contratante',collectedTurn:week*28,narrative:content}),reward_cents:reward(t.rewardCents+n(24,1001)*100,difficultyProfile),minimum_operators:2,status:'available'};
+ return {id:'contract-'+h.slice(0,24),type:t.type,title:content.title,region_id:country.id,client_id:'gov-'+country.id,source:'commercial',origin_event_id:null,offered_turn:week*rules.turnsPerMonth,expires_turn:(week+1)*rules.turnsPerMonth,difficulty,risk,intel_json:JSON.stringify({estimatedDifficulty:estimate(difficulty,16),estimatedRisk:estimate(risk,20),confidence:45,source:'Contratante',collectedTurn:week*rules.turnsPerMonth,narrative:content}),reward_cents:reward(t.rewardCents+n(24,1001)*100,difficultyProfile),minimum_operators:2,status:'available'};
 }));}
 export function opsCanonical(o:Operations){const current={...o,missions:o.missions.filter(m=>liveStatuses.includes(m.status))};return Object.fromEntries(Object.entries(current).map(([k,rows])=>[k,[...rows].sort((a:any,b:any)=>JSON.stringify(a).localeCompare(JSON.stringify(b),'en'))]));}
 export async function operationsTurn(original:Operations,personnel:Personnel,turn:number,cash:number,reputation:number,seed:string,digest:Digest,logistics?:Logistics,intelligence?:Intelligence,difficultyProfile:DifficultyProfile=NORMAL_V1){
@@ -241,6 +241,6 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
   m.success_points+=outcome==='success'||outcome==='complication'?2:outcome==='partial'?1:0;m.completed_stages++;m.stage_index++;m.stage_due_turn=turn+1;
   if(m.stage_index>=config.stages.length)finish(m,m.success_points>=config.minimumSuccessPoints?'completed':'failed');
  }
- if(turn%28===0){const generated=await offers(seed,turn/28,digest,difficultyProfile);o.contracts.push(...generated.filter(c=>!o.contracts.some(old=>old.id===c.id)));event('contracts_refreshed','Novos contratos comerciais','O catálogo semanal foi renovado.');}
+ if(turn%rules.turnsPerMonth===0){const generated=await offers(seed,turn/rules.turnsPerMonth,digest,difficultyProfile);o.contracts.push(...generated.filter(c=>!o.contracts.some(old=>old.id===c.id)));event('contracts_refreshed','Novos contratos comerciais','O catálogo mensal foi renovado.');}
  return {operations:o,personnel:p,cash,reputation,ledger,reports,events,history,critical};
 }

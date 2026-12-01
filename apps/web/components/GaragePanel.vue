@@ -57,7 +57,7 @@ const spendable=computed(()=>props.cashCents-props.orders.reduce((total,order)=>
 <template>
  <section class="panel garage-fleet" aria-label="Capacidade da garagem" data-action-card>
   <p><strong>Nível {{garage.level}} / 5</strong> · Vagas de conserto {{garage.occupiedServiceSlots}} / {{garage.serviceCapacity}}</p>
-  <p class="service-note">A manutenção automática começa ao passar o turno, conforme as vagas livres.</p>
+  <p class="service-note">A manutenção automática começa ao avançar o tempo, conforme as vagas livres.</p>
   <p v-if="upgradeDueTurn!==null">Melhoria em andamento · conclusão em {{dateAt(upgradeDueTurn)}}</p>
   <p v-else-if="upgradePending">Melhoria agendada</p>
   <button v-if="garage.level<5" type="button" class="secondary" aria-haspopup="dialog" :disabled="locked"
