@@ -3,7 +3,16 @@ import {completeVehicleOrders,startVehicleMaintenance,vehicleMaintenanceCost,veh
 import type {Personnel} from './personnel.ts';
 export {config};
 export interface Logistics {headquarters:any;modules:any[];equipment:any[];vehicles:Vehicle[];assignments:any[];progress:any[];activities:any[]}
-export const catalog=config.categories.flatMap(c=>[1,2,3].map(q=>({id:c.id+'-'+q,category:c.id,name:c.name+' '+['I','II','III'][q-1],quality:q,weight:c.weight,priceCents:c.priceCents*q*q,deliveryTurns:config.deliveryTurns})));
+export const catalog=config.categories.flatMap(category=>[1,2,3].map(quality=>({
+ id:category.id+'-'+quality,
+ category:category.id,
+ name:category.name+' '+['I','II','III'][quality-1],
+ quality,
+ weight:category.weight,
+ missionWeight:category.weight+quality-1,
+ priceCents:category.priceCents*quality*quality,
+ deliveryTurns:config.deliveryTurns,
+})));
 export const purchasableKits=catalog.filter(kit=>kit.category!=='logistics');
 export const itemType=(item:any)=>catalog.find(c=>c.id===item.catalog_id)!;
 export function moduleLevel(l:Logistics|undefined,type:string){return l?.modules.find(m=>m.type===type)?.level??(type==='intelligence'?0:1)}
@@ -21,7 +30,7 @@ export function ensureLogisticsModules(l:Logistics){
 export function moduleUpgradeScale(type:string,level:number){return type==='intelligence'?level+1:level;}
 export function seedLogistics(turn:number):Logistics{return {headquarters:{name:'Sede central',activated_turn:turn,arrears_cents:0,last_bill_turn:Math.floor(turn/28)*28},modules:config.modules.map(m=>initialModule(m.id)),equipment:[],vehicles:[],assignments:[],progress:[],activities:[]}}
 export function ready(k:any){return k.status==='available'&&k.condition>=config.minimumCondition&&k.supplies>=config.minimumSupplies}
-export function missionLoad(kits:any[]){return kits.reduce((n,k)=>n+itemType(k).weight,0)}
+export function missionLoad(kits:any[]){return kits.reduce((n,k)=>n+itemType(k).missionWeight,0)}
 export function transportLoadCapacity(catalogId?:string){
  const vehicle=catalogId?vehicleType(catalogId):undefined
  return vehicle?Math.min(config.maximumMissionLoad,config.vehicleBaseMissionLoad+vehicle.loadBonus):config.footMissionLoad

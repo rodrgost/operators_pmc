@@ -77,7 +77,7 @@ let preparationScrollTop:number|undefined
 const missionContext=useState<any>('mission-preparation',()=>null)
 const readiness=computed(()=>missionReadiness(selectedContract.value,people.value,planBody(),data.value.logistics?.inventory??[]))
 const preparationSteps=[['team','Equipe'],['kits','Kits'],['plan','Plano'],['launch','Mobilização']]
-type PlanningKit={id:string;category:string;catalogId:string;name:string;weight:number;condition:number;supplies:number;ready:boolean}
+type PlanningKit={id:string;category:string;catalogId:string;name:string;missionWeight:number;condition:number;supplies:number;ready:boolean}
 const readyKits=computed(()=>((data.value.logistics?.inventory as PlanningKit[]|undefined)??[])
  .filter(kit=>kit.ready&&kit.category!=='logistics'))
 const missingReadyKits=computed(()=>readiness.value.missingEquipment.filter(category=>!readyKits.value.some((kit:any)=>kit.category===category)))
@@ -483,7 +483,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
        <span>
         <GameLabel kind="kit" :code="k.category" :label="k.name" />
         · {{selectedContract.requiredEquipment?.includes(k.category)?'Categoria obrigatória':'Opcional'}}
-        <br><small>Condição {{k.condition}} · suprimentos {{k.supplies}} · peso {{k.weight}}</small>
+        <br><small>Condição {{k.condition}} · suprimentos {{k.supplies}} · carga {{k.missionWeight}}</small>
         <template v-if="kitForecast.effects[k.id]?.lines.length">
          <template v-for="line in kitForecast.effects[k.id].lines" :key="line"><br><small>{{line}}</small></template>
         </template>

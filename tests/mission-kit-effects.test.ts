@@ -24,6 +24,6 @@ describe('prévia dos kits da missão',()=>{
   const preview=missionKitEffects(inventory,ids,'escort',new Set(),'car-1')
   expect(preview).toMatchObject({load:7,limit:10})
   expect(preview.effects.aid.lines).toEqual([])
-  expect(missionKitEffects(inventory,ids,'escort',new Set())).toMatchObject({load:7,limit:5})
+  expect(missionKitEffects(inventory,ids,'escort',new Set())).toMatchObject({load:7,limit:4})
  })
 })

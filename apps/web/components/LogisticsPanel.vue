@@ -315,7 +315,7 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
      <small>{{money(kit.priceCents)}}</small>
     </button>
    </div>
-   <KitCatalogEffects :category="selectedKit.category" :quality="selectedKit.quality" :weight="selectedKit.weight" />
+   <KitCatalogEffects :category="selectedKit.category" :quality="selectedKit.quality" :mission-weight="selectedKit.missionWeight" />
    <form id="depot-kit-purchase" class="kit-buy-form" @submit.prevent="schedulePurchase">
     <label class="personnel-label">Quantidade <input v-model.number="quantity" type="number" min="1" :max="kitLimit" step="1" required :disabled="locked" /></label>
     <p>Entrega em {{formatCampaignDuration(selectedKit.deliveryTurns)}} · até {{kitLimit}} por compra</p>
@@ -331,7 +331,7 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
    <article v-for="kit in data.inventory" :key="kit.id" :id="'logistics-k-'+kit.id" data-action-card tabindex="-1" class="panel">
     <StateBadge :status="kit.ready?'ready':kit.status" :label="kitStatus(kit)" />
     <h3><GameLabel kind="kit" :code="kit.category" :label="'Kit '+kit.name" /></h3>
-    <p>Condição {{kit.condition}} / 100<br>Suprimentos {{kit.supplies}} / 100<br>Carga {{kit.weight}}</p>
+    <p>Condição {{kit.condition}} / 100<br>Suprimentos {{kit.supplies}} / 100<br>Carga em missão {{kit.missionWeight}} · Armazenagem {{kit.weight}}</p>
     <p v-if="kit.dueTurn!=null">Disponibilidade prevista para {{dateAt(kit.dueTurn)}}</p>
     <template v-else-if="kit.status==='available'&&kit.condition>0&&(kit.maintenanceCostCents||kit.resupplyCostCents)">
      <p>Aguardando serviço automático</p>

@@ -3,7 +3,7 @@ import logisticsRules from '../../../packages/rules/logistics.json' with {type:'
 import operationRules from '../../../packages/rules/operations.json' with {type:'json'}
 import {missionTypeNames} from '../utils/gameLabels'
 
-const props=defineProps<{category:string;quality:number;weight:number}>()
+const props=defineProps<{category:string;quality:number;missionWeight:number}>()
 const rule=computed(()=>logisticsRules.categories.find(category=>category.id===props.category))
 const details=computed(()=>{
  const kit=rule.value
@@ -29,7 +29,7 @@ const details=computed(()=>{
 
 <template>
  <details v-if="details" class="card-details">
-  <summary>{{details.summary}} · peso {{weight}}</summary>
+  <summary>{{details.summary}} · carga em missão {{missionWeight}}</summary>
   <p><strong>{{details.effect}}</strong></p>
   <p>{{details.missions}} · {{details.stages}}</p>
   <p>Valores base para um kit em condição plena e com suprimentos completos.</p>
