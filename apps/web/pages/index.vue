@@ -244,7 +244,10 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
 </script>
 <template>
 <div v-if="!game" class="campaign-home">
- <header class="home-header"><a class="home-logo" href="/" @click.prevent="home">OPERATORS<span>PMC COMMAND</span></a><span class="home-private"><i class="live-dot"></i> {{authState==='signedIn'?'CAMPANHAS PESSOAIS':'PMC COMMAND'}}</span></header>
+ <header class="home-header"><a class="home-logo" href="/" @click.prevent="home">
+  <img src="/favicon.svg?v=shield" width="40" height="40" alt="">
+  <div>OPERATORS<span>PMC COMMAND</span></div>
+ </a><span class="home-private"><i class="live-dot"></i> {{authState==='signedIn'?'CAMPANHAS PESSOAIS':'PMC COMMAND'}}</span></header>
  <main class="home-content"><InstallApp /><section class="home-intro"><div><div class="eyebrow">SEU CENTRO DE OPERAÇÕES</div><h1>{{authState==='signedOut'?'Seu comando começa aqui.':'Escolha sua companhia.'}}</h1><p>{{authState==='signedOut'?'Recrute operadores, organize equipes e comande missões em Asterra. Entre para criar sua companhia e salvar seu progresso.':'Retome uma campanha em andamento ou estabeleça um novo comando em Asterra.'}}</p></div><button v-if="setupReady&&games.length" class="primary" :disabled="busy||!!pendingCreation" @click="showCreate=!showCreate">{{showCreate?'Fechar criação':'Criar companhia'}}</button></section>
  <p v-if="browserStorage" class="panel">Suas campanhas ficam salvas somente neste navegador e aparelho, sem precisar de conta. Limpar os dados do site ou usar navegação anônima pode apagar seu progresso. Não há sincronização entre aparelhos.</p>
  <div v-if="error" class="error" role="alert">{{error}} <button v-if="!pendingCreation" class="secondary action-block" :disabled="busy" @click="home">Tentar novamente</button></div>
