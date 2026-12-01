@@ -7,7 +7,6 @@ const mode=computed(()=>props.section==='catalog'?'inventory':props.section==='i
 const depotButton=()=>document.getElementById('logistics-m-depot')
 const sectionHeading=ref<HTMLElement|null>(null)
 const pendingPurchases=ref<HTMLElement|null>(null)
-const news=useNavigationNews()
 const commands=useState<Record<string,any>>('logistics-commands',()=>({})),pending=computed({get:()=>commands.value[props.game.id]??null,set:(v:any)=>commands.value={...commands.value,[props.game.id]:v}}),locked=computed(()=>busy.value||!!pending.value)
 const base=()=>'/api/v1/games/'+props.game.id,money=(n:number)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'USD'}).format(n/100)
 const states:any={in_delivery:'Em entrega',available:'No depósito',reserved:'Reservado',in_use:'Em missão',maintenance:'Em preparação',destroyed:'Destruído'}
@@ -254,10 +253,7 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
      <span>Nível {{facility.level}} / 5</span>
      <span class="facility-room-arrow" aria-hidden="true">↗</span>
     </span>
-    <strong class="facility-room-name">{{facility.name}}
-     <NavigationBadge v-if="facility.type==='depot'" :status="news.status(game.id,'infrastructure.inventory')" />
-     <NavigationBadge v-if="facility.type==='garage'" :status="news.status(game.id,'infrastructure.garage')" />
-    </strong>
+    <strong class="facility-room-name">{{facility.name}}</strong>
     <span class="facility-room-metric">
      <span>{{facilities[facility.type].capacityLabel}}</span>
      <strong>{{capacityUsage(facility)}}</strong>

@@ -22,5 +22,10 @@ export function useNavigationNews(){
  function status(id:string,key:string){
   return newsStatus(states.value[id],key)
  }
- return {sync,markRead,status}
+ function unreadCursor(id:string,key:string){
+  const state=states.value[id]
+  const latest=state?.latest[key]??0
+  return latest>(state?.seen[key]??0)?latest:0
+ }
+ return {sync,markRead,status,unreadCursor}
 }

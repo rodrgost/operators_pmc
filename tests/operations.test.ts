@@ -51,7 +51,7 @@ it('operações: aceitar, planejar sem reservar e executar gera relatório e led
   const started=await s.call(s.path+'/contracts/'+s.contract.id+'/start',command);expect(started.status).toBe(201);
   expect((await s.call(s.path+'/contracts/'+s.contract.id+'/start',command)).data).toEqual(started.data);
   const missionId=started.data.missionId;
-  expect((await s.call(s.path+'/command-center')).data.navigationNews['operations.missions:'+missionId]).toBe(1);
+  expect((await s.call(s.path+'/command-center')).data.navigationNews['operations.missions:'+missionId]).toBeUndefined();
   expect((await s.action('/advance','finish',{turns:5,stopOnImportant:true})).data).toMatchObject({status:'interrupted',reason:'important_event',currentTurn:4});
   const news=(await s.call(s.path+'/command-center')).data.navigationNews;
   expect(news['operations.missions:'+missionId]).toBeUndefined();

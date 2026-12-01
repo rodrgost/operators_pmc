@@ -16,7 +16,7 @@ export type CommandOperation = {
  id:string; title:string; type:string; region?:string; regionId?:string|null; team?:string;
  status:string; tone:'decision'|'active'|'preparation'|'recent';
  timing?:{label:string; turn:number};
- decision?:Decision; newsKey?:string
+ decision?:Decision
 }
 
 export function commandOperations(
@@ -47,14 +47,14 @@ export function commandOperations(
    team:squadNames.get(mission.squadId??'')??mission.crew?.find(member=>member.role==='leader')?.name,
   }
   if(isRecentMissionEnd(mission.endedTurn,turn)){
-   recent.push({...summary,status:endLabels[mission.status]??'Encerrada',tone:'recent',newsKey:'operations.history:'+mission.id})
+   recent.push({...summary,status:endLabels[mission.status]??'Encerrada',tone:'recent'})
    continue
   }
   if(!['active','awaiting_decision','returning'].includes(mission.status))continue
   const timing=decision?{label:'Decidir em',turn:decision.expiresTurn}:mission.stageDueTurn!=null&&mission.status!=='awaiting_decision'
    ?{label:mission.status==='returning'?'Retorno em':'Próxima etapa em',turn:mission.stageDueTurn}:undefined
   const status=mission.status==='awaiting_decision'?(queuedMissions.has(mission.id)&&!decision?'Decisão registrada':'Aguardando decisão'):mission.status==='returning'?'Retornando':'Em andamento'
-  active.push({...summary,decision,timing,status,tone:decision?'decision':'active',newsKey:'operations.missions:'+mission.id})
+  active.push({...summary,decision,timing,status,tone:decision?'decision':'active'})
  }
  const rankedActive=active.sort((a,b)=>
   Number(!a.decision)-Number(!b.decision)||(a.timing?.turn??Infinity)-(b.timing?.turn??Infinity))

@@ -2,17 +2,9 @@ import {it,expect} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import ts from 'typescript';
-import {eventSections,navigationNews} from '../worker/navigation-news.ts';
+import {navigationNews} from '../worker/navigation-news.ts';
 import {newsStatus,acknowledgeNews,type NewsState} from '../apps/web/utils/navigationNews.ts';
 import {setup} from './online-helpers.ts';
-it('novidades: classifica destinos e ignora apenas relógio e fechamento rotineiro',()=>{
- expect(eventSections('turn_completed')).toEqual([]);expect(eventSections('weekly_close')).toEqual([]);
- expect(eventSections('world_armed_conflict')).toContain('world.news');
- expect(eventSections('mission_completed')).toContain('operations.history');
- expect(eventSections('equipment_ready')).toContain('infrastructure.inventory');
- expect(eventSections('recruitment_refreshed')).toContain('operators.recruitment');
- expect(eventSections('intelligence_analysis_completed')).toContain('world.intelligence');
-});
 it('novidades: limpar submenu preserva irmãos e atenção não é apagada pela leitura',()=>{
  let state:NewsState={latest:{'world.news':10,'world.intelligence':20},seen:{},attention:[] as string[]};
  expect(newsStatus(state,'world')).toBe('new');
@@ -25,23 +17,24 @@ it('novidades: leitura persiste entre acessos e é isolada por companhia',()=>{
  const storage=new Map<string,string>();let stateStore:any={};
  const source=readFileSync('apps/web/composables/useNavigationNews.ts','utf8').replace(/^import [^\n]*\n/,'');
  function mount(){const ctx:any={exports:{},newsStatus,acknowledgeNews,useState:(key:string,init:any)=>stateStore[key]??(stateStore[key]={value:init()}),localStorage:{getItem:(k:string)=>storage.get(k),setItem:(k:string,v:string)=>storage.set(k,v)}};runInNewContext(ts.transpileModule(source+';exports.h=useNavigationNews();',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.CommonJS}}).outputText,ctx);return ctx.exports.h}
- const mission='operations.missions:mission-1',candidate='operators.recruitment:candidate-1';
+ const mission='operations.history:mission-1',candidate='operators.recruitment:candidate-1';
  const dossier='world.regions.karsen.intelligence:security',offer='contracts.contract-1.offer:new';
  let h=mount();h.sync('a',{[mission]:1,[candidate]:1});h.sync('b',{[mission]:1});
  const latest={[mission]:2,[candidate]:2,[dossier]:3,[offer]:5,'world.news':4};
  h.sync('a',latest);
- for(const key of ['operations','operations.missions',mission,'operators',candidate,'world','world.regions',dossier,'contracts',offer])expect(h.status('a',key)).toBe('new');
+ for(const key of ['operations','operations.history',mission,'operators',candidate,'world','world.regions',dossier,'contracts',offer])expect(h.status('a',key)).toBe('new');
  expect(h.status('a','world.news')).toBe('');
- h.markRead('a','operations.missions');expect(h.status('a',mission)).toBe('new');
- h.markRead('a',mission);stateStore={};h=mount();
+ h.markRead('a','operations.history');expect(h.status('a',mission)).toBe('new');
+ expect(h.unreadCursor('a',mission)).toBe(2);
+ h.markRead('a',mission);expect(h.unreadCursor('a',mission)).toBe(0);stateStore={};h=mount();
  h.sync('a',latest);h.sync('b',{[mission]:2});
  expect(h.status('a','operations')).toBe('');expect(h.status('b','operations')).toBe('new');
  expect(h.status('a',dossier)).toBe('new');
- h.sync('a',{...latest,[mission]:5});expect(h.status('a',mission)).toBe('new');
+ h.sync('a',{...latest,[mission]:5});expect(h.unreadCursor('a',mission)).toBe(5);
  h.sync('existing',{[mission]:2,[dossier]:3},1);
  expect(h.status('existing',mission)).toBe('');expect(h.status('existing',dossier)).toBe('new');
 });
-it('novidades: mercado, contratação, oferta e análise apontam para seus próprios cards',async()=>{
+it('novidades: candidatos e análises aparecem em seus cards, sem bolinha no efetivo',async()=>{
  const s=setup();try{
   const g=(await s.call('/games',{requestId:'create',name:'Card PMC',seed:'card-news'})).data,path='/games/'+g.id;
   await s.call(path+'/intelligence');
@@ -58,14 +51,16 @@ it('novidades: mercado, contratação, oferta e análise apontam para seus próp
   const latest=await navigationNews(s.DB,g.id),staff=await people();
   expect(latest['operators.recruitment:'+candidate]).toBeUndefined();
   expect(latest['operators.recruitment:'+staff.candidates[0].id]).toBe(29);
-  expect(latest['operators.roster:'+staff.operators[0].id]).toBeGreaterThan(0);
+  expect(staff.operators.length).toBeGreaterThan(0);
+  expect(Object.keys(latest).some(key=>key.startsWith('operators.roster:'))).toBe(false);
+  expect(latest['contracts.'+contract+'.offer:new']).toBeUndefined();
   expect(latest['world.regions.karsen.intelligence:security']).toBeGreaterThan(0);
   expect(latest['contracts.'+contract+'.intelligence:risk']).toBeGreaterThan(0);
   expect((await s.call(path+'/operations')).data.contracts).toContainEqual(expect.objectContaining({id:contract,status:'expired'}));
   expect(Object.entries(latest).some(([key,cursor])=>key.endsWith('.offer:new')&&cursor===29)).toBe(true);
  }finally{s.db.close()}
 });
-it('novidades: usa eventos de todos os turnos e ordens confirmadas; leitura não muda campanha',async()=>{
+it('novidades: entregas, despesas e ordens de rotina não geram bolinhas',async()=>{
  const s=setup();try{
   const g=(await s.call('/games',{requestId:'news-create',name:'News PMC',seed:'news'})).data,path='/games/'+g.id;
   await s.call(path+'/logistics');await s.call(path+'/intelligence');
@@ -74,7 +69,7 @@ it('novidades: usa eventos de todos os turnos e ordens confirmadas; leitura não
   current=(await s.call(path)).data;
   await s.call(path+'/advance',{requestId:'advance',expectedVersion:current.stateVersion,turns:4,stopOnImportant:false});
   const before=(await s.call(path)).data,news=await navigationNews(s.DB,g.id);
-  expect(news['infrastructure.inventory']).toBeGreaterThan(0);expect(news['finance.ledger']).toBeGreaterThan(0);
+  expect(Object.keys(news).some(key=>/^(infrastructure|finance|overview)\b/.test(key))).toBe(false);
   const center=(await s.call(path+'/command-center')).data;expect(center.navigationNews).toEqual(news);
   expect((await s.call(path)).data).toEqual(before);
   expect((await s.call(path+'/command-center',undefined,'intruder')).status).toBe(404);

@@ -120,7 +120,6 @@ function openInterruptedDecision(){
  if(interruptedDecision.value)openOperationCard('decisions','operations-d-'+interruptedDecision.value.id)
 }
 function openCommandOperation(operation:CommandOperation){
- if(operation.newsKey)navigationNews.markRead(game.value.id,operation.newsKey)
  if(operation.decision)return openOperationCard('decisions','operations-d-'+operation.decision.id)
  if(operation.tone==='preparation'){
   navigate('contracts')
@@ -338,7 +337,7 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
    </div>
    <div v-if="commandCards.current.length" class="command-operation-list">
     <CommandOperationCard v-for="operation in commandCards.current" :key="operation.id" :operation="operation" :current-turn="game.currentTurn"
-     :disabled="busy||personnelWorking" :unread="!!operation.newsKey&&navigationNews.status(game.id,operation.newsKey)==='new'" @open="openCommandOperation(operation)" />
+     :disabled="busy||personnelWorking" @open="openCommandOperation(operation)" />
    </div>
    <div v-else class="command-operations-empty">
     <p>Nenhuma operação em andamento.</p>
@@ -363,7 +362,7 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
     <h3 id="mobile-recent-results">Resultados recentes</h3>
     <div class="command-operation-list">
      <CommandOperationCard v-for="operation in commandCards.recent" :key="operation.id" :operation="operation" :current-turn="game.currentTurn"
-      :disabled="busy||personnelWorking" :unread="!!operation.newsKey&&navigationNews.status(game.id,operation.newsKey)==='new'" @open="openCommandOperation(operation)" />
+      :disabled="busy||personnelWorking" @open="openCommandOperation(operation)" />
     </div>
    </section>
   </section>
@@ -389,7 +388,7 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
   <article v-for="mission in operationsToShow" :key="mission.id" class="command-alert">
    <MissionThumbnail class="command-desktop-thumb" :region-id="mission.regionId" :type="mission.contractType" />
    <div>
-    <h3><GameLabel kind="mission" :code="mission.contractType" :label="mission.contractTitle || 'Operação'" /><CardNews :game-id="game.id" :news-key="'operations.'+(mission.endedTurn==null?'missions:':'history:')+mission.id" :label="mission.contractTitle||'Operação'" /></h3>
+    <h3><GameLabel kind="mission" :code="mission.contractType" :label="mission.contractTitle || 'Operação'" /></h3>
     <StateBadge v-if="mission.endedTurn!=null" :status="mission.status" :label="operationEndLabels[mission.status]??'Encerrado'" />
     <p v-else>{{mission.status==='awaiting_decision'?'Aguardando decisão':mission.status==='returning'?'Equipe retornando':'Em execução · '+mission.stageName}}</p>
     <MissionTurnBrief :mission="mission" :game="game" :current-turn="game.currentTurn" compact />
