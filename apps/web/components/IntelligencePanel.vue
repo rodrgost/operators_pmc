@@ -70,7 +70,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
  <div v-if="pending&&!busy" class="panel intel-retry"><p>Análise aguardando confirmação. Repetir mantém o mesmo pedido e débito.</p><button class="primary action-block" @click="run()">Repetir solicitação</button></div>
  <template v-if="data">
   <section v-if="data.operational" class="intel-topic">
-   <h3 v-if="!operationalOnly">Análise operacional</h3>
+   <h3 v-if="!operationalOnly||data.operational.report">Análise operacional<CardNews v-if="data.operational.report" :game-id="game.id" :news-key="newsScope+'.intelligence:operational'" label="Análise operacional" /></h3>
    <template v-if="data.operational.report">
     <p v-if="data.operational.report.stale">A oferta mudou desde este relatório. Sua recomendação pode estar desatualizada.</p>
     <p v-if="data.operational.report.concern==='low'">Há pouco indício de ferimentos. Se precisar priorizar espaço, avalie levar apenas os kits exigidos.</p>

@@ -319,7 +319,7 @@ async function details(m:any){
  if(detail.status==='fulfilled')departure.value=detail.value.intelligenceAtDeparture
  if(history.status==='fulfilled'){
   reports.value=history.value
-  if(data.value.stateVersion===props.game.stateVersion)navigationNews.markRead(gameId,'operations.'+(m.endedTurn==null?'missions:':'history:')+m.id)
+  if(m.endedTurn!=null&&data.value.stateVersion===props.game.stateVersion)navigationNews.markRead(gameId,'operations.history:'+m.id)
  }
  if(detail.status==='rejected'||history.status==='rejected')error.value='Não foi possível carregar todos os relatórios. Tente abrir novamente.'
  reportsLoading.value=false
@@ -602,7 +602,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
           <span class="eyebrow"><GameLabel kind="mission" :code="c.type" /></span>
           <StateBadge :status="scheduled(c.id).length?'planned':c.status" :label="scheduled(c.id).length?'Ação agendada':statusNames[c.status]||c.status" />
          </div>
-         <h3>{{c.title}}<CardNews :game-id="game.id" :news-key="'contracts.'+c.id+'.offer:new'" :label="c.title" /><NavigationBadge v-if="!navigationNews.status(game.id,'contracts.'+c.id+'.offer')" :status="navigationNews.status(game.id,'contracts.'+c.id+'.intelligence')" /></h3>
+         <h3>{{c.title}}<CardNews :game-id="game.id" :news-key="'contracts.'+c.id+'.offer:new'" :label="c.title" /></h3>
          <p class="contract-location">
           {{c.countryName}}<template v-if="c.status==='accepted'||c.status==='available'"> · {{c.status==='accepted'?'Mobilizar até':'Aceitar até'}} {{dateAt(c.mobilizationDueTurn??c.expiresTurn)}}</template>
          </p>
@@ -661,7 +661,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
  <MissionThumbnail v-if="operationSection==='missions'" :region-id="m.regionId??contractsById.get(m.contractId)?.regionId" :type="m.contractType??contractsById.get(m.contractId)?.type" />
  <div>
   <StateBadge :status="m.status" :label="statusNames[m.status]||m.status" />
-  <h3><GameLabel kind="mission" :code="m.contractType??contractsById.get(m.contractId)?.type" :label="m.contractTitle||contractsById.get(m.contractId)?.title||'Missão registrada'" /><CardNews :game-id="game.id" :news-key="'operations.'+operationSection+':'+m.id" :label="m.contractTitle||'Missão'" /></h3>
+  <h3><GameLabel kind="mission" :code="m.contractType??contractsById.get(m.contractId)?.type" :label="m.contractTitle||contractsById.get(m.contractId)?.title||'Missão registrada'" /><CardNews v-if="operationSection==='history'" :game-id="game.id" :news-key="'operations.history:'+m.id" :label="m.contractTitle||'Missão'" /></h3>
  </div>
 </div>
 <div class="mission-progress-label"><strong>{{m.completedStages}} de {{m.totalStages}} etapas</strong><small>Início · {{dateAt(m.startedTurn)}}</small></div>

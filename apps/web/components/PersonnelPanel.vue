@@ -124,7 +124,6 @@ const leadershipLabel=(id:string)=>{const op=formation.value.operators.find((o:a
 async function refresh(){try{data.value=await $fetch(base()+'/personnel');return true}catch(e:any){error.value=e.data?.message||'Não foi possível carregar os operadores.';return false}}
 let historyRequest=0
 async function details(op:any,view:OperatorView='profile'){
- navigationNews.markRead(props.game.id,'operators.roster:'+op.id)
  const request=++historyRequest
  selected.value=op
  operatorView.value=view
@@ -226,7 +225,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
    </template>
    <div v-if="!showingSquads" class="personnel-grid compact-roster">
     <article v-for="o in group.operators" :key="o.id" data-action-card :id="'personnel-o-'+o.id" class="panel operator-card" :data-operator-level="Math.min(o.level,maximumOperatorLevel)">
-     <OperatorCardIdentity :person="o" :specialty="specs[o.specialization]" show-xp><CardNews :game-id="game.id" :news-key="'operators.roster:'+o.id" :label="o.name" /></OperatorCardIdentity>
+     <OperatorCardIdentity :person="o" :specialty="specs[o.specialization]" show-xp />
      <div class="roster-state">
       <StateBadge :status="o.availability" :label="o.employment?states[o.availability]||'Indisponível':o.lastEmployment?.status==='dismissed'?'Dispensado':'Vínculo encerrado'" />
       <span v-if="o.shakenTurns>0">Abalado · {{formatCampaignDuration(o.shakenTurns)}}</span>
@@ -324,7 +323,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
  </section>
  <section v-if="onlyCandidates" class="personnel-directory" aria-labelledby="personnel-candidates">
   <div class="recruitment-meta directory-heading">
-   <h2 id="personnel-candidates">Candidatos · {{candidates.length}} <NavigationBadge :status="navigationNews.status(game.id,'operators.recruitment')" /></h2>
+   <h2 id="personnel-candidates">Candidatos · {{candidates.length}}</h2>
    <small v-if="data.nextMarketTurn!=null">Ofertas até {{dateAt(data.nextMarketTurn)}}</small>
    <button v-if="comparison.length" type="button" class="secondary action-block" @click="comparisonOpen=true">Comparar ({{comparison.length}})</button>
   </div>
@@ -351,7 +350,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     </div>
     <div class="candidate-actions personnel-card-actions action-row">
      <button type="button" class="primary" :disabled="locked||!!c.scheduledOrderId||game.cashCents<c.signingBonusCents||data.employed>=data.capacity" @click="navigationNews.markRead(game.id,'operators.recruitment:'+c.id);run('/recruitment/hire',{candidateId:c.id})">{{c.scheduledOrderId?'Contratação agendada':'Agendar contratação'}}</button>
-     <button type="button" class="secondary compare-toggle" :disabled="comparison.length>=2&&!comparisonIds.includes(c.id)" :aria-pressed="comparisonIds.includes(c.id)" :aria-label="(comparisonIds.includes(c.id)?'Remover da comparação: ':'Comparar ')+c.name" @click="compareCandidate(c.id)">{{comparisonIds.includes(c.id)?'Selecionado':'Comparar'}}</button>
+     <button type="button" class="secondary compare-toggle" :disabled="comparison.length>=2&&!comparisonIds.includes(c.id)" :aria-pressed="comparisonIds.includes(c.id)" :aria-label="(comparisonIds.includes(c.id)?'Remover da comparação: ':'Comparar ')+c.name" @click="navigationNews.markRead(game.id,'operators.recruitment:'+c.id);compareCandidate(c.id)">{{comparisonIds.includes(c.id)?'Selecionado':'Comparar'}}</button>
     </div>
     <p v-if="!c.scheduledOrderId&&(data.employed>=data.capacity||game.cashCents<c.signingBonusCents)" class="form-hint">{{data.employed>=data.capacity?'Limite de vínculos atingido.':'Caixa insuficiente para o bônus.'}}</p>
     <PendingOrderNotice :orders="hireOrders(c.id)" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />

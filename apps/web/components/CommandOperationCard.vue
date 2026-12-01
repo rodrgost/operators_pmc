@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type {CommandOperation} from '../utils/commandOperations'
-const props=defineProps<{operation:CommandOperation;currentTurn:number;disabled:boolean;unread:boolean}>()
+const props=defineProps<{operation:CommandOperation;currentTurn:number;disabled:boolean}>()
 defineEmits<{open:[]}>()
 const remaining=computed(()=>Math.max(0,(props.operation.timing?.turn??props.currentTurn)-props.currentTurn))
 </script>
@@ -9,7 +9,7 @@ const remaining=computed(()=>Math.max(0,(props.operation.timing?.turn??props.cur
  <button class="command-operation-card command-plate" :data-tone="operation.tone" type="button" :disabled="disabled" @click="$emit('open')">
   <MissionThumbnail class="command-operation-thumb" :region-id="operation.regionId" :type="operation.type" />
   <span class="command-operation-info">
-   <strong>{{operation.title}} <NavigationBadge :status="unread?'new':''" /></strong>
+   <strong>{{operation.title}}</strong>
    <span class="command-operation-meta">
     <span v-if="operation.team||operation.region" class="command-operation-context">{{[operation.team,operation.region].filter(Boolean).join(' · ')}} · </span>
     <span class="command-operation-status">{{operation.status}}</span>
