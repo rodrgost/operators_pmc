@@ -364,7 +364,17 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     <datalist id="squad-name-options"><option v-for="suggestion in data.squadNameSuggestions||[]" :key="suggestion" :value="suggestion" /></datalist>
     <button v-if="data.squadNameSuggestions?.length" type="button" class="secondary" :disabled="locked" @click="suggestSquadName">Sugerir nome</button>
    </div>
-   <fieldset :disabled="locked"><legend>Membros · {{members.length}} / 6</legend><label v-for="o in available" :key="o.id" class="member-check"><input v-model="members" type="checkbox" :value="o.id" :disabled="!members.includes(o.id)&&(members.length>=6||assignedTeams.has(o.id))">{{o.name}} · {{assignedTeams.has(o.id)?'Já consta em '+assignedTeams.get(o.id):(data.operators.some((actual:any)=>actual.id===o.id)?states[o.availability]:'Contratação planejada')}}</label><p v-if="!available.length">Contrate operadores para formar uma equipe.</p></fieldset>
+   <fieldset :disabled="locked">
+    <legend>Membros · {{members.length}} / 6</legend>
+    <label v-for="o in available" :key="o.id" class="member-check">
+     <input v-model="members" type="checkbox" :value="o.id" :disabled="!members.includes(o.id)&&(members.length>=6||assignedTeams.has(o.id))">
+     <span class="squad-member-label">
+      {{o.name}} · {{specs[o.specialization] ?? 'Especialidade não informada'}} ·
+      {{assignedTeams.has(o.id)?'Já consta em '+assignedTeams.get(o.id):(data.operators.some((actual:any)=>actual.id===o.id)?states[o.availability]:'Contratação planejada')}}
+     </span>
+    </label>
+    <p v-if="!available.length">Contrate operadores para formar uma equipe.</p>
+   </fieldset>
    <label class="personnel-label">Líder titular<select v-model="leader" :disabled="locked"><option value="">Não designado</option><option v-for="id in members" :key="id" :value="id">{{leadershipLabel(id)}}</option></select></label>
    <details class="advanced-options"><summary>Diretrizes avançadas</summary><label class="personnel-label">Especialização (opcional)<select v-model="squadSpec" :disabled="locked"><option v-for="(label,key) in specs" :key="key" :value="key">{{label}}</option></select></label><label class="personnel-label">Substituto (opcional)<select v-model="deputy" :disabled="locked"><option value="">Não designado</option><option v-for="id in members.filter(id=>id!==leader)" :key="id" :value="id">{{leadershipLabel(id)}}</option></select></label><label class="personnel-label">Postura<select v-model="posture" :disabled="locked"><option value="cautious">Cautelosa</option><option value="balanced">Equilibrada</option><option value="aggressive">Agressiva</option></select></label><label class="personnel-label">Prioridade<select v-model="priority" :disabled="locked"><option value="objective">Objetivo</option><option value="team_safety">Segurança da equipe</option><option value="deadline">Prazo</option></select></label><label class="personnel-label">Tolerância a risco<select v-model="risk" :disabled="locked"><option value="low">Baixa</option><option value="medium">Média</option><option value="high">Alta</option></select></label><label class="personnel-label">Política de retirada<select v-model="withdrawal" :disabled="locked"><option value="conservative">Conservadora</option><option value="normal">Normal</option><option value="persistent">Persistente</option></select></label></details>
    <p v-if="members.length<2||!members.includes(leader)" class="form-hint">Para ficar pronta, a equipe precisa de pelo menos dois membros e um líder.</p>
@@ -439,6 +449,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .squad-name-field .secondary{min-height:48px;padding-inline:10px;font-size:var(--text-caption)}
 .squad-form fieldset{min-width:0;margin:0;padding:var(--space-1) var(--space-3)}
 .squad-form .member-check{padding-block:var(--space-1)}
+.squad-member-label{min-width:0;overflow-wrap:anywhere}
 .squad-form>.personnel-label,.squad-form>.advanced-options,.squad-form>.form-hint{margin:0}
 .squad-form .advanced-options .personnel-label{margin:var(--space-2) 0}
 .squad-editor-actions{display:flex;justify-content:flex-end;gap:var(--space-2)}
