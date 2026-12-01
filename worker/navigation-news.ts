@@ -1,3 +1,4 @@
+import {rules} from '../packages/rules/index.ts';
 import type {Database} from './persistence.ts';
 import {contractBoardFilter} from './operations.ts';
 export async function navigationNews(db:Database,id:string){
@@ -16,8 +17,8 @@ export async function navigationNews(db:Database,id:string){
   UNION ALL
   SELECT 'operations.history:'||id,ended_turn+1 FROM missions WHERE ended_turn IS NOT NULL
   UNION ALL
-  SELECT 'operators.recruitment:'||r.id,r.week*28+1 FROM online_recruitment r JOIN campaign g ON g.id=r.game_id
-   WHERE r.hired=0 AND r.week=g.current_turn/28
+  SELECT 'operators.recruitment:'||r.id,r.week*${rules.turnsPerMonth}+1 FROM online_recruitment r JOIN campaign g ON g.id=r.game_id
+   WHERE r.hired=0 AND r.week=g.current_turn/${rules.turnsPerMonth}
   UNION ALL
   SELECT CASE WHEN r.target_type='region' THEN 'world.regions.' ELSE 'contracts.' END
    ||r.target_id||'.intelligence:'||r.topic,MAX(r.collected_turn)+1

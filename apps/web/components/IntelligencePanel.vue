@@ -76,12 +76,12 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     <p v-if="data.operational.report.concern==='low'">Há pouco indício de ferimentos. Se precisar priorizar espaço, avalie levar apenas os kits exigidos.</p>
     <p v-else>Há indícios de {{data.operational.report.concern==='high'?'risco elevado':'risco moderado'}} de ferimentos. Considere reservar um kit médico em boas condições para reduzir a gravidade de eventuais lesões na execução. Um operador médico melhora o efeito do kit.</p>
     <details class="card-details"><summary>Ver detalhes do relatório</summary>
-     <p>Fonte · {{data.operational.report.funding==='contact'?'rede de contatos da sede':'consulta operacional avulsa'}}. Coleta em {{formatCampaignTurn(game,data.operational.report.collectedTurn,true)}}. Oferta de referência · turno {{data.operational.report.offerRevision}}.</p>
+     <p>Fonte · {{data.operational.report.funding==='contact'?'rede de contatos da sede':'consulta operacional avulsa'}}. Coleta em {{formatCampaignTurn(game,data.operational.report.collectedTurn,true)}}. Oferta de referência · {{formatCampaignTurn(game,data.operational.report.offerRevision)}}.</p>
     </details>
    </template>
    <p v-if="activeAnalysis('operational')" role="status">Relatório previsto para {{formatCampaignTurn(game,activeAnalysis('operational').dueTurn)}}{{activeAnalysis('operational').status==='scheduled'?' após confirmar o avanço.':'.'}}</p>
    <template v-else-if="data.operational.available&&(!data.operational.report||data.operational.report.stale)">
-    <p>O relatório avalia o risco de ferimentos e orienta a escolha de um kit médico. Entrega em um turno.</p>
+    <p>O relatório avalia o risco de ferimentos e orienta a escolha de um kit médico. Entrega em 1 dia.</p>
     <div class="personnel-actions">
      <button v-if="data.operational.contacts.remaining>0" type="button" class="secondary" :disabled="locked"
       @click="scheduleAnalysis('operational','contact')">Agendar com contato · {{data.operational.contacts.remaining}} de {{data.operational.contacts.total}}</button>

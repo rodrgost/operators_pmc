@@ -43,7 +43,7 @@ Criar partida; avançar tempo; visualizar mundo; recrutar operadores; montar equ
 
 ## 2.1 Tempo
 
-**[DECIDIDO]** 1 turno = 6 horas; 4 turnos/dia; 28 turnos/semana. Relógio do jogo deriva de `startDate + currentTurn * 6h`, sem depender do relógio do sistema. Turnos são inteiros monotônicos; operações e vencimentos referenciam números de turno.
+**[DECIDIDO]** 1 turno = 1 dia. Compromissos mensais seguem ciclos de 28 dias de campanha. A Agenda agrupa datas em semanas de sete dias. Campanhas novas avançam um dia a partir da data inicial. Campanhas existentes mantêm a data e o histórico até a transição e avançam um dia por turno a partir dela. Turnos são inteiros monotônicos; operações e vencimentos referenciam números de turno.
 
 **[DECIDIDO]** Avanço manual individual ou em lote; **[PROPOSTO]** 1 a 28 turnos por solicitação. Um lote executa a mesma rotina de um turno N vezes, jamais multiplica efeitos agregados. Eventos informativos não interrompem; eventos importantes interrompem conforme preferência; decisões críticas obrigatórias interrompem ao final do turno de criação. A decisão pode permanecer pendente e, em avanço posterior, aplicar `fallbackAction` ao chegar ao prazo.
 
@@ -57,7 +57,7 @@ Definir sem ambiguidades o intervalo de processamento: uma chamada iniciada em `
 4. Processar etapas das missões já ativas, usando o estado disponível neste turno.
 5. Aplicar consequências de missão: saúde, fadiga, moral, equipamento, reputação, relações, regiões e relatórios.
 6. Processar atividades de treinamento, descanso, enfermaria, manutenção e reposição elegíveis neste turno.
-7. Processar finanças, marcos contratuais e fechamento semanal se `turn % 28 === 0`.
+7. Processar finanças, marcos contratuais e fechamento mensal se `turn % 28 === 0`.
 8. Atualizar oferta comercial e emergente de contratos; os contratos gerados ficam disponíveis **após** a conclusão deste turno.
 9. Atualizar inteligência/expiração de conhecimento, construir resumo, persistir eventos, estado e versão atomicamente.
 10. Após commit, avaliar interrupção e decidir se o lote continua.
@@ -122,7 +122,7 @@ Rivais possuem capacidade, orçamento, reputação, especializações e missões
 
 ## 4.2 Recrutamento
 
-**[DECIDIDO]** Mercado renova semanalmente (28 turnos), com qualidade dos candidatos influenciada por reputação. Faixas ilustrativas de salário semanal: novatos nível 1–2 `$400–900`; veteranos 3–6 `$1.200–3.000`; elites 7–10 `$3.200–6.000`. Recrutamento deve respeitar capacidade administrativa, caixa e disponibilidade de candidatos.
+**[DECIDIDO]** Mercado renova a cada ciclo mensal de 28 dias, com qualidade dos candidatos influenciada por reputação. Faixas ilustrativas de salário mensal: novatos nível 1–2 `$400–900`; veteranos 3–6 `$1.200–3.000`; elites 7–10 `$3.200–6.000`. Recrutamento deve respeitar capacidade administrativa, caixa e disponibilidade de candidatos.
 
 ---
 
@@ -209,7 +209,7 @@ Efeitos dependem da etapa, especialização do operador, qualidade, condição e
 
 # 9. Sede modular
 
-**[DECIDIDO]** Uma sede, sem mapa de construção, cinco módulos com níveis 1–5, melhorias sequenciais, custo de investimento, prazo em turnos e manutenção semanal. Construção preserva a capacidade antiga até conclusão.
+**[DECIDIDO]** Uma sede, sem mapa de construção, cinco módulos com níveis 1–5, melhorias sequenciais, custo de investimento, prazo em turnos e manutenção mensal. Construção preserva a capacidade antiga até conclusão.
 
 | Módulo | Responsabilidade | Capacidades ilustrativas por nível 1→5 |
 |---|---|---|
@@ -219,7 +219,7 @@ Efeitos dependem da etapa, especialização do operador, qualidade, condição e
 | Operações | Missões simultâneas | 1,2,3,4,6 |
 | Administração | Capacidade de pessoal e eficiência | operadores 12,20,30,45,65 |
 
-**[PROPOSTO]** Treinamento ocupa operador e vaga, gera progresso acumulado por atributo com retornos decrescentes e pode ser interrompido preservando progresso. Descanso recupera fadiga; enfermaria recupera saúde e respeita duração mínima de ferimentos graves; moral é separada. Depósito usa unidades de carga; retorno acima da capacidade pode gerar armazenagem temporária onerosa. Administração não concede reputação gratuita. Custos semanais em turnos múltiplos de 28. Inadimplência gera consequências progressivas, não corrupção do estado.
+**[PROPOSTO]** Treinamento ocupa operador e vaga, gera progresso acumulado por atributo com retornos decrescentes e pode ser interrompido preservando progresso. Descanso recupera fadiga; enfermaria recupera saúde e respeita duração mínima de ferimentos graves; moral é separada. Depósito usa unidades de carga; retorno acima da capacidade pode gerar armazenagem temporária onerosa. Administração não concede reputação gratuita. Custos mensais em turnos múltiplos de 28. Inadimplência gera consequências progressivas, não corrupção do estado.
 
 **[ATENÇÃO]** O exemplo anterior de custo do Centro de Operações indicava nível 1 `$1.500/semana`, enquanto outro exemplo de custo consolidado usava valor diferente. O balanceamento definitivo deve ter **uma única tabela fonte**; não copiar ambos como regras.
 
@@ -227,7 +227,7 @@ Efeitos dependem da etapa, especialização do operador, qualidade, condição e
 
 # 10. Economia, reputação e relações
 
-**[DECIDIDO]** Caixa em USD, razão financeira detalhada, receitas de adiantamento/marcos/conclusão, bônus, despesas de salários semanais, infraestrutura, compras, treinamento, manutenção, tratamento, viagens e suprimentos. Reputação global 0–100 afeta candidatos, clientes e mercado. Relações com organizações -100 a +100 afetam contratos e consequências.
+**[DECIDIDO]** Caixa em USD, razão financeira detalhada, receitas de adiantamento/marcos/conclusão, bônus, despesas de salários mensais, infraestrutura, compras, treinamento, manutenção, tratamento, viagens e suprimentos. Reputação global 0–100 afeta candidatos, clientes e mercado. Relações com organizações -100 a +100 afetam contratos e consequências.
 
 **[PROPOSTO]** Valores monetários como inteiros em centavos (`amountCents`), nunca float; cada lançamento tem `entryType`, `sourceType`, `sourceId`, `turn`, `amountCents`, `balanceAfterCents` ou saldo derivado. Lançamentos de débito/crédito devem ser únicos por evento financeiro, evitando pagamento duplicado. Ações com custo exigem caixa suficiente, salvo regra explícita de inadimplência de despesas automáticas.
 
@@ -261,7 +261,7 @@ Efeitos dependem da etapa, especialização do operador, qualidade, condição e
 | `rival_pmcs` | id, game_id, organization_id, capacity, budget_cents, reputation, specialization_json | Simulação agregada |
 | `operators` | id, game_id, name, level, xp, attributes_json, conditions_json, specialization, traits_json, status | Campos validados |
 | `employment_contracts` | id, game_id, operator_id, salary_cents, start_turn, end_turn, signing_bonus_cents, status | Histórico e renovações |
-| `recruitment_candidates` | id, game_id, generated_turn, expires_turn, profile_json, offer_json | Mercado semanal |
+| `recruitment_candidates` | id, game_id, generated_turn, expires_turn, profile_json, offer_json | Mercado mensal |
 | `squads` | id, game_id, name, leader_id, deputy_id, default_directives_json, status | Identidade permanente |
 | `squad_members` | squad_id, operator_id, joined_turn, left_turn | Histórico de composição; no máximo uma equipe permanente ativa por operador [PROPOSTO] |
 | `operator_familiarity` | game_id, operator_low_id, operator_high_id, score | Par canônico, 0..100 |
@@ -463,7 +463,7 @@ O estado real (`difficulty`, `risk`, facções ocultas, sorteios futuros) deve f
 3. **Operadores:** lista, ficha, recrutamento, equipes permanentes, reforços, treinamento, recuperação e disponibilidade.
 4. **Contratos:** catálogo com filtros; detalhes, contexto, estimativas de inteligência, planejamento, seleção de equipe/kits/diretrizes, consequências possíveis.
 5. **Operações:** andamento por etapas, líder, composição, recursos, relatórios, decisões críticas, retirada e resultados.
-6. **Finanças:** caixa, receitas/despesas, salários, manutenção semanal, ledger e projeções.
+6. **Finanças:** caixa, receitas/despesas, salários, manutenção mensal, ledger e projeções.
 
 **[PROPOSTO]** Acesso a **Sede** e **Logística** como abas/subseções de Visão geral ou Operadores no MVP, evitando aumentar excessivamente o menu. Sede: módulos, vagas, melhorias e manutenção. Logística: catálogo, estoque, compras, reparos e suprimentos. Inteligência integrada a Mundo/Contratos/Operações, sem menu próprio obrigatório.
 
@@ -506,13 +506,13 @@ Carregando, vazio, indisponível, bloqueado por regra, confirmação de custo, c
 - [ ] Decisão crítica surgindo no 3º turno interrompe lote nesse turno.
 - [ ] Retentar mesmo `requestId` não avança novamente.
 - [ ] Falha no turno 17 de lote preserva exatamente 16 turnos confirmados.
-- [ ] Fechamento semanal em turno 28 executa uma única vez.
+- [ ] Fechamento mensal em turno 28 executa uma única vez.
 - [ ] Reiniciar servidor permite continuar a partida.
 
 ## 16.2 Operadores/equipes
 
 - [ ] Recrutar reduz caixa, cria vínculo e respeita limite administrativo.
-- [ ] Mercado renova a cada 28 turnos.
+- [ ] Mercado renova a cada 28 dias.
 - [ ] Operador em missão não pode ser usado em outra missão ou atividade.
 - [ ] Reforço não altera vínculo permanente; retorna à reserva ao encerrar.
 - [ ] Líder ausente é substituído por substituto apto ou requer designação válida.
@@ -566,7 +566,7 @@ Carregando, vazio, indisponível, bloqueado por regra, confirmação de custo, c
 
 ## Fase 2 — Operadores, recrutamento e equipes
 
-**Entregáveis:** ficha, mercado semanal, contratos de trabalho, salários, estados de disponibilidade, equipes permanentes, líderes, reforços, familiaridade, validações. **Aceite:** impossível duplicar operador em missão/atividade.
+**Entregáveis:** ficha, mercado mensal, contratos de trabalho, salários, estados de disponibilidade, equipes permanentes, líderes, reforços, familiaridade, validações. **Aceite:** impossível duplicar operador em missão/atividade.
 
 ## Fase 3 — Contratos e missões autônomas
 
@@ -586,7 +586,7 @@ Carregando, vazio, indisponível, bloqueado por regra, confirmação de custo, c
 
 ## Fase 7 — UX, balanceamento e qualidade
 
-**Entregáveis:** seis áreas integradas, telas de sede/logística, resumo de lote, filtros, decisões, histórico, mobile, ajustes de economia, simulações longas e regressão. **Aceite:** campanha de pelo menos 12 semanas (336 turnos) sem inconsistências, bloqueios ou economia obviamente quebrada.
+**Entregáveis:** seis áreas integradas, telas de sede/logística, resumo de lote, filtros, decisões, histórico, mobile, ajustes de economia, simulações longas e regressão. **Aceite:** campanha de pelo menos 12 ciclos mensais (336 dias) sem inconsistências, bloqueios ou economia obviamente quebrada.
 
 ### Ordem de dependências
 

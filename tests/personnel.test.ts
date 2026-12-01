@@ -81,7 +81,7 @@ it('pessoal: salário segue após o prazo legado e a dispensa encerra novas cobr
   const result=await s.call(url,command);
   expect(result.data).toMatchObject({action:'dismiss',operatorId:op.id,currentTurn:112});
   expect((await s.call(url,command)).data).toEqual(result.data);
-  expect(await view(s)).toMatchObject({employed:0,weeklySalaryCents:0,operators:[{employment:null,lastEmployment:{status:'dismissed'}}]});
+  expect(await view(s)).toMatchObject({employed:0,monthlySalaryCents:0,operators:[{employment:null,lastEmployment:{status:'dismissed'}}]});
   await advance(s,28,'after-dismiss');
   expect((await s.call(s.path+'/finances/ledger')).data.filter((e:any)=>e.entryType==='salary_payment')).toHaveLength(4);
  }finally{s.db.close()}

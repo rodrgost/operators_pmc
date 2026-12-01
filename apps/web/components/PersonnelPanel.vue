@@ -173,7 +173,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
  <ActionFeedback :target="feedbackTarget" section="operators" :turn="game.currentTurn" v-model:error="error" v-model:notice="notice" />
  <div v-if="pending&&!busy" class="panel"><p>Há um comando aguardando confirmação. Repetir consulta a mesma solicitação.</p><button class="primary action-block" @click="run(pending.path,pending.body,pending.method)">Repetir comando</button></div>
  <p v-if="data.arrearsCents" class="debit">Em atraso: {{money(data.arrearsCents)}}</p>
- <div v-if="data.capacity!=null" class="personnel-summary"><span>{{data.employed}} / {{data.capacity}} vínculos ativos</span><span>{{money(data.weeklySalaryCents)}} / semana</span></div>
+ <div v-if="data.capacity!=null" class="personnel-summary"><span>{{data.employed}} / {{data.capacity}} vínculos ativos</span><span>{{money(data.monthlySalaryCents)}} / mês</span></div>
  <details v-if="!showingSquads" class="card-list-options">
   <summary>Busca e filtros <small v-if="search.trim()||specialty">Filtros ativos</small></summary>
  <div class="recruitment-toolbar personnel-toolbar">
@@ -261,7 +261,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
        <OperatorCardIdentity :person="o" :specialty="specs[o.specialization]" show-xp />
        <template v-if="operatorView==='profile'">
         <PendingOrderNotice :orders="scheduled(o.id)" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
-        <p v-if="o.employment">{{money(o.employment.salary_cents)}} / semana · próximo salário {{dateAt(o.employment.next_pay_turn)}}<br>Vínculo por prazo indeterminado</p>
+        <p v-if="o.employment">{{money(o.employment.salary_cents)}} / mês · próximo salário {{dateAt(o.employment.next_pay_turn)}}<br>Vínculo por prazo indeterminado</p>
         <p v-if="o.reservation&&o.reservation.kind!=='mission'">{{activityLabels[o.reservation.kind]}} · conclusão prevista para {{dateAt(o.reservation.end_turn)}}</p>
         <div class="action-row">
          <button v-for="option in operatorOptions" :key="option" type="button" class="secondary" :disabled="locked" @click="details(o,option)">{{actionLabels[option]}}</button>
@@ -327,14 +327,14 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
    <small v-if="data.nextMarketTurn!=null">Ofertas até {{dateAt(data.nextMarketTurn)}}</small>
    <button v-if="comparison.length" type="button" class="secondary action-block" @click="comparisonOpen=true">Comparar ({{comparison.length}})</button>
   </div>
-  <FocusDialog v-if="comparisonOpen&&comparison.length" title="Comparar operadores" @close="comparisonOpen=false"><section class="panel candidate-comparison" aria-label="Comparação de operadores"><div class="panel-heading"><h3>Comparar operadores</h3><button class="secondary" @click="comparisonIds=[];comparisonOpen=false">Limpar</button></div><p v-if="comparison.length===1">Selecione mais um candidato para comparar lado a lado.</p><div class="comparison-row comparison-heading"><span>Perfil</span><strong v-for="c in comparison" :key="c.id">{{c.name}}<small>{{specs[c.specialization]}} · nível {{c.level}}</small></strong></div><div class="comparison-row"><span>Salário / semana</span><strong v-for="c in comparison" :key="c.id">{{money(c.salaryCents)}}</strong></div><div class="comparison-row"><span>Bônus inicial</span><strong v-for="c in comparison" :key="c.id">{{money(c.signingBonusCents)}}</strong></div><div v-for="(label,key) in labels" :key="key" class="comparison-row"><span>{{label}}</span><strong v-for="c in comparison" :key="c.id">{{c.attributes[key]}}</strong></div></section></FocusDialog>
+  <FocusDialog v-if="comparisonOpen&&comparison.length" title="Comparar operadores" @close="comparisonOpen=false"><section class="panel candidate-comparison" aria-label="Comparação de operadores"><div class="panel-heading"><h3>Comparar operadores</h3><button class="secondary" @click="comparisonIds=[];comparisonOpen=false">Limpar</button></div><p v-if="comparison.length===1">Selecione mais um candidato para comparar lado a lado.</p><div class="comparison-row comparison-heading"><span>Perfil</span><strong v-for="c in comparison" :key="c.id">{{c.name}}<small>{{specs[c.specialization]}} · nível {{c.level}}</small></strong></div><div class="comparison-row"><span>Salário / mês</span><strong v-for="c in comparison" :key="c.id">{{money(c.salaryCents)}}</strong></div><div class="comparison-row"><span>Bônus inicial</span><strong v-for="c in comparison" :key="c.id">{{money(c.signingBonusCents)}}</strong></div><div v-for="(label,key) in labels" :key="key" class="comparison-row"><span>{{label}}</span><strong v-for="c in comparison" :key="c.id">{{c.attributes[key]}}</strong></div></section></FocusDialog>
   <p v-if="data.candidates.length&&!candidates.length" class="empty">Nenhum candidato encontrado. <button type="button" class="secondary action-block" @click="search='';specialty=''">Limpar filtros</button></p>
-  <p v-if="!data.candidates.length" class="empty">O mercado renova no próximo fechamento semanal.</p>
+  <p v-if="!data.candidates.length" class="empty">O mercado renova no próximo fechamento mensal.</p>
   <div class="personnel-grid compact-candidates">
    <article v-for="c in candidates" :key="c.id" data-action-card :id="'personnel-c-'+c.id" class="panel operator-card" :data-operator-level="Math.min(c.level,maximumOperatorLevel)">
     <OperatorCardIdentity :person="c" :specialty="specs[c.specialization]"><CardNews :game-id="game.id" :news-key="'operators.recruitment:'+c.id" :label="c.name" /></OperatorCardIdentity>
     <div class="candidate-facts">
-     <span><small>Salário semanal</small><strong>{{money(c.salaryCents)}}</strong></span>
+     <span><small>Salário mensal</small><strong>{{money(c.salaryCents)}}</strong></span>
      <span><small>Bônus inicial</small><strong>{{money(c.signingBonusCents)}}</strong></span>
      <span v-if="fitWeights.length"><small>Adequação à missão</small><strong>{{missionFitScore(fitWeights,c.attributes)}}/100</strong></span>
     </div>

@@ -4,8 +4,13 @@ const weekday = new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC', weekday: 'sh
 const month = new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC', month: 'short' })
 const dayMs = 86_400_000
 
-export function campaignTimeAt(date: string, currentTurn: number, targetTurn: number) {
- return new Date(Date.parse(date) + (targetTurn - currentTurn) * rules.hoursPerTurn * 3_600_000)
+function elapsedHours(turn: number, dailyFromTurn: number) {
+ const legacyTurns = Math.min(turn, dailyFromTurn)
+ return legacyTurns * 6 + (turn - legacyTurns) * rules.hoursPerTurn
+}
+
+export function campaignTimeAt(date: string, currentTurn: number, targetTurn: number, dailyFromTurn = 0) {
+ return new Date(Date.parse(date) + (elapsedHours(targetTurn, dailyFromTurn) - elapsedHours(currentTurn, dailyFromTurn)) * 3_600_000)
 }
 
 export function campaignDay(date: Date) {
@@ -27,7 +32,7 @@ export function normalizeSavedClock(text?:string) {
 
 export function campaignDateTime(date: Date, includeYear = false) {
  if (!Number.isFinite(date.getTime())) return 'Data indisponível'
- return `${campaignDay(date)}${includeYear ? ' ' + date.getUTCFullYear() : ''} · ${campaignHour(date)}`
+ return campaignDay(date) + (includeYear ? ' ' + date.getUTCFullYear() : '')
 }
 
 export function campaignDayOffset(date: Date, today: Date) {
@@ -36,9 +41,5 @@ export function campaignDayOffset(date: Date, today: Date) {
 
 export function campaignDuration(turns: number) {
  if (turns === rules.turnsPerWeek) return '1 semana'
- const hours = turns * rules.hoursPerTurn
- const days = Math.floor(hours / 24)
- const remainder = hours % 24
- if (!days) return hours + 'h'
- return days + (days === 1 ? ' dia' : ' dias') + (remainder ? ' e ' + remainder + 'h' : '')
+ return turns + (turns === 1 ? ' dia' : ' dias')
 }

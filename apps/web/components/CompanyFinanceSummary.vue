@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { campaignDateTime } from '../../../packages/rules/campaign-time'
+import { rules } from '../../../packages/rules'
+import { campaignDateTime, campaignTimeAt } from '../../../packages/rules/campaign-time'
 import { bankHistory, bankLedgerNewest, bankSchedule, bankSpending, type BankForecast, type BankLedgerEntry } from '../utils/companyBank'
 
 const props = defineProps<{
- game: { name: string; currentTurn: number; cashCents: number; reputation: number; status: string; date: string }
+ game: { name: string; currentTurn: number; cashCents: number; reputation: number; status: string; date: string; dailyFromTurn?: number }
  command: {
   advanceForecasts?: BankForecast[]
-  finance?: { weeklyTotalCents: number; runwayWeeks: number | null; totalArrearsCents: number }
+  finance?: { monthlyTotalCents: number; runwayMonths: number | null; totalArrearsCents: number }
   planningError?: string | null
  } | null
  operations: { contracts?: { id: string; title: string; rewardCents: number }[]; missions?: { id: string; contractId: string; status: string; advanceCents: number }[] }
@@ -41,22 +42,26 @@ const total = computed(() => spending.value.reduce((sum, category) => sum + cate
 const formatter = new Intl.NumberFormat('pt-BR', { style:'currency', currency:'USD' })
 const money = (cents: number) => formatter.format(cents / 100)
 const signed = (cents: number) => (cents > 0 ? '+' : '') + money(cents)
+const chartDate = new Intl.DateTimeFormat('pt-BR', { day:'2-digit', month:'2-digit', timeZone:'UTC' })
+const timeAt = (turn: number) => campaignTimeAt(props.game.date, props.game.currentTurn, turn, props.game.dailyFromTurn)
+const chartDateAt = (turn: number) => chartDate.format(timeAt(turn))
 const chart = computed(() => {
  const past = bankHistory(props.ledger, props.game.currentTurn, props.game.cashCents)
  const future = [past.at(-1)!, ...forecast.value.map(point => ({ turn:point.throughTurn, balance:point.cashAfterObligationsCents }))]
  const start = past[0].turn
- const end = Math.max(start + 1, future.at(-1)!.turn)
+ const startTime = timeAt(start).getTime()
+ const span = Math.max(1, timeAt(future.at(-1)!.turn).getTime() - startTime)
  const values = [...past, ...future].map(point => point.balance)
  const low = Math.min(0, ...values)
  const high = Math.max(100, ...values)
- const x = (turn: number) => 44 + (turn - start) * 272 / (end - start)
+ const x = (turn: number) => 44 + (timeAt(turn).getTime() - startTime) * 272 / span
  const y = (balance: number) => 14 + (high - balance) * 78 / (high - low)
  const trace = (points: typeof past) => points.map(point => `${x(point.turn)},${y(point.balance)}`).join(' ')
  const short = new Intl.NumberFormat('pt-BR', { notation:'compact', maximumFractionDigits:1 })
  const ticks = [...new Set([high, 0, low])].filter(value => value !== 0 || (high - low > 0 && (y(0) - y(high) >= 14) && (low === 0 || y(low) - y(0) >= 14)))
  return {
   past:trace(past), future:trace(future), ticks:ticks.map(balance => ({ y:y(balance), label:short.format(balance / 100) })),
-  zero:y(0), currentX:x(props.game.currentTurn), currentY:y(props.game.cashCents), start, end,
+  zero:y(0), currentX:x(props.game.currentTurn), currentY:y(props.game.cashCents), start,
  }
 })
 function showDue(){
@@ -79,7 +84,7 @@ onBeforeUnmount(() => dialog.value?.close())
   <div class="bank-balance">
    <span>Saldo disponível</span>
    <strong>{{money(game.cashCents)}}</strong>
-   <span>Turno {{game.currentTurn}}</span>
+   <span>{{formatCampaignTurn(game,game.currentTurn)}}</span>
   </div>
   <nav class="bank-tabs" aria-label="Conta empresarial">
    <button type="button" :aria-pressed="section!=='ledger'" aria-controls="vertice-summary" @click="section='summary'">Resumo</button>
@@ -88,12 +93,12 @@ onBeforeUnmount(() => dialog.value?.close())
   <div ref="body" class="bank-body">
    <section v-show="section!=='ledger'" id="vertice-summary" aria-label="Resumo financeiro">
     <button v-if="nextBill" type="button" class="bank-due" @click="showDue">
-     <span><strong>{{nextBill.title==='Salários'?'Próxima folha':nextBill.title}}</strong><small>Turno {{nextBill.turn}} · {{formatCampaignTurn(game,nextBill.turn)}}</small></span>
+     <span><strong>{{nextBill.title==='Salários'?'Próxima folha':nextBill.title}}</strong><small>{{formatCampaignTurn(game,nextBill.turn)}}</small></span>
      <strong>{{money(-nextBill.amount)}}</strong><span aria-hidden="true">›</span>
     </button>
     <div class="bank-heading"><h3>Evolução do caixa</h3><small>USD</small></div>
     <svg class="bank-plot" viewBox="0 0 330 120" role="img" aria-labelledby="vertice-chart-title">
-     <title id="vertice-chart-title">Saldo disponível de {{money(game.cashCents)}} no turno {{game.currentTurn}}<template v-if="last">. Previsão de {{money(last.cashAfterObligationsCents)}} no turno {{last.throughTurn}}</template>.</title>
+     <title id="vertice-chart-title">Saldo disponível de {{money(game.cashCents)}} em {{formatCampaignTurn(game,game.currentTurn)}}<template v-if="last">. Previsão de {{money(last.cashAfterObligationsCents)}} em {{formatCampaignTurn(game,last.throughTurn)}}</template>.</title>
      <line x1="44" x2="316" :y1="chart.zero" :y2="chart.zero" class="chart-zero"/>
      <g v-for="tick in chart.ticks" :key="tick.y">
       <line x1="44" x2="316" :y1="tick.y" :y2="tick.y" class="chart-grid"/>
@@ -103,21 +108,21 @@ onBeforeUnmount(() => dialog.value?.close())
      <polyline :points="chart.past"/>
      <polyline v-if="last" :points="chart.future" class="forecast-line"/>
      <circle :cx="chart.currentX" :cy="chart.currentY" r="4"/>
-     <text v-if="chart.currentX>101" x="44" y="113">T{{chart.start}}</text>
-     <text v-if="last" :x="chart.currentX" y="113" :text-anchor="chart.currentX===44?'start':'middle'">T{{game.currentTurn}} · atual</text>
-     <text x="316" y="113" text-anchor="end">T{{last?.throughTurn??game.currentTurn}}{{last?'':' · atual'}}</text>
+     <text v-if="chart.currentX>101" x="44" y="113">{{chartDateAt(chart.start)}}</text>
+     <text v-if="last" :x="chart.currentX" y="113" :text-anchor="chart.currentX===44?'start':'middle'">Hoje</text>
+     <text x="316" y="113" text-anchor="end">{{last?chartDateAt(last.throughTurn):'Hoje'}}</text>
     </svg>
     <div class="bank-legend"><span><i aria-hidden="true"/> Realizado</span><span v-if="last"><i class="forecast-key" aria-hidden="true"/> Previsão</span></div>
-    <p v-if="shortfall" class="bank-warning">Faltam {{money(-shortfall.cashAfterObligationsCents)}} no turno {{shortfall.throughTurn}}.</p>
+    <p v-if="shortfall" class="bank-warning">Faltam {{money(-shortfall.cashAfterObligationsCents)}} em {{formatCampaignTurn(game,shortfall.throughTurn)}}.</p>
     <p v-else-if="game.status==='financial_crisis'" class="bank-warning">Atenção financeira. Revise os compromissos da companhia.</p>
-    <p v-if="last" class="bank-projection">Saldo previsto no turno {{last.throughTurn}} <strong>{{money(last.cashAfterObligationsCents)}}</strong></p>
+    <p v-if="last" class="bank-projection">Saldo previsto em {{formatCampaignTurn(game,last.throughTurn)}} <strong>{{money(last.cashAfterObligationsCents)}}</strong></p>
     <p v-else class="bank-note">{{command?.planningError || 'Previsão indisponível.'}}</p>
     <small v-if="last">Inclui dívidas, compromissos conhecidos e ordens pendentes. Receitas incertas de missões ficam fora da previsão.</small>
     <details v-if="command?.finance || alerts.length" class="bank-details">
      <summary>Detalhes financeiros</summary>
      <dl v-if="command?.finance">
-      <div class="bank-row"><dt>Despesa semanal atual</dt><dd>{{money(command.finance.weeklyTotalCents)}}</dd></div>
-      <div class="bank-row"><dt>Autonomia estimada</dt><dd>{{command.finance.runwayWeeks===null?'Sem despesas semanais':command.finance.runwayWeeks===0?'Menos de uma semana':formatCampaignDuration(command.finance.runwayWeeks*28)}}</dd></div>
+      <div class="bank-row"><dt>Despesa mensal atual</dt><dd>{{money(command.finance.monthlyTotalCents)}}</dd></div>
+      <div class="bank-row"><dt>Autonomia estimada</dt><dd>{{command.finance.runwayMonths===null?'Sem despesas mensais':command.finance.runwayMonths===0?'Menos de um mês':command.finance.runwayMonths+(command.finance.runwayMonths===1?' mês':' meses')}}</dd></div>
       <div v-if="command.finance.totalArrearsCents" class="bank-row"><dt>Em atraso</dt><dd>{{money(command.finance.totalArrearsCents)}}</dd></div>
       <div class="bank-row"><dt>Reputação</dt><dd>{{game.reputation}} / 100</dd></div>
      </dl>
@@ -135,7 +140,7 @@ onBeforeUnmount(() => dialog.value?.close())
       <h3>{{period==='past'?'Despesas pagas':'Saídas previstas'}}</h3>
       <strong v-if="period==='past'||last">{{money(total)}}</strong>
      </div>
-     <small>{{period==='past'?'Durante toda a campanha':'Próximos 28 turnos'}}</small>
+     <small>{{period==='past'?'Durante toda a campanha':'Próximos '+rules.maxBatch+' dias'}}</small>
      <div v-if="spending.length" class="bank-bar" aria-hidden="true">
       <span v-for="category in spending" :key="category.id" :style="{flexBasis:category.share+'%',background:category.color}"/>
      </div>
@@ -157,7 +162,7 @@ onBeforeUnmount(() => dialog.value?.close())
     <p v-else-if="period==='past'" class="bank-note">Nenhuma movimentação confirmada.</p>
     <dl v-else>
      <div v-for="entry in schedule.entries" :id="entry===nextBill?'vertice-next-payment':undefined" :key="entry.turn+':'+entry.title" :tabindex="entry===nextBill?-1:undefined" class="bank-row bank-entry">
-      <dt>{{entry.title}}<small>Turno {{entry.turn}} · {{formatCampaignTurn(game,entry.turn)}}</small></dt>
+      <dt>{{entry.title}}<small>{{formatCampaignTurn(game,entry.turn)}}</small></dt>
       <dd :class="{ 'bank-credit': entry.amount>0 }">{{signed(entry.amount)}}</dd>
      </div>
     </dl>

@@ -57,7 +57,7 @@ it('sede: progressão acumulada melhora atributo e respeita capacidade administr
 
 it('logística: ativação preserva missão enviada antes de exigir kits',async()=>{const s=await fixture(undefined,false);try{const formation=await crew(s),c=(await s.call(s.path+'/contracts')).data.find((c:any)=>c.type==='security');s.db.prepare('UPDATE online_contracts SET difficulty=1,risk=1 WHERE id=?').run(c.id);await s.action('/contracts/'+c.id+'/accept','accept');const started=await s.action('/contracts/'+c.id+'/start','start',formation.plan);expect(started.status).toBe(201);expect((await s.call(s.path+'/logistics')).status).toBe(200);expect((await s.advance(4,'finish')).data.status).toBe('completed');expect((await s.call(s.path+'/missions/'+started.data.missionId)).data.status).toBe('completed');expect((await s.view()).inventory).toHaveLength(0);}finally{s.db.close()}});
 
-it('inteligência da sede cresce no meio da semana e renova a rede no fechamento',async()=>{
+it('inteligência da sede cresce no meio do mês e renova a rede no fechamento',async()=>{
  const s=await fixture();
  try{
   expect((await s.view()).intelligenceContacts).toEqual({total:0,remaining:0,renewalTurn:28});
@@ -86,11 +86,11 @@ it('save antigo abre a sede e instala Inteligência sem alterar os módulos exis
   s.db.prepare("DELETE FROM online_hq_modules WHERE game_id=? AND type='intelligence'").run(s.g.id);
   s.db.prepare("UPDATE online_hq_modules SET level=3,target_level=4,due_turn=22 WHERE game_id=? AND type='depot'").run(s.g.id);
   const before=(await s.view()).modules;
-  expect(before.find((module:any)=>module.type==='intelligence')).toMatchObject({level:0,capacity:0,weeklyCostCents:0});
+  expect(before.find((module:any)=>module.type==='intelligence')).toMatchObject({level:0,capacity:0,monthlyCostCents:0});
   expect((await s.action('/headquarters/modules/intelligence/upgrade','legacy-intelligence')).status).toBe(200);
   await s.advance(4,'finish-legacy-intelligence');
   const after=(await s.view()).modules;
-  expect(after.find((module:any)=>module.type==='intelligence')).toMatchObject({level:1,capacity:2,weeklyCostCents:37500});
+  expect(after.find((module:any)=>module.type==='intelligence')).toMatchObject({level:1,capacity:2,monthlyCostCents:37500});
   expect(after.find((module:any)=>module.type==='depot')).toEqual(before.find((module:any)=>module.type==='depot'));
  }finally{s.db.close();}
 });

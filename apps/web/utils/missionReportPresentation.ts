@@ -60,7 +60,7 @@ export function missionStageReason(report: {
  switch(rolledOutcome){
   case 'success': return 'A capacidade da equipe atingiu a exigência da etapa.'
   case 'partial': return 'A capacidade da equipe ficou abaixo do necessário para cumprir toda a etapa.'
-  case 'delay': return 'A capacidade ficou abaixo do necessário e a etapa precisou de mais um turno.'
+ case 'delay': return 'A capacidade ficou abaixo do necessário e a etapa precisou de mais um dia.'
   case 'failure': return 'A equipe ficou abaixo do necessário para concluir a etapa ou tentar novamente.'
   default: return ''
  }

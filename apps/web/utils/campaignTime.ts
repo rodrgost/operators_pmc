@@ -1,7 +1,7 @@
 import {campaignDateTime,campaignDayOffset,campaignDuration,campaignTimeAt} from '../../../packages/rules/campaign-time.ts'
 import {rules} from '../../../packages/rules/index.ts'
 
-type CampaignClock = {date:string;currentTurn:number}
+type CampaignClock = {date:string;currentTurn:number;dailyFromTurn?:number}
 
 export function campaignAgendaWeek<T extends {dueTurn:number}>(game:CampaignClock,items:T[],weeksAhead:number) {
  const today=new Date(game.date)
@@ -15,7 +15,7 @@ export function campaignAgendaWeek<T extends {dueTurn:number}>(game:CampaignCloc
   return {date,isToday:offset===0,items:[] as T[]}
  })
  for(const item of [...items].sort((a,b)=>a.dueTurn-b.dueTurn)){
-  const date=campaignTimeAt(game.date,game.currentTurn,item.dueTurn)
+  const date=campaignTimeAt(game.date,game.currentTurn,item.dueTurn,game.dailyFromTurn)
   const index=campaignDayOffset(date,today)-firstDay
   days[index]?.items.push(item)
  }
@@ -24,12 +24,22 @@ export function campaignAgendaWeek<T extends {dueTurn:number}>(game:CampaignCloc
 
 export function formatCampaignTurn(game:CampaignClock,turn:number|null|undefined,includeYear=false) {
  if(turn==null)return 'Data indisponível'
- const time=campaignTimeAt(game.date,game.currentTurn,turn)
+ const time=campaignTimeAt(game.date,game.currentTurn,turn,game.dailyFromTurn)
  return campaignDateTime(time,includeYear||time.getUTCFullYear()!==new Date(game.date).getUTCFullYear())
 }
 
 export function formatCampaignDuration(turns:number) {
  return campaignDuration(turns)
+}
+
+export function formatCampaignInterval(game:CampaignClock,fromTurn:number,toTurn:number) {
+ const start=campaignTimeAt(game.date,game.currentTurn,fromTurn,game.dailyFromTurn)
+ const end=campaignTimeAt(game.date,game.currentTurn,toTurn,game.dailyFromTurn)
+ const hours=(end.getTime()-start.getTime())/3_600_000
+ const days=Math.floor(hours/24)
+ const remainder=hours%24
+ if(!remainder)return campaignDuration(days)
+ return (days?campaignDuration(days)+' e ':'')+remainder+'h'
 }
 
 export function formatCampaignEvent(game:CampaignClock,event:{type:string;description:string}) {
@@ -44,15 +54,11 @@ export function formatCampaignEvent(game:CampaignClock,event:{type:string;descri
 
 export function formatCampaignReport(description:string|undefined) {
  return description
-  ?.replace('O andamento desta fase exigiu um turno adicional.',`O andamento desta fase exigiu mais ${campaignDuration(1)}.`)
+  ?.replace('O andamento desta fase exigiu um turno adicional.','O andamento desta fase exigiu mais tempo.')
   .replace('O objetivo desta fase não foi resolvido dentro do turno previsto.','O prazo previsto para esta fase terminou com o objetivo pendente.')
   .replace(/ Consulte as condições atuais da formação\.$/,'')
 }
 
-export function campaignWeek(turn:number) {
- return Math.floor(turn/rules.turnsPerWeek)+1
-}
-
-export function nextCampaignWeek(turn:number) {
- return campaignWeek(turn)*rules.turnsPerWeek
+export function nextCampaignMonth(turn:number) {
+ return (Math.floor(turn/rules.turnsPerMonth)+1)*rules.turnsPerMonth
 }

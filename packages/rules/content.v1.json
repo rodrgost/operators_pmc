@@ -650,9 +650,9 @@
       "O cronograma desta etapa foi estendido.",
       "A equipe precisa de mais tempo para resolver esta fase.",
       "A etapa permanece em execução após um atraso.",
-      "O andamento desta fase exigiu um turno adicional.",
+      "O andamento desta fase exigiu mais 1 dia.",
       "A conclusão desta etapa foi adiada.",
-      "O objetivo desta fase não foi resolvido dentro do turno previsto."
+      "O prazo previsto para esta fase terminou com o objetivo pendente."
     ],
     "failure": [
       "Esta etapa não atingiu o resultado necessário.",

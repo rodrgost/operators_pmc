@@ -590,7 +590,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
    </details>
    </template>
 
-  <section v-if="!visibleContracts.length" class="empty action-empty"><h3>Nenhum contrato encontrado</h3><template v-if="search||filter||regionId||statusFilter!=='board'"><p>Tente ampliar os filtros para consultar outras ofertas.</p><button class="secondary" :disabled="locked" @click="search='';filter='';statusFilter='board';emit('clear-region')">Limpar filtros →</button></template><template v-else><p>Novas ofertas chegam em {{dateAt(nextCampaignWeek(game.currentTurn))}}. Enquanto isso, prepare os operadores, a equipe e os kits.</p><button class="secondary" :disabled="locked" @click="emit('navigate','overview')">Preparar companhia →</button></template></section>
+  <section v-if="!visibleContracts.length" class="empty action-empty"><h3>Nenhum contrato encontrado</h3><template v-if="search||filter||regionId||statusFilter!=='board'"><p>Tente ampliar os filtros para consultar outras ofertas.</p><button class="secondary" :disabled="locked" @click="search='';filter='';statusFilter='board';emit('clear-region')">Limpar filtros →</button></template><template v-else><p>Novas ofertas chegam em {{dateAt(nextCampaignMonth(game.currentTurn))}}. Enquanto isso, prepare os operadores, a equipe e os kits.</p><button class="secondary" :disabled="locked" @click="emit('navigate','overview')">Preparar companhia →</button></template></section>
    <div class="personnel-grid compact-contracts">
     <article v-for="c in visibleContracts" :key="c.id" data-action-card :id="'operations-c-'+c.id" class="contract-snap-item">
      <div class="contract-track" @scroll="updateBriefingPage($event,c.id)">
@@ -728,7 +728,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
   </details>
   <details v-if="closingReport.evacuationChoice" class="card-details">
    <summary>Decisão de evacuação</summary>
-   <p>{{closingReport.evacuationChoice.label==='Aguardar mais um turno'?'Aguardar mais '+formatCampaignDuration(1):closingReport.evacuationChoice.label}} · {{dateAt(closingReport.evacuationChoice.turn,true)}}<span v-if="closingReport.evacuationChoice.automatic"> · decisão automática</span></p>
+   <p>{{closingReport.evacuationChoice.label==='Aguardar mais um turno'?'Aguardar o transporte':closingReport.evacuationChoice.label}} · {{dateAt(closingReport.evacuationChoice.turn,true)}}<span v-if="closingReport.evacuationChoice.automatic"> · decisão automática</span></p>
   </details>
  </section>
  <section v-else-if="!reportsLoading&&m.endedTurn==null" class="mission-closing">

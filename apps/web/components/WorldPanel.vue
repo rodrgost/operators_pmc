@@ -97,7 +97,7 @@ onMounted(refresh)
     </div>
     <details v-if="dossier.publicIndicators" :id="'intelligence-region-'+dossier.id" class="public-indicators card-details">
      <summary>Indicadores públicos</summary>
-     <p>Estimativas públicas · {{dateAt(dossier.publicIndicators.collectedTurn,true)}} · turno {{dossier.publicIndicators.collectedTurn}}</p>
+     <p>Estimativas públicas · {{dateAt(dossier.publicIndicators.collectedTurn,true)}}</p>
      <div class="indicator-grid">
       <article v-for="metric in metrics" :key="metric.id">
        <h3>{{metric.name}}</h3>
@@ -111,8 +111,8 @@ onMounted(refresh)
       <section v-for="metric in metrics" :key="metric.id" class="indicator-history">
        <h3>{{metric.name}}</h3>
        <div v-for="point in samples(dossier,metric.id)" :key="point.turn" class="indicator-point">
-        <span>Turno {{point.turn}}</span>
-        <meter min="0" max="100" :value="point.value" :aria-label="metric.name+' no turno '+point.turn"></meter>
+        <span>{{dateAt(point.turn)}}</span>
+        <meter min="0" max="100" :value="point.value" :aria-label="metric.name+' em '+dateAt(point.turn)"></meter>
         <span>{{point.value}}</span>
        </div>
       </section>

@@ -18,6 +18,29 @@ it('migration: banco legado recebe schema novo sem alterar save, e segunda execu
   expect((db.prepare('SELECT count(*) AS n FROM online_games').get() as any).n).toBe(0);
  }finally{db.close()}
 });
+it('migration: campanha normalizada mantém a data e os candidatos e passa a avançar um dia',async()=>{
+ const db=new DatabaseSync(':memory:');
+ const priorMigrations=mkdtempSync(join(tmpdir(),'pmc-daily-turns-'));
+ try{
+  for(const file of readdirSync('drizzle').filter(name=>name.endsWith('.sql')&&name<'0014_daily_turns.sql')){
+   copyFileSync(join('drizzle',file),join(priorMigrations,file));
+  }
+  applyMigrations(db,priorMigrations);
+  db.exec(`
+   INSERT INTO online_games(id,owner,creation_request_id,creation_payload,name,seed,rules_version,start_date,current_turn,cash_cents,reputation,status,state_version,revision,active_request,commit_token,created_order,personnel_initialized)
+   VALUES ('old','owner','create','{}','Old PMC','old','0.1.0','2030-01-06T00:00:00.000Z',9,10000000,10,'active',9,9,NULL,'token',1,1);
+   INSERT INTO online_recruitment VALUES ('old','old-candidate',0,'{}',60000,10000,0);
+   INSERT INTO online_ledger VALUES ('old','before','salary_payment',8,-60000);
+  `);
+  const {call}=setup(undefined,db);
+  const game=(await call('/games/old')).data;
+  expect(game).toMatchObject({currentTurn:9,date:'2030-01-08T06:00:00.000Z',dailyFromTurn:9});
+  expect((await call('/games/old/personnel')).data.candidates).toMatchObject([{id:'old-candidate',expiresTurn:28}]);
+  expect((await call('/games/old/finances/ledger')).data[0].date).toBe('2030-01-08T00:00:00.000Z');
+  expect((await call('/games/old/advance',{requestId:'daily',expectedVersion:9,turns:1})).data).toMatchObject({status:'completed',currentTurn:10});
+  expect((await call('/games/old/turns/10/summary')).data.date).toBe('2030-01-09T06:00:00.000Z');
+ }finally{db.close();rmSync(priorMigrations,{recursive:true,force:true})}
+});
 it('importação: preserva campanha, eventos, resumos, ledger, retry e retomada de falha',async()=>{
  const {db,call}=setup();try{
   const f=legacyFixture(db,{requestId:'__proto__'});
@@ -25,7 +48,7 @@ it('importação: preserva campanha, eventos, resumos, ledger, retry e retomada 
   expect((db.prepare('SELECT count(*) AS n FROM online_games').get() as any).n).toBe(0);
   expect((await call(`/games/${f.id}`,undefined,'intruder')).status).toBe(404);
   expect((db.prepare('SELECT count(*) AS n FROM online_games').get() as any).n).toBe(0);
-  expect((await call(`/games/${f.id}`)).data).toMatchObject({currentTurn:16,stateVersion:16,cashCents:10000000});
+  expect((await call(`/games/${f.id}`)).data).toMatchObject({currentTurn:16,stateVersion:16,cashCents:10000000,date:'2030-01-05T00:00:00.000Z',dailyFromTurn:16});
   expect((await call('/games')).data).toHaveLength(1);
   expect((await call('/games',f.create)).data.id).toBe(f.id);
   expect((await call(`/games/${f.id}/advance`,f.command)).data).toEqual(f.result);
@@ -33,6 +56,7 @@ it('importação: preserva campanha, eventos, resumos, ledger, retry e retomada 
   for(let turn=1;turn<=16;turn++)expect((await call(`/games/${f.id}/turns/${turn}/summary`)).data).toEqual(f.campaign.summaries[turn]);
   expect((await call(`/games/${f.id}/finances/ledger`)).data).toEqual([{turn:0,sourceId:'initial-capital',amountCents:10000000,entryType:'initial_capital',date:'2030-01-01T00:00:00.000Z',description:'Capital inicial',detail:null}]);
   expect((await call(`/games/${f.id}/advances/__proto__/resume`,{expectedVersion:16})).data).toMatchObject({currentTurn:28,processedTurns:28,status:'completed'});
+  expect((await call(`/games/${f.id}/turns/17/summary`)).data.date).toBe('2030-01-06T00:00:00.000Z');
   expect((db.prepare('SELECT state_json FROM online_campaigns').get() as any).state_json).toBe(f.raw);
  }finally{db.close()}
 });

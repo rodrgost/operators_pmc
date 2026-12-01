@@ -53,7 +53,7 @@ function dueTurn(order:Order,context:any){
 function preview(order:Order,context:any){
  const turn=context.g.state.turn,due=dueTurn(order,context);
  if(due==null)return 'Executada no início do próximo avanço.';
- const timing=campaignDateTime(new Date(gameDate(context.g.startDate,due)));
+ const timing=campaignDateTime(new Date(gameDate(context.g.startDate,due,context.g.dailyFromTurn)));
  const duration=campaignDuration(due-turn);
  if(order.kind==='activity'&&order.command.type==='rest'){
   const op=context.p.operators.find((o:any)=>o.id===order.target);

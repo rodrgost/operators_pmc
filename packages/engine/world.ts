@@ -111,7 +111,7 @@ async function updateDiplomacy(w:World, turn:number, seed:string, digest:Digest)
  const rivalry=w.relations.find(r=>r.org_low==='gov-norvik'&&r.org_high==='gov-solmar');
  if(!rivalry)return;
  rivalry.value=diplomaticValue(rivalry);
- if(turn%rules.turnsPerWeek!==0 || w.conflicts.some(c=>c.status==='active'&&c.cause_id.startsWith('world-border_incident-')))return;
+ if(turn%rules.turnsPerMonth!==0 || w.conflicts.some(c=>c.status==='active'&&c.cause_id.startsWith('world-border_incident-')))return;
 
  const [solmar,norvik]=['solmar','norvik'].map(id=>w.regions.find(r=>r.country_id===id));
  if(!solmar||!norvik)return;
@@ -216,7 +216,7 @@ export async function worldTurn(original:World,operations:Operations,turn:number
 
   const governor=w.organizations.find(o=>o.id==='gov-'+r.country_id)!;
 
-  if(turn%28===0){governor.resources=clamp(governor.resources+(r.stability>=50?1:-1));}
+  if(turn%rules.turnsPerMonth===0){governor.resources=clamp(governor.resources+(r.stability>=50?1:-1));}
 
   const activeEvents=w.events.filter(e=>e.region_id===r.id&&e.status==='active').length;
 
@@ -270,9 +270,9 @@ export async function worldTurn(original:World,operations:Operations,turn:number
 
  }
 
- if(turn%28===0)for(const org of w.organizations.filter(o=>o.type==='corporation'))org.resources=clamp(org.resources+(w.regions.reduce((n,r)=>n+r.economy,0)/w.regions.length>=55?1:-1));
+ if(turn%rules.turnsPerMonth===0)for(const org of w.organizations.filter(o=>o.type==='corporation'))org.resources=clamp(org.resources+(w.regions.reduce((n,r)=>n+r.economy,0)/w.regions.length>=55?1:-1));
 
- if(turn%28===0)for(const r of w.rivals)r.budget_cents=Math.max(0,r.budget_cents-config.rivalWeeklyCents);
+ if(turn%rules.turnsPerMonth===0)for(const r of w.rivals)r.budget_cents=Math.max(0,r.budget_cents-config.rivalMonthlyCents);
 
  if(rivalActs(turn,config.rivalCadence,profile)){
 
@@ -422,7 +422,7 @@ export async function publishWorldContracts(w:World,o:Operations,seed:string,tur
 
   const h=await digest([seed,config.version,e.id,'offer-intel']);const estimate=(v:number,i:number)=>{const center=clamp(v+parseInt(h.slice(i,i+4),16)%9-4);return {min:Math.max(1,center-12),max:Math.min(100,center+12)}};
 
-  o.contracts.push({id,type:template.type,title:content.title+' · '+r.name,region_id:r.id,client_id:'gov-'+r.country_id,source:'world_event',origin_event_id:e.id,offered_turn:turn,expires_turn:turn+28,difficulty,risk,intel_json:JSON.stringify({estimatedDifficulty:estimate(difficulty,0),estimatedRisk:estimate(risk,4),confidence:45,source:'Contratante / notícia do país',collectedTurn:turn,narrative:content}),reward_cents:reward(Math.round(template.rewardCents*(1+r.tension/200)),profile),minimum_operators:2,status:'available'});e.contract_id=id;
+  o.contracts.push({id,type:template.type,title:content.title+' · '+r.name,region_id:r.id,client_id:'gov-'+r.country_id,source:'world_event',origin_event_id:e.id,offered_turn:turn,expires_turn:turn+rules.turnsPerMonth,difficulty,risk,intel_json:JSON.stringify({estimatedDifficulty:estimate(difficulty,0),estimatedRisk:estimate(risk,4),confidence:45,source:'Contratante / notícia do país',collectedTurn:turn,narrative:content}),reward_cents:reward(Math.round(template.rewardCents*(1+r.tension/200)),profile),minimum_operators:2,status:'available'});e.contract_id=id;
 
  }
 

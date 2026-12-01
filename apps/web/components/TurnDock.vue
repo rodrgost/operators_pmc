@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import {nextAdvance} from '../utils/turnSelection'
 import {turnReview} from '../utils/turnReview'
-import {campaignDay,campaignDayOffset,campaignDuration,campaignHour,campaignTimeAt} from '../../../packages/rules/campaign-time'
-import {formatCampaignTurn} from '../utils/campaignTime'
+import {campaignDay,campaignDayOffset,campaignDuration,campaignTimeAt} from '../../../packages/rules/campaign-time'
+import {formatCampaignInterval,formatCampaignTurn} from '../utils/campaignTime'
 import {rules} from '../../../packages/rules'
 import type {AgendaItem} from '../utils/agendaItem'
 const props=defineProps<{game:any;command:any;busy:boolean;locked:boolean;turns:number;stop:boolean;pending:boolean;result:any;hasInterruptedDecision?:boolean;error:string}>()
@@ -35,14 +35,14 @@ const expiring=computed(()=>milestones.value.filter(item=>item.requiresAction))
 const otherMilestones=computed(()=>milestones.value.filter(item=>!item.requiresAction))
 const forecast=computed(()=>review.value.forecast)
 const today=computed(()=>new Date(props.game.date))
-const timeAt=(turn:number)=>campaignTimeAt(props.game.date,props.game.currentTurn,turn)
+const timeAt=(turn:number)=>campaignTimeAt(props.game.date,props.game.currentTurn,turn,props.game.dailyFromTurn)
 const dateAt=(turn:number)=>formatCampaignTurn(props.game,turn)
 function eventTiming(item:AgendaItem,absolute=false){
- const date=timeAt(item.dueTurn)
- const time=absolute||!Number.isFinite(date.getTime())?dateAt(item.dueTurn):campaignHour(date)
- if(item.requiresAction)return 'Até '+time
- if(item.id.startsWith('mission-')||item.id.startsWith('activity-'))return 'Previsto para '+time
- return time
+ if(!absolute)return item.requiresAction?'Prazo':''
+ const date=dateAt(item.dueTurn)
+ if(item.requiresAction)return 'Até '+date
+ if(item.id.startsWith('mission-')||item.id.startsWith('activity-'))return 'Previsto para '+date
+ return date
 }
 const agendaDays=computed(()=>{
  const days=new Map<number,{title:string;items:AgendaItem[]}>()
@@ -76,12 +76,12 @@ function reviewFromAgenda(){
 function openItem(item:AgendaItem){agendaOpen.value=false;reviewOpen.value=false;emit('open-item',item)}
 watch(reviewOpen,async value=>{await nextTick();if(value&&!reviewDialog.value?.open)reviewDialog.value?.showModal();else if(!value&&reviewDialog.value?.open)reviewDialog.value.close()})
 watch(()=>[props.game.id,props.game.stateVersion,props.command],()=>{reviewOpen.value=false})
-const fixedDurations=[1,24/rules.hoursPerTurn,rules.turnsPerWeek]
+const fixedDurations=[1,rules.turnsPerWeek,rules.turnsPerMonth]
 const turnOptions=computed(()=>[...new Set([...fixedDurations,suggestion.value.turns,props.turns])].sort((a,b)=>a-b))
 function setTurns(event:Event){emit('update:turns',Number((event.target as HTMLSelectElement).value))}
 function turnLabel(turns:number){
- if(turns===1)return '1 turno · '+campaignDuration(1)
  if(turns===suggestion.value.turns&&suggestion.value.item)return 'Até '+dateAt(props.game.currentTurn+turns)
+ if(turns===rules.turnsPerMonth)return '1 mês · '+campaignDuration(turns)
  return campaignDuration(turns)
 }
 const advanceReason=computed(()=>{
@@ -106,14 +106,14 @@ watch(()=>[props.game.id,props.game.currentTurn],()=>emit('update:turns',1))
    <p role="status">Avanço interrompido por uma decisão.</p>
    <button type="button" class="secondary action-block" :disabled="busy||locked" @click="emit('open-decision')">Ver decisão</button>
   </div>
-  <p v-else-if="!busy&&!pending&&!error&&result?.status==='interrupted'" class="dock-result" role="status">Avanço interrompido após {{campaignDuration(result.processedTurns)}}.</p>
+  <p v-else-if="!busy&&!pending&&!error&&result?.status==='interrupted'" class="dock-result" role="status">Avanço interrompido após {{formatCampaignInterval(game,result.currentTurn-result.processedTurns,result.currentTurn)}}.</p>
   <p v-if="error||command?.planningError" class="dock-error" role="alert">{{error||command.planningError}}</p>
   <p v-else-if="!busy&&!pending&&result?.status==='failed'" class="dock-error" role="alert">O avanço falhou. Retome o lote para continuar.</p>
   <div class="dock-row action-row">
    <button type="button" class="secondary dock-agenda" aria-haspopup="dialog" :aria-expanded="agendaOpen" @click="agendaOpen=true">
     Agenda <NavigationBadge v-if="agendaNeedsAttention" status="attention" class="dock-agenda-indicator" />
    </button>
-   <button type="button" class="primary" :disabled="blocked" :aria-haspopup="!pending&&result?.status!=='failed'?'dialog':undefined" @click="requestAdvance">{{busy?'Processando…':locked?'Ordem pendente':result?.status==='failed'?'Retomar lote':pending?'Consultar avanço':'Passar turno'}}</button>
+   <button type="button" class="primary" :disabled="blocked" :aria-haspopup="!pending&&result?.status!=='failed'?'dialog':undefined" @click="requestAdvance">{{busy?'Processando…':locked?'Ordem pendente':result?.status==='failed'?'Retomar lote':pending?'Consultar avanço':'Avançar tempo'}}</button>
   </div>
  </div>
  <FocusDialog v-if="agendaOpen" title="Agenda" :error="error" @close="agendaOpen=false">
@@ -157,7 +157,7 @@ watch(()=>[props.game.id,props.game.currentTurn],()=>emit('update:turns',1))
     <label class="check agenda-finance"><input type="checkbox" :checked="showFinancialEvents" @change="setShowFinancialEvents(($event.target as HTMLInputElement).checked)"> Exibir eventos financeiros</label>
     <AgendaWeek v-if="agendaView==='week'" :game="game" :items="agenda" v-slot="{items}">
      <button v-for="item in items" :key="item.id" class="agenda-link" :disabled="busy||locked" @click="openItem(item)">
-      <span><GameLabel v-bind="item.labelIcon" :label="item.title" /></span><strong :class="{'review-warning':item.requiresAction}">{{eventTiming(item)}}</strong>
+      <span><GameLabel v-bind="item.labelIcon" :label="item.title" /></span><strong v-if="item.requiresAction" class="review-warning">{{eventTiming(item)}}</strong>
      </button>
     </AgendaWeek>
     <template v-else>
@@ -165,7 +165,7 @@ watch(()=>[props.game.id,props.game.currentTurn],()=>emit('update:turns',1))
      <div v-for="day in agendaDays" :key="day.title" class="agenda-day">
       <h4>{{day.title}}</h4>
       <button v-for="item in day.items" :key="item.id" class="agenda-link" :disabled="busy||locked" @click="openItem(item)">
-       <span><GameLabel v-bind="item.labelIcon" :label="item.title" /></span><strong>{{eventTiming(item)}}</strong>
+       <span><GameLabel v-bind="item.labelIcon" :label="item.title" /></span>
       </button>
      </div>
     </template>

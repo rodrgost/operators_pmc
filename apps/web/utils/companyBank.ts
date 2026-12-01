@@ -1,3 +1,5 @@
+import {rules} from '../../../packages/rules/index.ts'
+
 export interface BankLedgerEntry {
   turn: number
   sourceId: string
@@ -35,7 +37,7 @@ export function bankLedgerNewest<T extends { turn: number }>(ledger: T[]) {
 }
 
 export function bankHistory(ledger: BankLedgerEntry[], currentTurn: number, cashCents: number) {
-  const startTurn = Math.max(0, currentTurn - 28)
+  const startTurn = Math.max(0, currentTurn - rules.turnsPerMonth)
   const movements = new Map<number, number>()
   for (const entry of ledger) {
     if (entry.turn <= startTurn || entry.turn > currentTurn) continue
