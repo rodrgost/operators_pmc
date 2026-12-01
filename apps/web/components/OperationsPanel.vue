@@ -103,7 +103,7 @@ async function backToContracts(){
  else scrollCampaignElement(card)
  card?.querySelector<HTMLElement>('.contract-prepare')?.focus({preventScroll:true})
 }
-function stepReady(step:string){return step==='team'?readiness.value.teamIssues.length===0:step==='kits'?readiness.value.missingEquipment.length===0&&!overloaded.value:step==='plan'?!!preview.value:false}
+function stepReady(step:string){return step==='team'?readiness.value.teamIssues.length===0:step==='kits'?readiness.value.missingEquipment.length===0&&!overloaded.value&&!transportFull.value:step==='plan'?!!preview.value:false}
 const acceptReview=ref<any>(null)
 const reviewIntel=ref(false)
 function acceptOffer(contract:any){
@@ -164,7 +164,7 @@ watch([preparationStep,readyKits,selectedContract,()=>props.active],([step,kits,
  preview.value=null
  planError.value=''
 })
-interface MissionVehicle {id:string;catalogId:string;name:string;ready:boolean;condition:number;loadBonus:number;fatigueReduction:number;missionTypes:string[]|null}
+interface MissionVehicle {id:string;catalogId:string;name:string;ready:boolean;condition:number;fatigueReduction:number;missionTypes:string[]|null}
 const vehicleId=ref('')
 const readyVehicles=computed(()=>(data.value.logistics?.garage?.fleet as MissionVehicle[]|undefined)?.filter(vehicle=>
  vehicle.ready&&!(data.value.pendingOrders??[]).some((order:any)=>
@@ -182,6 +182,9 @@ watch(availableVehicles,vehicles=>{
 })
 
 const squadId=ref(''),members=ref<string[]>([]),reinforcements=ref<string[]>([]),leader=ref(''),deputy=ref(''),posture=ref('balanced'),priority=ref('team_safety'),risk=ref('medium'),policy=ref('normal')
+const operatorCount=computed(()=>members.value.length+reinforcements.value.length)
+const operatorCapacity=computed(()=>transportOperatorCapacity(selectedVehicle.value?.catalogId))
+const transportFull=computed(()=>operatorCount.value>operatorCapacity.value)
 const kitForecast=computed(()=>{
  const formation=new Set([...members.value,...reinforcements.value])
  const specializations=new Set<string>(people.value.operators
@@ -399,6 +402,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
    <form id="mission-preparation-form" @submit.prevent="review" @change="preview=null;planError=''">
     <section v-show="preparationStep==='team'" class="preparation-stage">
      <h3>Equipe · mínimo {{selectedContract.minimumOperators}}</h3>
+     <p v-if="transportFull">{{operatorCount}} operadores selecionados. Escolha um transporte com vagas suficientes na etapa Kits ou reduza a equipe.</p>
      <label class="personnel-label">Equipe permanente
       <select v-model="squadId" :disabled="locked" required @change="chooseSquad">
        <option value="">Selecione</option>
@@ -450,11 +454,11 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
       </li>
      </ul>
      <template v-if="data.logistics">
-      <label v-if="readyVehicles.length" class="personnel-label">Veículo (opcional)
+      <label v-if="readyVehicles.length" class="personnel-label">Transporte
        <select v-model="vehicleId" :disabled="locked">
-        <option value="">Sem veículo</option>
+        <option value="">A pé · {{transportOperatorCapacity()}} operadores</option>
         <option v-for="vehicle in availableVehicles" :key="vehicle.id" :value="vehicle.id">
-         {{vehicle.name}} · condição {{vehicle.condition}}% · +{{vehicle.loadBonus}} de carga
+         {{vehicle.name}} · {{transportOperatorCapacity(vehicle.catalogId)}} operadores · carga {{transportLoadCapacity(vehicle.catalogId)}} · {{vehicle.condition}}%
         </option>
         <optgroup v-if="incompatibleVehicles.length" label="Incompatíveis com esta missão">
          <option v-for="vehicle in incompatibleVehicles" :key="vehicle.id" :value="vehicle.id" disabled>{{vehicle.name}}</option>
@@ -466,6 +470,9 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
        <button type="button" class="secondary" :disabled="locked" @click="leavePreparation('infrastructure','garage')">Ver Garagem · {{readyVehicles.length?'sem veículos compatíveis':'sem veículos disponíveis'}}</button>
       </div>
      </template>
+     <p role="status">
+      {{selectedVehicle?'Operadores':'Operadores a pé'}} {{operatorCount}} / {{operatorCapacity}}<strong v-if="transportFull"> · Reduza a equipe ou escolha um veículo com mais vagas</strong>
+     </p>
      <p v-if="data.logistics" role="status">
       Carga {{kitForecast.load}} / {{kitForecast.limit}}<strong v-if="overloaded"> · Acima do limite</strong>
      </p>
@@ -514,7 +521,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     <h3>Revisão de mobilização</h3>
     <p v-if="preview.intelligenceAdvice">{{preview.intelligenceAdvice}}</p>
     <p>{{preview.operatorIds.map(name).join(', ')}}</p>
-    <p v-if="selectedVehicle">Veículo · {{selectedVehicle.name}}</p>
+    <p>{{selectedVehicle?.name??'A pé'}} · {{preview.operatorIds.length}} / {{preview.operatorCapacity}} operadores</p>
     <p>Mobilização: {{money(preview.mobilizationCents)}}<br>Adiantamento: {{money(preview.advanceCents)}}<br>Saldo previsto: {{money(preview.cashAfterCents)}}<br>Reserva máxima inicial: {{formatCampaignDuration(preview.maxTurns)}}<br>Carga dos kits: {{preview.load}} / {{preview.loadCapacity}}</p>
     <details class="card-details">
      <summary>Condições de mobilização</summary>
@@ -544,7 +551,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     </template>
     <template v-else-if="preparationStep==='plan'">
      <p v-if="planError" class="planner-error" role="alert">{{planError}}</p>
-     <button v-if="blockedStep" type="button" class="primary" :disabled="locked" @click="preparationStep=blockedStep">{{blockedStep==='team'?'Completar equipe':'Completar kits'}}</button>
+     <button v-if="blockedStep" type="button" class="primary" :disabled="locked" @click="preparationStep=blockedStep">{{blockedStep==='team'?'Completar equipe':transportFull?'Ajustar transporte':'Completar kits'}}</button>
      <template v-else-if="selectedContract.status==='available'">
       <p>O prazo de mobilização começa agora. A validação vem em seguida.</p>
       <button type="button" class="primary" :disabled="locked" @click="acceptOffer(selectedContract)">Aceitar contrato</button>

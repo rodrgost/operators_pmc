@@ -23,7 +23,11 @@ export function seedLogistics(turn:number):Logistics{return {headquarters:{name:
 export function ready(k:any){return k.status==='available'&&k.condition>=config.minimumCondition&&k.supplies>=config.minimumSupplies}
 export function missionLoad(kits:any[]){return kits.reduce((n,k)=>n+itemType(k).weight,0)}
 export function transportLoadCapacity(catalogId?:string){
- return Math.min(config.maximumMissionLoad,config.baseMissionLoad+(catalogId?vehicleType(catalogId)?.loadBonus??0:0))
+ const vehicle=catalogId?vehicleType(catalogId):undefined
+ return vehicle?Math.min(config.maximumMissionLoad,config.vehicleBaseMissionLoad+vehicle.loadBonus):config.footMissionLoad
+}
+export function transportOperatorCapacity(catalogId?:string){
+ return (catalogId?vehicleType(catalogId)?.operatorCapacity:undefined)??config.footOperatorLimit
 }
 export function retireLogisticsKits(l:Logistics,turn:number){
  const ledger=[]
