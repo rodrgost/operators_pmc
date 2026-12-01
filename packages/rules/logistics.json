@@ -6,7 +6,7 @@
   "minimumSupplies": 10,
   "stageWear": 3,
   "stageConsumption": 8,
-  "footMissionLoad": 5,
+  "footMissionLoad": 4,
   "footOperatorLimit": 2,
   "vehicleBaseMissionLoad": 6,
   "maximumMissionLoad": 26,
