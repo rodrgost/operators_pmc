@@ -176,36 +176,69 @@ function moveOperatorFile(step:number){
  const operator=operatorFiles.value[index+step]
  if(operator)void details(operator)
 }
-let swipeStart:{id:number;x:number;y:number;atTop:boolean;atBottom:boolean}|null=null
-function startOperatorSwipe(event:TouchEvent){
+type SwipeStart={
+ id:number;x:number;y:number;source:'touch'|'pointer'
+ scroller:HTMLElement;scrollTop:number;atTop:boolean;atBottom:boolean
+}
+let swipeStart:SwipeStart|null=null
+function startOperatorSwipe(target:EventTarget|null,id:number,x:number,y:number,source:SwipeStart['source']){
  swipeStart=null
- if(operatorView.value!=='profile'||operatorFilesOpen.value||busy.value||event.touches.length!==1)return
- const target=event.target
- if(!(target instanceof Element)||target.closest('button,a,input,select,textarea'))return
+ if(!selected.value||operatorView.value!=='profile'||operatorFilesOpen.value||busy.value)return
+ if(!(target instanceof Element)||target.closest('button,a,input,select,textarea,summary,label,[contenteditable]'))return
  const scroller=target.closest<HTMLElement>('.focus-dialog-content')
  if(!scroller)return
- const touch=event.touches[0]!
+ const scrollTop=scroller.scrollTop
  swipeStart={
-  id:touch.identifier,x:touch.clientX,y:touch.clientY,
-  atTop:scroller.scrollTop<=2,
-  atBottom:scroller.scrollHeight-scroller.clientHeight-scroller.scrollTop<=2,
+  id,x,y,source,scroller,scrollTop,
+  atTop:scrollTop<=2,atBottom:scroller.scrollHeight-scroller.clientHeight-scrollTop<=2,
  }
+ return scroller
 }
 function cancelOperatorSwipe(){swipeStart=null}
-function finishOperatorSwipe(event:TouchEvent){
+function finishOperatorSwipe(id:number,x:number,y:number,source:SwipeStart['source']){
  const start=swipeStart
+ if(!start||start.id!==id||start.source!==source)return
  cancelOperatorSwipe()
- if(!start||event.touches.length||!selected.value||operatorView.value!=='profile'||operatorFilesOpen.value||busy.value)return
- const touch=Array.from(event.changedTouches).find(item=>item.identifier===start.id)
- if(!touch)return
- const x=touch.clientX-start.x,y=touch.clientY-start.y
- if(Math.abs(x)>=44&&Math.abs(x)>1.25*Math.abs(y)){
-  operatorPage.value=x<0?'history':'summary'
- }else if(Math.abs(y)>=52&&Math.abs(y)>1.25*Math.abs(x)){
-  // Native scrolling takes priority unless the swipe started at the corresponding edge.
-  if(y<0&&start.atBottom)moveOperatorFile(1)
-  if(y>0&&start.atTop)moveOperatorFile(-1)
+ if(!selected.value||operatorView.value!=='profile'||operatorFilesOpen.value||busy.value)return
+ const dx=x-start.x,dy=y-start.y
+ if(Math.abs(dx)>=44&&Math.abs(dx)>1.25*Math.abs(dy)){
+  operatorPage.value=dx<0?'history':'summary'
+ }else if(Math.abs(dy)>=52&&Math.abs(dy)>1.25*Math.abs(dx)){
+  // A gesture that started away from the edge scrolls this sheet before changing files.
+  if(dy<0&&start.atBottom)moveOperatorFile(1)
+  if(dy>0&&start.atTop)moveOperatorFile(-1)
  }
+}
+function startOperatorTouch(event:TouchEvent){
+ if(event.touches.length!==1){cancelOperatorSwipe();return}
+ const touch=event.touches[0]!
+ startOperatorSwipe(event.target,touch.identifier,touch.clientX,touch.clientY,'touch')
+}
+function finishOperatorTouch(event:TouchEvent){
+ if(event.touches.length||swipeStart?.source!=='touch')return
+ const touch=Array.from(event.changedTouches).find(item=>item.identifier===swipeStart?.id)
+ if(touch)finishOperatorSwipe(touch.identifier,touch.clientX,touch.clientY,'touch')
+}
+function startOperatorDrag(event:PointerEvent){
+ if(event.pointerType==='touch'||!event.isPrimary||event.button!==0)return
+ const scroller=startOperatorSwipe(event.target,event.pointerId,event.clientX,event.clientY,'pointer')
+ if(!scroller)return
+ event.preventDefault()
+ scroller.setPointerCapture(event.pointerId)
+}
+function moveOperatorDrag(event:PointerEvent){
+ const start=swipeStart
+ if(start?.source!=='pointer'||start.id!==event.pointerId)return
+ const dx=event.clientX-start.x,dy=event.clientY-start.y
+ if(Math.abs(dy)>1.25*Math.abs(dx)){
+  start.scroller.scrollTop=start.scrollTop-dy
+ }
+}
+function finishOperatorDrag(event:PointerEvent){
+ finishOperatorSwipe(event.pointerId,event.clientX,event.clientY,'pointer')
+}
+function cancelOperatorDrag(event:PointerEvent){
+ if(swipeStart?.source==='pointer'&&swipeStart.id===event.pointerId)cancelOperatorSwipe()
 }
 function commandNotice(response:any){
  if(response.cancelledOrderId)return 'Ordem removida. A ação não será confirmada.'
@@ -332,11 +365,13 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
    </div>
   </section>
  </section>
- <FocusDialog v-if="selected&&personnelSection==='roster'" class="operator-file-dialog"
+ <FocusDialog v-if="selected&&personnelSection==='roster'" :class="{'operator-gesture-active':operatorView==='profile'&&!operatorFilesOpen}"
   :title="operatorFilesOpen?'Lista de arquivos':actionLabels[operatorView]" :busy="busy" :error="error"
   :full-screen="operatorView==='profile'" :content-key="operatorContentKey" @close="closeOperatorDialog"
   @click.capture="feedbackTarget='#personnel-o-'+selected.id"
-  @touchstart.passive="startOperatorSwipe" @touchend.passive="finishOperatorSwipe" @touchcancel.passive="cancelOperatorSwipe">
+  @touchstart.passive="startOperatorTouch" @touchend.passive="finishOperatorTouch" @touchcancel.passive="cancelOperatorSwipe"
+  @pointerdown="startOperatorDrag" @pointermove="moveOperatorDrag" @pointerup="finishOperatorDrag"
+  @pointercancel="cancelOperatorDrag" @lostpointercapture="cancelOperatorDrag">
   <template v-if="operatorView==='profile'" #navigation>
    <nav class="dossier-navigation" aria-label="Navegação da ficha">
     <div class="dossier-file-controls">
@@ -579,7 +614,10 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .roster-card-open:focus-visible{outline-offset:-3px}
 .roster-card:has(.roster-card-open:hover){border-color:var(--command-info)}
 .roster-card .roster-actions button{position:relative;z-index:2}
-.operator-file-dialog.focus-dialog-full-screen :deep(.focus-dialog-content){touch-action:pan-y pinch-zoom}
+.operator-gesture-active :deep(.focus-dialog-content){touch-action:pan-y pinch-zoom}
+@media(pointer:fine){
+ .operator-gesture-active :deep(.focus-dialog-content){cursor:grab}
+}
 .dossier-navigation{display:grid;gap:var(--space-1);padding:var(--space-2) var(--space-4);background:#101b20}
 .dossier-file-controls,.dossier-page-controls{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-1)}
 .dossier-file-controls button[aria-label]{min-width:44px;padding-inline:6px}
