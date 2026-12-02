@@ -292,8 +292,6 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
       <dl class="dossier-fields">
        <div><dt>Saúde</dt><dd>{{o.health}}/100<span v-if="o.injurySeverity"> · {{o.injurySeverity==='serious'?'Ferimento grave':'Ferimento leve'}}</span></dd></div>
        <div><dt>Fadiga</dt><dd>{{o.fatigue}}/100</dd></div>
-       <div><dt>Moral</dt><dd>{{o.morale}}/100</dd></div>
-       <div><dt>Lealdade</dt><dd>{{o.loyalty}}/100</dd></div>
        <div v-if="o.fatigue>0&&!o.reservation&&o.employment"><dt>Descanso completo</dt><dd>{{formatCampaignDuration(o.restTurns)}}</dd></div>
       </dl>
      </section>
@@ -311,7 +309,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
       <p v-if="o.traits?.length">Traços · {{o.traits.map((t:string)=>traits[t]||t).join(', ')}}</p>
      </section>
      <section v-if="o.employment" class="dossier-block">
-      <h4>Vínculo por prazo indeterminado</h4>
+      <h4>Vínculo</h4>
       <dl class="dossier-fields">
        <div><dt>Salário mensal</dt><dd>{{money(o.employment.salary_cents)}}</dd></div>
        <div><dt>Próximo salário</dt><dd>{{dateAt(o.employment.next_pay_turn)}}</dd></div>
