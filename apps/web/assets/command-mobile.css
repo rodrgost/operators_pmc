@@ -234,8 +234,12 @@
     gap: 5px;
   }
 
+  .pmc-mobile .turn-dock .dock-row > button {
+    min-height: 44px;
+    padding-block: 4px;
+  }
+
   .pmc-mobile .turn-dock .dock-row > .primary {
-    min-height: 56px;
     color: #181a13;
     font: 700 1.45rem/1.05 var(--ui-font);
     border: 1px solid #ffd377;
@@ -274,7 +278,6 @@
     border-radius: 0;
     background: #202920;
     color: var(--mobile-text);
-    min-height: 48px;
   }
 
   .pmc-mobile .turn-dock .dock-agenda {
