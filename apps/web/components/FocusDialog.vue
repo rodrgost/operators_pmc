@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const props=withDefaults(defineProps<{title:string;busy?:boolean;error?:string}>(),{busy:false,error:''})
+const props=withDefaults(defineProps<{title:string;busy?:boolean;error?:string;fullScreen?:boolean;contentKey?:string}>(),{busy:false,error:''})
 const emit=defineEmits(['close'])
 const dialog=ref<HTMLDialogElement|null>(null)
 let observer:MutationObserver|undefined
@@ -37,9 +37,10 @@ onBeforeUnmount(()=>{
 })
 </script>
 <template>
- <dialog ref="dialog" class="focus-dialog" :aria-label="title" @cancel="requestClose">
+ <dialog ref="dialog" class="focus-dialog" :class="{'focus-dialog-full-screen':fullScreen}" :aria-label="title" @cancel="requestClose">
   <header class="focus-dialog-heading"><h2>{{title}}</h2><button type="button" class="secondary" :disabled="busy" :aria-label="'Fechar '+title" autofocus @click="requestClose()">Fechar ✕</button></header>
-  <div class="focus-dialog-content"><p v-if="error" class="error" role="alert">{{error}}</p><slot /></div>
+  <slot name="navigation" />
+  <div :key="contentKey" class="focus-dialog-content"><p v-if="error" class="error" role="alert">{{error}}</p><slot /></div>
   <footer v-if="$slots.footer" class="focus-dialog-footer"><slot name="footer" /></footer>
  </dialog>
 </template>
@@ -61,6 +62,13 @@ dialog.focus-dialog{
  background:#101b20;
  color:#e7ebed;
  box-shadow:0 20px 48px rgb(0 0 0 / 50%);
+}
+dialog.focus-dialog.focus-dialog-full-screen{
+ width:auto;
+ height:auto;
+ max-height:none;
+ margin:0;
+ border:0;
 }
 dialog.focus-dialog[open]{display:flex;flex-direction:column}
 dialog.focus-dialog::backdrop{background:rgb(0 0 0 / 60%)}

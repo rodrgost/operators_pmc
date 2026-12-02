@@ -80,6 +80,12 @@ const assignedTeams=computed(()=>{
 const scheduled=(target:string)=>(data.value.pendingOrders??[]).filter((o:any)=>o.target===target)
 type OperatorView=RosterAction|'profile'|'cancel'|'dismiss'|'reactivate'
 const operatorView=ref<OperatorView>('profile')
+const operatorPage=ref<'summary'|'history'>('summary')
+const historyStatus=ref<'loading'|'ready'|'error'>('ready')
+function availabilityLabel(operator:any){
+ if(operator.employment)return states[operator.availability]||'Indisponível'
+ return operator.lastEmployment?.status==='dismissed'?'Dispensado':'Vínculo encerrado'
+}
 const actionLabels:Record<OperatorView,string>={profile:'Ficha do operador',reactivate:'Reativar vínculo',dismiss:'Dispensar operador',recovery:'Tratar',rest:'Descansar',cancel:'Gerenciar atividade'}
 const activityLabels:Record<string,string>={rest:'Descanso',recovery:'Tratamento',training:'Treino'}
 function recoveryDuration(operator:any){
@@ -123,6 +129,10 @@ const operatorName=(id:string)=>formation.value.operators.find((o:any)=>o.id===i
 const leadershipLabel=(id:string)=>{const op=formation.value.operators.find((o:any)=>o.id===id);return `${operatorName(id)} · Liderança ${op?.attributes?.leadership??'—'}`}
 async function refresh(){try{data.value=await $fetch(base()+'/personnel');return true}catch(e:any){error.value=e.data?.message||'Não foi possível carregar os operadores.';return false}}
 let historyRequest=0
+function openOperatorCard(event:MouseEvent,operator:any){
+ (event.currentTarget as HTMLButtonElement).focus({preventScroll:true})
+ void details(operator)
+}
 async function details(op:any,view:OperatorView='profile'){
  const request=++historyRequest
  selected.value=op
@@ -130,10 +140,17 @@ async function details(op:any,view:OperatorView='profile'){
  history.value=[]
  error.value=''
  if(view!=='profile')return
+ operatorPage.value='summary'
+ historyStatus.value='loading'
  try{
   const entries=await $fetch<any[]>(base()+'/operators/'+op.id+'/history')
-  if(request===historyRequest&&selected.value?.id===op.id)history.value=entries
- }catch{if(request===historyRequest&&selected.value?.id===op.id)error.value='Não foi possível carregar o histórico.'}
+  if(request===historyRequest&&selected.value?.id===op.id){
+   history.value=entries
+   historyStatus.value='ready'
+  }
+ }catch{
+  if(request===historyRequest&&selected.value?.id===op.id)historyStatus.value='error'
+ }
 }
 function commandNotice(response:any){
  if(response.cancelledOrderId)return 'Ordem removida. A ação não será confirmada.'
@@ -224,10 +241,11 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     </article>
    </template>
    <div v-if="!showingSquads" class="personnel-grid compact-roster">
-    <article v-for="o in group.operators" :key="o.id" data-action-card :id="'personnel-o-'+o.id" class="panel operator-card" :data-operator-level="Math.min(o.level,maximumOperatorLevel)">
+    <article v-for="o in group.operators" :key="o.id" data-action-card :id="'personnel-o-'+o.id" class="panel operator-card roster-card" :data-operator-level="Math.min(o.level,maximumOperatorLevel)">
+     <button type="button" class="roster-card-open" :aria-label="'Abrir ficha de '+o.name" aria-haspopup="dialog" @click="openOperatorCard($event,o)" />
      <OperatorCardIdentity :person="o" :specialty="specs[o.specialization]" show-xp />
      <div class="roster-state">
-      <StateBadge :status="o.availability" :label="o.employment?states[o.availability]||'Indisponível':o.lastEmployment?.status==='dismissed'?'Dispensado':'Vínculo encerrado'" />
+      <StateBadge :status="o.availability" :label="availabilityLabel(o)" />
       <span v-if="o.shakenTurns>0">Abalado · {{formatCampaignDuration(o.shakenTurns)}}</span>
       <span v-if="scheduled(o.id).length">Ordem agendada</span>
      </div>
@@ -249,40 +267,81 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
      </dl>
      <p v-if="o.traits?.length">Traços · {{o.traits.map((t:string)=>traits[t]||t).join(', ')}}</p>
     </div>
-     <div class="roster-actions personnel-card-actions action-row">
+     <div v-if="rosterActions.get(o.id)" class="roster-actions personnel-card-actions action-row">
       <template v-for="action in [rosterActions.get(o.id)]" :key="action??'none'">
        <button v-if="action" type="button" class="primary" :disabled="locked" @click="details(o,action)">{{actionLabels[action]}}</button>
       </template>
-      <button type="button" class="secondary" @click="details(o)">Ficha</button>
      </div>
 
-     <FocusDialog v-if="selected?.id===o.id" :title="actionLabels[operatorView]" :busy="busy" :error="error" @close="selected=null">
-      <section class="operator-sheet">
-       <OperatorCardIdentity :person="o" :specialty="specs[o.specialization]" show-xp />
+     <FocusDialog v-if="selected?.id===o.id" :title="actionLabels[operatorView]" :busy="busy" :error="error"
+      :full-screen="operatorView==='profile'" :content-key="operatorView==='profile'?operatorPage:operatorView" @close="selected=null">
+      <template v-if="operatorView==='profile'" #navigation>
+       <nav class="dossier-navigation" aria-label="Páginas da ficha">
+        <button type="button" class="secondary" :aria-pressed="operatorPage==='summary'" @click="operatorPage='summary'">Ficha</button>
+        <button type="button" class="secondary" :aria-pressed="operatorPage==='history'" @click="operatorPage='history'">Detalhes e histórico</button>
+       </nav>
+      </template>
+      <section class="operator-sheet" :class="{'operator-dossier':operatorView==='profile'}">
+       <div :class="{'dossier-identity':operatorView==='profile'}">
+        <OperatorCardIdentity :person="o" :specialty="specs[o.specialization]" show-xp />
+       </div>
        <template v-if="operatorView==='profile'">
-        <PendingOrderNotice :orders="scheduled(o.id)" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
-        <p v-if="o.employment">{{money(o.employment.salary_cents)}} / mês · próximo salário {{dateAt(o.employment.next_pay_turn)}}<br>Vínculo por prazo indeterminado</p>
-        <p v-if="o.reservation&&o.reservation.kind!=='mission'">{{activityLabels[o.reservation.kind]}} · conclusão prevista para {{dateAt(o.reservation.end_turn)}}</p>
-        <div class="action-row">
-         <button v-for="option in operatorOptions" :key="option" type="button" class="secondary" :disabled="locked" @click="details(o,option)">{{actionLabels[option]}}</button>
-        </div>
-        <div class="personnel-card-profile">
-     <h4>Atributos e condição</h4>
-     <dl v-for="highlights in [strongestAttributeKeys(o)]" :key="o.id" class="personnel-attributes">
-      <div v-for="(label,key) in labels" :key="key" :class="{'attribute-highlight':highlights.has(String(key))}">
-       <dt>{{label}}</dt><dd>{{o.attributes?.[key] ?? '—'}}</dd>
-      </div>
-     </dl>
-     <p v-if="o.traits?.length">Traços · {{o.traits.map((t:string)=>traits[t]||t).join(', ')}}</p>
-     <p>Saúde {{o.health}} · Fadiga {{o.fatigue}} · Moral {{o.morale}} · Lealdade {{o.loyalty}}</p>
-    </div>
-        <details class="card-details">
-         <summary>Histórico</summary>
-         <p v-if="!history.length">Nenhum registro.</p>
-         <div v-for="(event,i) in history" :key="i" class="brief-line"><span>{{dateAt(event.turn,true)}}</span><strong>{{event.title}}</strong></div>
-        </details>
+        <template v-if="operatorPage==='summary'">
+         <div class="roster-state">
+          <StateBadge :status="o.availability" :label="availabilityLabel(o)" />
+          <span v-if="o.shakenTurns>0">Abalado · {{formatCampaignDuration(o.shakenTurns)}}</span>
+          <span v-if="scheduled(o.id).length">Ordem agendada</span>
+         </div>
+         <section class="dossier-block">
+          <h3>Condição atual</h3>
+          <dl class="dossier-fields">
+           <div><dt>Saúde</dt><dd>{{o.health}}/100<span v-if="o.injurySeverity"> · {{o.injurySeverity==='serious'?'Ferimento grave':'Ferimento leve'}}</span></dd></div>
+           <div><dt>Fadiga</dt><dd>{{o.fatigue}}/100</dd></div>
+           <div><dt>Moral</dt><dd>{{o.morale}}/100</dd></div>
+           <div><dt>Lealdade</dt><dd>{{o.loyalty}}/100</dd></div>
+           <div v-if="o.fatigue>0&&!o.reservation&&o.employment"><dt>Descanso completo</dt><dd>{{formatCampaignDuration(o.restTurns)}}</dd></div>
+          </dl>
+         </section>
+         <p v-if="o.arrearsCents" class="dossier-arrears">Salário em atraso · {{money(o.arrearsCents)}}</p>
+         <p v-if="operatorStatus(o)" class="roster-timing">{{operatorStatus(o)}}</p>
+         <PendingOrderNotice :orders="scheduled(o.id)" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
+         <div v-if="operatorOptions.length" class="action-row">
+          <button v-for="option in operatorOptions" :key="option" type="button" class="secondary" :disabled="locked" @click="details(o,option)">{{actionLabels[option]}}</button>
+         </div>
+        </template>
+        <template v-else>
+         <section class="dossier-block">
+          <h3>Vínculo</h3>
+          <template v-if="o.employment">
+           <dl class="dossier-fields">
+            <div><dt>Salário mensal</dt><dd>{{money(o.employment.salary_cents)}}</dd></div>
+            <div><dt>Próximo salário</dt><dd>{{dateAt(o.employment.next_pay_turn)}}</dd></div>
+           </dl>
+           <p>Vínculo por prazo indeterminado</p>
+          </template>
+          <p v-else>{{availabilityLabel(o)}}</p>
+          <p v-if="o.reservation&&o.reservation.kind!=='mission'">{{activityLabels[o.reservation.kind]}} · conclusão prevista para {{dateAt(o.reservation.end_turn)}}</p>
+         </section>
+         <section class="dossier-block">
+          <h3>Atributos e perfil</h3>
+          <dl v-for="highlights in [strongestAttributeKeys(o)]" :key="o.id" class="dossier-fields">
+           <div v-for="(label,key) in labels" :key="key" :class="{'dossier-highlight':highlights.has(String(key))}">
+            <dt>{{label}}</dt><dd>{{o.attributes?.[key] ?? '—'}}</dd>
+           </div>
+          </dl>
+          <p v-if="o.traits?.length">Traços · {{o.traits.map((t:string)=>traits[t]||t).join(', ')}}</p>
+         </section>
+         <section class="dossier-block">
+          <h3>Histórico</h3>
+          <p v-if="historyStatus==='loading'" role="status">Carregando histórico…</p>
+          <p v-else-if="historyStatus==='error'" role="alert">Não foi possível carregar o histórico.</p>
+          <p v-else-if="!history.length">Nenhum registro.</p>
+          <ol v-else class="dossier-history">
+           <li v-for="(event,i) in history" :key="i"><span>{{dateAt(event.turn,true)}}</span><strong>{{event.title}}</strong></li>
+          </ol>
+         </section>
+        </template>
        </template>
-
        <template v-else>
         <template v-if="operatorView==='dismiss'">
          <p>Dispensar {{o.name}} agora? Isso libera a vaga e remove o operador da equipe. O histórico e os salários em atraso são preservados.</p>
@@ -434,7 +493,45 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .roster-vitals dt{font-size:var(--text-caption);color:#b6c9d1}
 .roster-vitals dd{margin:0;font-weight:600}
 .operator-sheet{display:grid;gap:var(--space-3)}
-.operator-sheet .personnel-label,.operator-sheet .card-details{margin:0}
+.roster-card{position:relative;isolation:isolate}
+.roster-card-open{position:absolute;inset:0;z-index:1;width:100%;height:100%;padding:0;border:0;background:transparent;cursor:pointer}
+.roster-card-open:hover{background:transparent}
+.roster-card-open:focus-visible{outline-offset:-3px}
+.roster-card:has(.roster-card-open:hover){border-color:var(--command-info)}
+.roster-card .roster-actions button{position:relative;z-index:2}
+.dossier-navigation{display:flex;flex-wrap:wrap;gap:var(--space-2);padding:var(--space-2) var(--space-4);background:#101b20}
+.dossier-navigation button{min-height:44px}
+.dossier-navigation button[aria-pressed=true]{background:#e9dcc1;border-color:#e9dcc1;color:#29251d}
+.operator-dossier{
+ --dossier-rule:#b3a389;
+ --dossier-muted:#5d5142;
+ max-width:760px;
+ margin-inline:auto;
+ padding:clamp(12px,4vw,28px);
+ border:clamp(5px,1.8vw,10px) solid #ae8a55;
+ background:linear-gradient(130deg,#fbf4e3,#ecdfc5);
+ color:#29251d;
+}
+.operator-dossier p,.dossier-block h3{margin:0}
+.dossier-identity{border-bottom:1px solid var(--dossier-rule);padding-block:6px var(--space-3)}
+.dossier-identity :deep(.operator-identity){position:relative;align-items:center}
+.dossier-identity :deep(.operator-portrait){width:76px;height:90px;border:5px solid #fbf4e3;box-shadow:1px 2px 5px #342b1955;transform:rotate(-2deg)}
+.dossier-identity :deep(.operator-identity)::before{content:'';position:absolute;top:-6px;left:55px;width:7px;height:22px;border:2px solid #68716d;border-radius:8px;transform:rotate(12deg);z-index:1;pointer-events:none}
+.dossier-identity :deep(.operator-callsign),.dossier-identity :deep(.callsign-prefix),.dossier-identity :deep(.rank-progress){color:var(--dossier-muted)}
+.dossier-identity :deep(.rank-badge){color:#43582f}
+.operator-dossier .roster-state>span:not(.state-badge){color:var(--dossier-muted)}
+.operator-dossier .roster-state .state-badge.ready{background:transparent;color:#3e5631;border:2px solid currentColor;text-transform:uppercase}
+.dossier-block{display:grid;gap:var(--space-1);min-width:0}
+.dossier-block h3{font-size:var(--text-subtitle)}
+.dossier-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:0;border-top:1px solid var(--dossier-rule)}
+.dossier-fields>div{padding:var(--space-1) var(--space-2);border-bottom:1px solid var(--dossier-rule);overflow-wrap:anywhere}
+.dossier-fields>div:nth-child(odd){border-right:1px solid var(--dossier-rule)}
+.dossier-fields dt,.dossier-history span{color:var(--dossier-muted);font-size:var(--text-caption)}
+.dossier-fields dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums}
+.dossier-highlight dd{color:#43582f}
+.dossier-arrears{color:#8a3425;font-weight:650}
+.dossier-history{list-style:none;margin:0;padding:0;border-top:1px solid var(--dossier-rule)}
+.dossier-history li{display:grid;color:inherit;overflow-wrap:anywhere;border-bottom:1px solid var(--dossier-rule);padding:var(--space-1) 0}
 .roster-group + .roster-group{margin-top:var(--space-3)}
 .roster-group-heading{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
 .roster-group-name{min-width:0;color:#edf2f3;font-size:var(--text-section);font-weight:700;line-height:1.2;overflow-wrap:anywhere}
