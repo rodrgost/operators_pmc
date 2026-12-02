@@ -16,7 +16,10 @@ const mappedCountries=computed(()=>{
  <figure class="operations-map" :aria-labelledby="titleId">
   <figcaption class="map-caption">
    <h2 :id="titleId">Mapa de operações</h2>
-   <a :href="politicalMap.src" target="_blank" rel="noopener">Ampliar mapa</a>
+   <a :href="politicalMap.src" target="_blank" rel="noopener" aria-label="Ampliar mapa">
+    <GameIcon name="expand" />
+    <span>Ampliar mapa</span>
+   </a>
   </figcaption>
   <div class="map-artwork">
    <img :src="politicalMap.src" :width="politicalMap.width" :height="politicalMap.height" alt="Mapa político de Asterra">
@@ -36,11 +39,48 @@ const mappedCountries=computed(()=>{
 </template>
 
 <style scoped>
-.operations-map{min-width:0;margin:0;overflow:hidden;border:1px solid var(--command-line);background:var(--command-surface)}
-.map-caption{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0 var(--space-3);padding:0 var(--space-3)}
-.map-caption h2{margin:0;font-size:var(--text-section)}
-.map-caption a{display:inline-flex;align-items:center;min-height:48px;color:var(--command-accent);font-size:var(--text-body)}
-.map-artwork{position:relative;border-top:1px solid var(--command-line);background:#052130}
+.operations-map{
+ position:relative;
+ container-type:inline-size;
+ min-width:0;
+ margin:0;
+ border:1px solid var(--command-line);
+ background:#052130;
+}
+.map-caption{
+ position:absolute;
+ inset:0 0 auto;
+ z-index:1;
+ display:flex;
+ align-items:flex-start;
+ justify-content:space-between;
+ pointer-events:none;
+}
+.map-caption h2{
+ margin:0;
+ padding:8px 28px 8px var(--space-3);
+ background:#3d4437f2;
+ color:#fff9ed;
+ clip-path:polygon(0 0,100% 0,calc(100% - 20px) 100%,0 100%);
+ font-size:var(--text-section);
+ line-height:1.2;
+}
+.map-caption a{
+ display:inline-flex;
+ align-items:center;
+ justify-content:center;
+ gap:6px;
+ min-width:48px;
+ min-height:48px;
+ padding:0 var(--space-2);
+ background:#061923e8;
+ color:var(--command-accent);
+ font-size:var(--text-body);
+ pointer-events:auto;
+}
+.map-caption a:focus-visible{outline-offset:-3px}
+.map-caption .game-icon{width:18px;height:18px}
+.map-artwork{position:relative}
 .map-artwork img{display:block;width:100%;height:auto}
 .map-interaction{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .map-country{cursor:pointer;outline:none;pointer-events:auto}
@@ -51,6 +91,10 @@ const mappedCountries=computed(()=>{
 .map-country:focus-visible .country-indicator{stroke:#fff9e8;stroke-dasharray:3 3}
 @media(hover:hover){.map-country:hover .country-territory{fill:#f5f0d52b}}
 .country-label{display:none;pointer-events:none;fill:#fff9ed;text-anchor:middle;dominant-baseline:central;font-weight:700}
+@container (max-width:600px){
+ .map-caption h2{padding-block:5px;font-size:var(--text-body)}
+ .map-caption a span{display:none}
+}
 @media(max-width:600px){
  .country-indicator{fill:#051f2d;stroke-width:1;transform-box:fill-box;transform-origin:center;transform:scale(1.45,1.35)}
  .country-label{display:block;font-size:46px}
