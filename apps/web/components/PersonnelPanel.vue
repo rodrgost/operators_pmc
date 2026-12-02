@@ -70,8 +70,18 @@ const rosterGroups=computed(()=>{
 })
 const visibleRosterGroups=computed(()=>showingSquads.value?rosterGroups.value.filter(group=>group.squad):rosterGroups.value)
 const operatorFileGroups=computed(()=>rosterGroups.value.filter(group=>group.operators.length))
-const operatorFiles=computed(()=>operatorFileGroups.value.flatMap(group=>group.operators))
-const operatorFileIndex=computed(()=>operatorFiles.value.findIndex(operator=>operator.id===selected.value?.id))
+const personnelFileGroups=computed(()=>onlyCandidates.value
+ ? (candidates.value.length?[{key:'candidates',name:'Candidatos',operators:candidates.value}]:[])
+ : operatorFileGroups.value)
+const personnelFileIndex=ref<HTMLDetailsElement|null>(null)
+async function showPersonnelCard(operatorId:string){
+ const prefix=onlyCandidates.value?'personnel-c-':'personnel-o-'
+ if(personnelFileIndex.value)personnelFileIndex.value.open=false
+ await nextTick()
+ const card=document.getElementById(prefix+operatorId)
+ card?.focus({preventScroll:true})
+ card?.scrollIntoView({block:'start',behavior:'instant'})
+}
 const assignedTeams=computed(()=>{
  const teams=new Map<string,string>()
  for(const squad of formation.value.squads){
@@ -81,20 +91,15 @@ const assignedTeams=computed(()=>{
  return teams
 })
 const scheduled=(target:string)=>(data.value.pendingOrders??[]).filter((o:any)=>o.target===target)
-type OperatorView=RosterAction|'profile'|'cancel'|'dismiss'|'reactivate'
-const operatorView=ref<OperatorView>('profile')
-const operatorPage=ref<'summary'|'history'>('summary')
-const operatorFilesOpen=ref(false)
-const operatorFilesButton=ref<HTMLButtonElement|null>(null)
-const operatorContentKey=computed(()=>selected.value?.id+':'+(
- operatorView.value!=='profile'?operatorView.value:operatorFilesOpen.value?'files':operatorPage.value
-))
+type OperatorView=RosterAction|'cancel'|'dismiss'|'reactivate'
+const operatorView=ref<OperatorView>('dismiss')
+const historyOperatorId=ref<string|null>(null)
 const historyStatus=ref<'loading'|'ready'|'error'>('ready')
 function availabilityLabel(operator:any){
  if(operator.employment)return states[operator.availability]||'Indisponível'
  return operator.lastEmployment?.status==='dismissed'?'Dispensado':'Vínculo encerrado'
 }
-const actionLabels:Record<OperatorView,string>={profile:'Ficha do operador',reactivate:'Reativar vínculo',dismiss:'Dispensar operador',recovery:'Tratar',rest:'Descansar',cancel:'Gerenciar atividade'}
+const actionLabels:Record<OperatorView,string>={reactivate:'Reativar vínculo',dismiss:'Dispensar operador',recovery:'Tratar',rest:'Descansar',cancel:'Gerenciar atividade'}
 const activityLabels:Record<string,string>={rest:'Descanso',recovery:'Tratamento',training:'Treino'}
 function recoveryDuration(operator:any){
  const minimum=operator.injurySeverity==='serious'?data.value.facilityRules?.seriousRecoveryTurns??0:0
@@ -103,10 +108,10 @@ function recoveryDuration(operator:any){
 const rosterActions=computed(()=>new Map<string,RosterAction|null>(data.value.operators.map((operator:any)=>[
  operator.id,rosterRecommendation(operator,scheduled(operator.id).length>0),
 ])))
-const operatorOptions=computed<OperatorView[]>(()=>{
- const operator=selected.value
- if(!operator)return []
+function operatorOptions(operator:any){
+ const recommended=rosterActions.value.get(operator.id)
  const options:OperatorView[]=[]
+ if(recommended)options.push(recommended)
  if(!operator.employment&&operator.lastEmployment?.status==='expired')options.push('reactivate')
  if(operator.employment){
   options.push('dismiss')
@@ -114,8 +119,8 @@ const operatorOptions=computed<OperatorView[]>(()=>{
   if(operator.fatigue>0)options.push('rest')
  }
  if(operator.reservation&&operator.reservation.kind!=='mission')options.push('cancel')
- return options
-})
+ return [...new Set(options)]
+}
 function operatorStatus(operator:any){
  const action=rosterActions.value.get(operator.id)
  if(operator.reservation?.kind&&operator.reservation.kind!=='mission')return 'Conclusão prevista · '+dateAt(operator.reservation.end_turn)
@@ -137,109 +142,35 @@ const operatorName=(id:string)=>formation.value.operators.find((o:any)=>o.id===i
 const leadershipLabel=(id:string)=>{const op=formation.value.operators.find((o:any)=>o.id===id);return `${operatorName(id)} · Liderança ${op?.attributes?.leadership??'—'}`}
 async function refresh(){try{data.value=await $fetch(base()+'/personnel');return true}catch(e:any){error.value=e.data?.message||'Não foi possível carregar os operadores.';return false}}
 let historyRequest=0
-function openOperatorCard(event:MouseEvent,operator:any){
+function openOperatorAction(event:MouseEvent,operator:any,view:OperatorView){
  (event.currentTarget as HTMLButtonElement).focus({preventScroll:true})
- void details(operator)
-}
-async function details(op:any,view:OperatorView='profile'){
- const request=++historyRequest
- selected.value=op
- operatorFilesOpen.value=false
+ selected.value=operator
  operatorView.value=view
- history.value=[]
  error.value=''
- if(view!=='profile')return
- operatorPage.value='summary'
+}
+async function toggleOperatorHistory(operatorId:string){
+ const request=++historyRequest
+ if(historyOperatorId.value===operatorId){
+  historyOperatorId.value=null
+  return
+ }
+ historyOperatorId.value=operatorId
+ history.value=[]
  historyStatus.value='loading'
  try{
-  const entries=await $fetch<any[]>(base()+'/operators/'+op.id+'/history')
-  if(request===historyRequest&&selected.value?.id===op.id){
+  const entries=await $fetch<any[]>(base()+'/operators/'+operatorId+'/history')
+  if(request===historyRequest){
    history.value=entries
    historyStatus.value='ready'
   }
  }catch{
-  if(request===historyRequest&&selected.value?.id===op.id)historyStatus.value='error'
+  if(request===historyRequest)historyStatus.value='error'
  }
 }
-function closeOperatorDialog(){
- if(!operatorFilesOpen.value){selected.value=null;return}
- operatorFilesOpen.value=false
- operatorFilesButton.value?.focus({preventScroll:true})
-}
-function chooseOperatorFile(operator:any){
- void details(operator)
- operatorFilesButton.value?.focus({preventScroll:true})
-}
-function moveOperatorFile(step:number){
- const index=operatorFileIndex.value
- if(index<0)return
- const operator=operatorFiles.value[index+step]
- if(operator)void details(operator)
-}
-type SwipeStart={
- id:number;x:number;y:number;source:'touch'|'pointer'
- scroller:HTMLElement;scrollTop:number;atTop:boolean;atBottom:boolean
-}
-let swipeStart:SwipeStart|null=null
-function startOperatorSwipe(target:EventTarget|null,id:number,x:number,y:number,source:SwipeStart['source']){
- swipeStart=null
- if(!selected.value||operatorView.value!=='profile'||operatorFilesOpen.value||busy.value)return
- if(!(target instanceof Element)||target.closest('button,a,input,select,textarea,summary,label,[contenteditable]'))return
- const scroller=target.closest<HTMLElement>('.focus-dialog-content')
- if(!scroller)return
- const scrollTop=scroller.scrollTop
- swipeStart={
-  id,x,y,source,scroller,scrollTop,
-  atTop:scrollTop<=2,atBottom:scroller.scrollHeight-scroller.clientHeight-scrollTop<=2,
- }
- return scroller
-}
-function cancelOperatorSwipe(){swipeStart=null}
-function finishOperatorSwipe(id:number,x:number,y:number,source:SwipeStart['source']){
- const start=swipeStart
- if(!start||start.id!==id||start.source!==source)return
- cancelOperatorSwipe()
- if(!selected.value||operatorView.value!=='profile'||operatorFilesOpen.value||busy.value)return
- const dx=x-start.x,dy=y-start.y
- if(Math.abs(dx)>=44&&Math.abs(dx)>1.25*Math.abs(dy)){
-  operatorPage.value=dx<0?'history':'summary'
- }else if(Math.abs(dy)>=52&&Math.abs(dy)>1.25*Math.abs(dx)){
-  // A gesture that started away from the edge scrolls this sheet before changing files.
-  if(dy<0&&start.atBottom)moveOperatorFile(1)
-  if(dy>0&&start.atTop)moveOperatorFile(-1)
- }
-}
-function startOperatorTouch(event:TouchEvent){
- if(event.touches.length!==1){cancelOperatorSwipe();return}
- const touch=event.touches[0]!
- startOperatorSwipe(event.target,touch.identifier,touch.clientX,touch.clientY,'touch')
-}
-function finishOperatorTouch(event:TouchEvent){
- if(event.touches.length||swipeStart?.source!=='touch')return
- const touch=Array.from(event.changedTouches).find(item=>item.identifier===swipeStart?.id)
- if(touch)finishOperatorSwipe(touch.identifier,touch.clientX,touch.clientY,'touch')
-}
-function startOperatorDrag(event:PointerEvent){
- if(event.pointerType==='touch'||!event.isPrimary||event.button!==0)return
- const scroller=startOperatorSwipe(event.target,event.pointerId,event.clientX,event.clientY,'pointer')
- if(!scroller)return
- event.preventDefault()
- scroller.setPointerCapture(event.pointerId)
-}
-function moveOperatorDrag(event:PointerEvent){
- const start=swipeStart
- if(start?.source!=='pointer'||start.id!==event.pointerId)return
- const dx=event.clientX-start.x,dy=event.clientY-start.y
- if(Math.abs(dy)>1.25*Math.abs(dx)){
-  start.scroller.scrollTop=start.scrollTop-dy
- }
-}
-function finishOperatorDrag(event:PointerEvent){
- finishOperatorSwipe(event.pointerId,event.clientX,event.clientY,'pointer')
-}
-function cancelOperatorDrag(event:PointerEvent){
- if(swipeStart?.source==='pointer'&&swipeStart.id===event.pointerId)cancelOperatorSwipe()
-}
+watch(()=>[props.game.id,props.game.stateVersion,personnelSection.value],()=>{
+ historyRequest++
+ historyOperatorId.value=null
+})
 function commandNotice(response:any){
  if(response.cancelledOrderId)return 'Ordem removida. A ação não será confirmada.'
  if(response.queued)return ''
@@ -290,6 +221,19 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
   <button v-if="specialty||search.trim()" type="button" class="secondary action-block" @click="search='';specialty=''">Limpar busca e filtros</button>
  </div>
  </details>
+ <details v-if="!showingSquads&&personnelFileGroups.length" :key="personnelSection" ref="personnelFileIndex" class="card-list-options personnel-file-index">
+  <summary>Lista de arquivos</summary>
+  <section v-for="group in personnelFileGroups" :key="group.key" class="personnel-file-group">
+   <h3 v-if="!onlyCandidates">{{group.name}}</h3>
+   <ul>
+    <li v-for="operator in group.operators" :key="operator.id">
+     <button type="button" class="secondary" @click="showPersonnelCard(operator.id)">
+      {{operator.callsign?'“'+operator.callsign+'” ':''}}{{operator.name}}
+     </button>
+    </li>
+   </ul>
+  </section>
+ </details>
  <section v-if="!onlyCandidates" class="personnel-directory" :class="{'team-desk':showingSquads}" aria-labelledby="personnel-roster">
   <div class="directory-heading">
    <h2 id="personnel-roster">{{showingSquads?'Equipes permanentes':'Efetivo'}}</h2>
@@ -332,130 +276,55 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
      </div>
     </article>
    </template>
-   <div v-if="!showingSquads" class="personnel-grid compact-roster">
-    <article v-for="o in group.operators" :key="o.id" data-action-card :id="'personnel-o-'+o.id" class="panel operator-card roster-card" :data-operator-level="Math.min(o.level,maximumOperatorLevel)">
-     <button type="button" class="roster-card-open" :aria-label="'Abrir ficha de '+o.name" aria-haspopup="dialog" @click="openOperatorCard($event,o)" />
-     <OperatorCardIdentity :person="o" :specialty="specs[o.specialization]" show-xp />
+   <div v-if="!showingSquads" class="dossier-list">
+    <article v-for="o in group.operators" :key="o.id" data-action-card :id="'personnel-o-'+o.id" :aria-label="o.name" tabindex="-1"
+     class="operator-card operator-dossier" :data-operator-level="Math.min(o.level,maximumOperatorLevel)">
+     <div class="dossier-identity">
+      <OperatorCardIdentity :person="o" :specialty="specs[o.specialization]" show-xp />
+      <p class="dossier-team">{{group.name}}</p>
+     </div>
      <div class="roster-state">
       <StateBadge :status="o.availability" :label="availabilityLabel(o)" />
       <span v-if="o.shakenTurns>0">Abalado · {{formatCampaignDuration(o.shakenTurns)}}</span>
-      <span v-if="scheduled(o.id).length">Ordem agendada</span>
      </div>
-     <div class="roster-facts">
-      <dl class="roster-vitals">
+     <section class="dossier-block">
+      <h4>Condição atual</h4>
+      <dl class="dossier-fields">
        <div><dt>Saúde</dt><dd>{{o.health}}/100<span v-if="o.injurySeverity"> · {{o.injurySeverity==='serious'?'Ferimento grave':'Ferimento leve'}}</span></dd></div>
        <div><dt>Fadiga</dt><dd>{{o.fatigue}}/100</dd></div>
+       <div><dt>Moral</dt><dd>{{o.morale}}/100</dd></div>
+       <div><dt>Lealdade</dt><dd>{{o.loyalty}}/100</dd></div>
        <div v-if="o.fatigue>0&&!o.reservation&&o.employment"><dt>Descanso completo</dt><dd>{{formatCampaignDuration(o.restTurns)}}</dd></div>
       </dl>
-     </div>
-     <p v-if="o.arrearsCents" class="debit">Salário em atraso · {{money(o.arrearsCents)}}</p>
-     <p v-if="operatorStatus(o)" class="roster-timing">{{operatorStatus(o)}}</p>
-     <div class="personnel-card-profile">
-     <h4>Atributos e perfil</h4>
-     <dl v-for="highlights in [strongestAttributeKeys(o)]" :key="o.id" class="personnel-attributes">
-      <div v-for="(label,key) in labels" :key="key" :class="{'attribute-highlight':highlights.has(String(key))}">
-       <dt>{{label}}</dt><dd>{{o.attributes?.[key] ?? '—'}}</dd>
-      </div>
-     </dl>
-     <p v-if="o.traits?.length">Traços · {{o.traits.map((t:string)=>traits[t]||t).join(', ')}}</p>
-    </div>
-     <div v-if="rosterActions.get(o.id)" class="roster-actions personnel-card-actions action-row">
-      <template v-for="action in [rosterActions.get(o.id)]" :key="action??'none'">
-       <button v-if="action" type="button" class="primary" :disabled="locked" @click="details(o,action)">{{actionLabels[action]}}</button>
-      </template>
-     </div>
-
-    </article>
-   </div>
-  </section>
- </section>
- <FocusDialog v-if="selected&&personnelSection==='roster'" :class="{'operator-gesture-active':operatorView==='profile'&&!operatorFilesOpen}"
-  :title="operatorFilesOpen?'Lista de arquivos':actionLabels[operatorView]" :busy="busy" :error="error"
-  :full-screen="operatorView==='profile'" :content-key="operatorContentKey" @close="closeOperatorDialog"
-  @click.capture="feedbackTarget='#personnel-o-'+selected.id"
-  @touchstart.passive="startOperatorTouch" @touchend.passive="finishOperatorTouch" @touchcancel.passive="cancelOperatorSwipe"
-  @pointerdown="startOperatorDrag" @pointermove="moveOperatorDrag" @pointerup="finishOperatorDrag"
-  @pointercancel="cancelOperatorDrag" @lostpointercapture="cancelOperatorDrag">
-  <template v-if="operatorView==='profile'" #navigation>
-   <nav class="dossier-navigation" aria-label="Navegação da ficha">
-    <div class="dossier-file-controls">
-     <button type="button" class="secondary" aria-label="Operador anterior" :disabled="operatorFileIndex<=0||busy||operatorFilesOpen" @click="moveOperatorFile(-1)">↑</button>
-     <span class="dossier-file-position" role="status">{{operatorFileIndex+1}} / {{operatorFiles.length}}</span>
-     <button type="button" class="secondary" aria-label="Próximo operador" :disabled="operatorFileIndex<0||operatorFileIndex>=operatorFiles.length-1||busy||operatorFilesOpen" @click="moveOperatorFile(1)">↓</button>
-     <button ref="operatorFilesButton" type="button" class="secondary dossier-index-button"
-      :aria-expanded="operatorFilesOpen" @click="operatorFilesOpen=!operatorFilesOpen">{{operatorFilesOpen?'Voltar à ficha':'Lista de arquivos'}}</button>
-    </div>
-    <div v-if="!operatorFilesOpen" class="dossier-page-controls">
-     <button type="button" class="secondary" :aria-pressed="operatorPage==='summary'" @click="operatorPage='summary'">Ficha</button>
-     <button type="button" class="secondary" :aria-pressed="operatorPage==='history'" @click="operatorPage='history'">Detalhes e histórico</button>
-    </div>
-   </nav>
-  </template>
-  <div v-if="operatorFilesOpen" class="operator-sheet operator-dossier">
-   <section v-for="group in operatorFileGroups" :key="group.key" class="dossier-block">
-    <h3>{{group.name}}</h3>
-    <ul class="dossier-file-list">
-     <li v-for="operator in group.operators" :key="operator.id">
-      <button type="button" class="dossier-file-entry" :aria-current="operator.id===selected.id?'true':undefined" @click="chooseOperatorFile(operator)">
-       <strong>{{operator.callsign?'“'+operator.callsign+'” ':''}}{{operator.name}}</strong>
-       <span>{{specs[operator.specialization]}} · {{availabilityLabel(operator)}}</span>
-      </button>
-     </li>
-    </ul>
-   </section>
-  </div>
-  <section v-else class="operator-sheet" :class="{'operator-dossier':operatorView==='profile'}">
-   <div :class="{'dossier-identity':operatorView==='profile'}">
-    <OperatorCardIdentity :person="selected" :specialty="specs[selected.specialization]" show-xp />
-   </div>
-   <template v-if="operatorView==='profile'">
-    <template v-if="operatorPage==='summary'">
-     <div class="roster-state">
-      <StateBadge :status="selected.availability" :label="availabilityLabel(selected)" />
-      <span v-if="selected.shakenTurns>0">Abalado · {{formatCampaignDuration(selected.shakenTurns)}}</span>
-      <span v-if="scheduled(selected.id).length">Ordem agendada</span>
-     </div>
-     <section class="dossier-block">
-      <h3>Condição atual</h3>
-      <dl class="dossier-fields">
-       <div><dt>Saúde</dt><dd>{{selected.health}}/100<span v-if="selected.injurySeverity"> · {{selected.injurySeverity==='serious'?'Ferimento grave':'Ferimento leve'}}</span></dd></div>
-       <div><dt>Fadiga</dt><dd>{{selected.fatigue}}/100</dd></div>
-       <div><dt>Moral</dt><dd>{{selected.morale}}/100</dd></div>
-       <div><dt>Lealdade</dt><dd>{{selected.loyalty}}/100</dd></div>
-       <div v-if="selected.fatigue>0&&!selected.reservation&&selected.employment"><dt>Descanso completo</dt><dd>{{formatCampaignDuration(selected.restTurns)}}</dd></div>
-      </dl>
      </section>
-     <p v-if="selected.arrearsCents" class="dossier-arrears">Salário em atraso · {{money(selected.arrearsCents)}}</p>
-     <p v-if="operatorStatus(selected)" class="roster-timing">{{operatorStatus(selected)}}</p>
-     <PendingOrderNotice :orders="scheduled(selected.id)" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
-     <div v-if="operatorOptions.length" class="action-row">
-      <button v-for="option in operatorOptions" :key="option" type="button" class="secondary" :disabled="locked" @click="details(selected,option)">{{actionLabels[option]}}</button>
-     </div>
-    </template>
-    <template v-else>
+     <p v-if="o.arrearsCents" class="dossier-arrears">Salário em atraso · {{money(o.arrearsCents)}}</p>
+     <p v-if="operatorStatus(o)" class="dossier-timing">
+      <template v-if="o.reservation&&activityLabels[o.reservation.kind]">{{activityLabels[o.reservation.kind]}} · </template>{{operatorStatus(o)}}
+     </p>
      <section class="dossier-block">
-      <h3>Vínculo</h3>
-      <template v-if="selected.employment">
-       <dl class="dossier-fields">
-        <div><dt>Salário mensal</dt><dd>{{money(selected.employment.salary_cents)}}</dd></div>
-        <div><dt>Próximo salário</dt><dd>{{dateAt(selected.employment.next_pay_turn)}}</dd></div>
-       </dl>
-       <p>Vínculo por prazo indeterminado</p>
-      </template>
-      <p v-else>{{availabilityLabel(selected)}}</p>
-      <p v-if="selected.reservation&&selected.reservation.kind!=='mission'">{{activityLabels[selected.reservation.kind]}} · conclusão prevista para {{dateAt(selected.reservation.end_turn)}}</p>
-     </section>
-     <section class="dossier-block">
-      <h3>Atributos e perfil</h3>
-      <dl v-for="highlights in [strongestAttributeKeys(selected)]" :key="selected.id" class="dossier-fields">
+      <h4>Atributos e perfil</h4>
+      <dl v-for="highlights in [strongestAttributeKeys(o)]" :key="o.id" class="dossier-fields">
        <div v-for="(label,key) in labels" :key="key" :class="{'dossier-highlight':highlights.has(String(key))}">
-        <dt>{{label}}</dt><dd>{{selected.attributes?.[key] ?? '—'}}</dd>
+        <dt>{{label}}</dt><dd>{{o.attributes?.[key] ?? '—'}}</dd>
        </div>
       </dl>
-      <p v-if="selected.traits?.length">Traços · {{selected.traits.map((t:string)=>traits[t]||t).join(', ')}}</p>
+      <p v-if="o.traits?.length">Traços · {{o.traits.map((t:string)=>traits[t]||t).join(', ')}}</p>
      </section>
-     <section class="dossier-block">
-      <h3>Histórico</h3>
+     <section v-if="o.employment" class="dossier-block">
+      <h4>Vínculo por prazo indeterminado</h4>
+      <dl class="dossier-fields">
+       <div><dt>Salário mensal</dt><dd>{{money(o.employment.salary_cents)}}</dd></div>
+       <div><dt>Próximo salário</dt><dd>{{dateAt(o.employment.next_pay_turn)}}</dd></div>
+      </dl>
+     </section>
+     <PendingOrderNotice :orders="scheduled(o.id)" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
+     <div class="dossier-actions action-row">
+      <button v-for="action in operatorOptions(o)" :key="action" type="button"
+       :class="action===rosterActions.get(o.id)?'primary':'secondary'" :disabled="locked" @click="openOperatorAction($event,o,action)">{{actionLabels[action]}}</button>
+      <button type="button" class="secondary" :aria-expanded="historyOperatorId===o.id" @click="toggleOperatorHistory(o.id)">Histórico</button>
+     </div>
+     <section v-if="historyOperatorId===o.id" class="dossier-block">
+      <h4>Histórico</h4>
       <p v-if="historyStatus==='loading'" role="status">Carregando histórico…</p>
       <p v-else-if="historyStatus==='error'" role="alert">Não foi possível carregar o histórico.</p>
       <p v-else-if="!history.length">Nenhum registro.</p>
@@ -463,9 +332,14 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
        <li v-for="(event,i) in history" :key="i"><span>{{dateAt(event.turn,true)}}</span><strong>{{event.title}}</strong></li>
       </ol>
      </section>
-    </template>
-   </template>
-   <template v-else>
+    </article>
+   </div>
+  </section>
+ </section>
+ <FocusDialog v-if="selected&&personnelSection==='roster'" :title="actionLabels[operatorView]" :busy="busy" :error="error"
+  @close="selected=null" @click.capture="feedbackTarget='#personnel-o-'+selected.id">
+  <section class="operator-sheet">
+   <OperatorCardIdentity :person="selected" :specialty="specs[selected.specialization]" show-xp />
     <template v-if="operatorView==='dismiss'">
      <p>Dispensar {{selected.name}} agora? Isso libera a vaga e remove o operador da equipe. O histórico e os salários em atraso são preservados.</p>
      <p v-if="selected.reservation||scheduled(selected.id).length">Conclua a missão ou encerre as atividades e ordens agendadas antes de dispensar.</p>
@@ -487,15 +361,14 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
      <p v-if="!canUndo(selected)&&(selected.minimumTreatmentEndTurn??0)>data.currentTurn">Tratamento mínimo até {{dateAt(selected.minimumTreatmentEndTurn)}}.</p>
      <p v-else-if="!canUndo(selected)">A interrupção preserva os ganhos obtidos, sem reembolso.</p>
     </template>
-   </template>
   </section>
-  <template v-if="operatorView!=='profile'" #footer>
+  <template #footer>
    <div class="action-row">
     <button v-if="operatorView==='dismiss'" type="button" class="primary" :disabled="locked||!!selected.reservation||!!scheduled(selected.id).length" @click="run('/operators/'+selected.id+'/dismiss',{})">Confirmar dispensa</button>
     <button v-else-if="operatorView==='reactivate'" type="button" class="primary" :disabled="locked||!!selected.arrearsCents||data.employed>=data.capacity" @click="run('/operators/'+selected.id+'/renew-contract',{})">Confirmar reativação</button>
     <button v-else-if="operatorView==='rest'||operatorView==='recovery'" type="button" class="primary" :disabled="locked||!!selected.reservation||!!scheduled(selected.id).length" @click="run('/operators/'+selected.id+'/activities',{type:operatorView})">{{operatorView==='rest'?'Confirmar descanso':'Confirmar tratamento'}}</button>
     <button v-else-if="operatorView==='cancel'&&selected.reservation" type="button" class="primary" :disabled="locked||!!scheduled(selected.id).length||(!canUndo(selected)&&(selected.minimumTreatmentEndTurn??0)>data.currentTurn)" @click="run('/operators/'+selected.id+'/activities/cancel',{})">{{canUndo(selected)?(isJointTraining(selected)?'Desfazer treino conjunto':'Desfazer atividade'):'Interromper atividade'}}</button>
-    <button type="button" class="secondary" :disabled="busy" @click="details(selected)">Voltar à ficha</button>
+    <button type="button" class="secondary" :disabled="busy" @click="selected=null">Voltar à ficha</button>
    </div>
   </template>
  </FocusDialog>
@@ -508,25 +381,28 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
   <FocusDialog v-if="comparisonOpen&&comparison.length" title="Comparar operadores" @close="comparisonOpen=false"><section class="panel candidate-comparison" aria-label="Comparação de operadores"><div class="panel-heading"><h3>Comparar operadores</h3><button class="secondary" @click="comparisonIds=[];comparisonOpen=false">Limpar</button></div><p v-if="comparison.length===1">Selecione mais um candidato para comparar lado a lado.</p><div class="comparison-row comparison-heading"><span>Perfil</span><strong v-for="c in comparison" :key="c.id">{{c.name}}<small>{{specs[c.specialization]}} · nível {{c.level}}</small></strong></div><div class="comparison-row"><span>Salário / mês</span><strong v-for="c in comparison" :key="c.id">{{money(c.salaryCents)}}</strong></div><div class="comparison-row"><span>Bônus inicial</span><strong v-for="c in comparison" :key="c.id">{{money(c.signingBonusCents)}}</strong></div><div v-for="(label,key) in labels" :key="key" class="comparison-row"><span>{{label}}</span><strong v-for="c in comparison" :key="c.id">{{c.attributes[key]}}</strong></div></section></FocusDialog>
   <p v-if="data.candidates.length&&!candidates.length" class="empty">Nenhum candidato encontrado. <button type="button" class="secondary action-block" @click="search='';specialty=''">Limpar filtros</button></p>
   <p v-if="!data.candidates.length" class="empty">O mercado renova no próximo fechamento mensal.</p>
-  <div class="personnel-grid compact-candidates">
-   <article v-for="c in candidates" :key="c.id" data-action-card :id="'personnel-c-'+c.id" class="panel operator-card" :data-operator-level="Math.min(c.level,maximumOperatorLevel)">
-    <OperatorCardIdentity :person="c" :specialty="specs[c.specialization]"><CardNews :game-id="game.id" :news-key="'operators.recruitment:'+c.id" :label="c.name" /></OperatorCardIdentity>
-    <div class="candidate-facts">
-     <span><small>Salário mensal</small><strong>{{money(c.salaryCents)}}</strong></span>
-     <span><small>Bônus inicial</small><strong>{{money(c.signingBonusCents)}}</strong></span>
-     <span v-if="fitWeights.length"><small>Adequação à missão</small><strong>{{missionFitScore(fitWeights,c.attributes)}}/100</strong></span>
+  <div class="dossier-list">
+   <article v-for="c in candidates" :key="c.id" data-action-card :id="'personnel-c-'+c.id" :aria-label="c.name" tabindex="-1"
+    class="operator-card operator-dossier" :data-operator-level="Math.min(c.level,maximumOperatorLevel)">
+    <div class="dossier-identity">
+     <OperatorCardIdentity :person="c" :specialty="specs[c.specialization]"><CardNews :game-id="game.id" :news-key="'operators.recruitment:'+c.id" :label="c.name" /></OperatorCardIdentity>
     </div>
-    <div class="personnel-card-profile">
+    <dl class="dossier-fields">
+     <div><dt>Salário mensal</dt><dd>{{money(c.salaryCents)}}</dd></div>
+     <div><dt>Bônus inicial</dt><dd>{{money(c.signingBonusCents)}}</dd></div>
+     <div v-if="fitWeights.length"><dt>Adequação à missão</dt><dd>{{missionFitScore(fitWeights,c.attributes)}}/100</dd></div>
+    </dl>
+    <section class="dossier-block">
      <h4>Atributos e perfil</h4>
-     <dl v-for="highlights in [strongestAttributeKeys(c)]" :key="c.id" class="personnel-attributes">
-      <div v-for="(label,key) in labels" :key="key" :class="{'attribute-highlight':highlights.has(String(key))}">
+     <dl v-for="highlights in [strongestAttributeKeys(c)]" :key="c.id" class="dossier-fields">
+      <div v-for="(label,key) in labels" :key="key" :class="{'dossier-highlight':highlights.has(String(key))}">
        <dt>{{label}}</dt><dd>{{c.attributes?.[key] ?? '—'}}</dd>
       </div>
      </dl>
      <p v-if="c.traits?.length">Traços · {{c.traits.map((t:string)=>traits[t]||t).join(', ')}}</p>
      <p v-if="fitWeights.length">A adequação usa os atributos da missão e serve para comparar perfis. O resultado também depende da equipe e das condições da operação.</p>
-    </div>
-    <div class="candidate-actions personnel-card-actions action-row">
+    </section>
+    <div class="dossier-actions action-row">
      <button type="button" class="primary" :disabled="locked||!!c.scheduledOrderId||game.cashCents<c.signingBonusCents||data.employed>=data.capacity" @click="navigationNews.markRead(game.id,'operators.recruitment:'+c.id);run('/recruitment/hire',{candidateId:c.id})">{{c.scheduledOrderId?'Contratação agendada':'Agendar contratação'}}</button>
      <button type="button" class="secondary compare-toggle" :disabled="comparison.length>=2&&!comparisonIds.includes(c.id)" :aria-pressed="comparisonIds.includes(c.id)" :aria-label="(comparisonIds.includes(c.id)?'Remover da comparação: ':'Comparar ')+c.name" @click="navigationNews.markRead(game.id,'operators.recruitment:'+c.id);compareCandidate(c.id)">{{comparisonIds.includes(c.id)?'Selecionado':'Comparar'}}</button>
     </div>
@@ -568,9 +444,9 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 </div>
 </template>
 <style scoped>
-.recruitment-toolbar,.recruitment-meta,.candidate-actions{display:flex;align-items:center;gap:var(--space-2)}
+.recruitment-toolbar,.recruitment-meta{display:flex;align-items:center;gap:var(--space-2)}
 .recruitment-toolbar input{min-width:0;flex:1;min-height:46px;padding:8px 12px;border:1px solid var(--command-line);border-radius:0;background:var(--command-surface);color:inherit}
-.recruitment-toolbar .secondary,.candidate-actions .secondary{padding-inline:10px}
+.recruitment-toolbar .secondary{padding-inline:10px}
 .personnel-toolbar{margin-bottom:var(--space-2)}
 .personnel-directory{display:grid;gap:var(--space-3);margin-top:var(--space-4)}
 .personnel-directory>h2{margin-bottom:0}
@@ -667,77 +543,52 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 }
 .recruitment-meta{justify-content:space-between;margin:var(--space-1) 0 var(--space-2);color:var(--command-info)}
 .recruitment-meta .secondary{margin-left:auto}
-.candidate-facts{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:var(--space-1) var(--space-2)}
-.candidate-facts>span{min-width:0}
-.candidate-facts>span small{display:block;font-size:var(--text-caption);color:#b6c9d1}
-.candidate-facts>span strong{font-size:var(--text-body)}
-.candidate-actions{align-items:stretch;flex-wrap:wrap}
-.candidate-actions .primary{padding-inline:10px}
-@media(min-width:641px){.candidate-actions .primary{flex:1}}
-.candidate-actions button{font-size:var(--text-caption)}
 .personnel-directory .operator-card{gap:var(--space-2)}
-.personnel-card-profile{display:grid;gap:var(--space-1);min-width:0}
-.personnel-card-profile h4,.personnel-card-profile p,.roster-group-name,.personnel-card-profile dl,.squad-controls dl{margin:0}
-.personnel-card-profile .personnel-attributes{grid-template-columns:repeat(2,minmax(0,1fr))}
-.personnel-card-profile h4{font-size:var(--text-caption)}
-.personnel-card-profile p{font-size:var(--text-caption);color:#b6c9d1}
-.personnel-card-profile dt,.squad-controls dt{min-width:0;overflow-wrap:anywhere}
-.personnel-card-profile .attribute-highlight dd{color:var(--command-accent)}
+.roster-group-name,.squad-controls dl{margin:0}
+.squad-controls dt{min-width:0;overflow-wrap:anywhere}
 .personnel-card-actions{margin-top:var(--space-1);flex-wrap:wrap}
 .squad-controls .roster-group-heading,.squad-controls .roster-group-status{flex-wrap:wrap}
 .squad-controls .roster-group-status{flex-shrink:1;white-space:normal}
-@media(max-width:600px){.personnel-directory .operator-card{padding:var(--space-3)}}
-.roster-timing{font-size:var(--text-caption)}
-.roster-facts,.roster-state,.roster-vitals{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2)}
-.roster-state>span:not(.state-badge){font-size:var(--text-caption);color:var(--command-info)}
-.roster-vitals{gap:var(--space-3);margin:0}
-.roster-vitals>div{display:flex;gap:5px;align-items:baseline}
-.roster-vitals dt{font-size:var(--text-caption);color:#b6c9d1}
-.roster-vitals dd{margin:0;font-weight:600}
+.roster-state{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2)}
+.roster-state>span:not(.state-badge){font-size:var(--text-caption)}
 .operator-sheet{display:grid;gap:var(--space-3)}
-.roster-card{position:relative;isolation:isolate}
-.roster-card-open{position:absolute;inset:0;z-index:1;width:100%;height:100%;padding:0;border:0;background:transparent;cursor:pointer}
-.roster-card-open:hover{background:transparent}
-.roster-card-open:focus-visible{outline-offset:-3px}
-.roster-card:has(.roster-card-open:hover){border-color:var(--command-info)}
-.roster-card .roster-actions button{position:relative;z-index:2}
-.operator-gesture-active :deep(.focus-dialog-content){touch-action:pan-y pinch-zoom}
-@media(pointer:fine){
- .operator-gesture-active :deep(.focus-dialog-content){cursor:grab}
-}
-.dossier-navigation{display:grid;gap:var(--space-1);padding:var(--space-2) var(--space-4);background:#101b20}
-.dossier-file-controls,.dossier-page-controls{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-1)}
-.dossier-file-controls button[aria-label]{min-width:44px;padding-inline:6px}
-.dossier-file-position{min-width:40px;text-align:center;font-variant-numeric:tabular-nums}
-.dossier-index-button{margin-inline-start:auto}
-.dossier-page-controls button{flex:1}
-.dossier-file-list{list-style:none;margin:0;padding:0;border-top:1px solid var(--dossier-rule)}
-.dossier-file-entry{display:grid;width:100%;min-height:44px;padding:var(--space-2);text-align:start;background:transparent;color:inherit;border:0;border-bottom:1px solid var(--dossier-rule);overflow-wrap:anywhere}
-.dossier-file-entry span{color:var(--dossier-muted);font-size:var(--text-caption)}
-.dossier-file-entry:hover,.dossier-file-entry[aria-current=true]{background:#ded1b2}
-.dossier-navigation button{min-height:44px}
-.dossier-navigation button[aria-pressed=true]{background:#e9dcc1;border-color:#e9dcc1;color:#29251d}
+.personnel-file-index,.dossier-list{width:min(100%,760px);margin-inline:auto}
+.personnel-file-group{padding:var(--space-2)}
+.personnel-file-group h3{margin:0 0 var(--space-2);font-size:var(--text-subtitle)}
+.personnel-file-group ul{display:grid;gap:var(--space-1);margin:0;padding:0;list-style:none}
+.personnel-file-group button{width:100%;min-height:44px;text-align:start;overflow-wrap:anywhere}
+.dossier-list{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-3)}
 .operator-dossier{
  --dossier-rule:#b3a389;
  --dossier-muted:#5d5142;
- max-width:760px;
- margin-inline:auto;
- padding:clamp(12px,4vw,28px);
+ min-width:0;
+ padding:clamp(10px,3vw,24px);
  border:clamp(5px,1.8vw,10px) solid #ae8a55;
  background:linear-gradient(130deg,#fbf4e3,#ecdfc5);
  color:#29251d;
 }
-.operator-dossier p,.dossier-block h3{margin:0}
+.operator-dossier p,.dossier-block h4{margin:0;color:inherit}
+.operator-dossier:focus-visible{outline:2px solid #43582f;outline-offset:-8px}
+.operator-dossier .dossier-team,.operator-dossier .dossier-timing,.operator-dossier .form-hint{color:var(--dossier-muted)}
+.dossier-team{padding-top:var(--space-1);font-size:var(--text-caption)}
+.operator-dossier :deep(.scheduled-orders){margin:0}
+.dossier-actions{margin-block-start:auto}
+.dossier-actions button{min-height:44px}
+.dossier-actions .primary{background:#3d4d31;border-color:#3d4d31;color:#fff8e9}
+.dossier-actions .primary:hover{background:#2e3b25}
+.dossier-actions .secondary{background:#e9dcbf;border-color:#9a8567;color:#34291c}
+.dossier-actions .secondary:hover{background:#dfceaa}
+.dossier-actions button:focus-visible{outline-color:#3d4d31}
 .dossier-identity{border-bottom:1px solid var(--dossier-rule);padding-block:6px var(--space-3)}
 .dossier-identity :deep(.operator-identity){position:relative;align-items:center}
 .dossier-identity :deep(.operator-portrait){width:76px;height:90px;border:5px solid #fbf4e3;box-shadow:1px 2px 5px #342b1955;transform:rotate(-2deg)}
 .dossier-identity :deep(.operator-identity)::before{content:'';position:absolute;top:-6px;left:55px;width:7px;height:22px;border:2px solid #68716d;border-radius:8px;transform:rotate(12deg);z-index:1;pointer-events:none}
-.dossier-identity :deep(.operator-callsign),.dossier-identity :deep(.callsign-prefix),.dossier-identity :deep(.rank-progress){color:var(--dossier-muted)}
+.dossier-identity :deep(.operator-identity p),.dossier-identity :deep(.operator-callsign),.dossier-identity :deep(.callsign-prefix),.dossier-identity :deep(.rank-progress){color:var(--dossier-muted)}
 .dossier-identity :deep(.rank-badge){color:#43582f}
 .operator-dossier .roster-state>span:not(.state-badge){color:var(--dossier-muted)}
 .operator-dossier .roster-state .state-badge.ready{background:transparent;color:#3e5631;border:2px solid currentColor;text-transform:uppercase}
 .dossier-block{display:grid;gap:var(--space-1);min-width:0}
-.dossier-block h3{font-size:var(--text-subtitle)}
+.dossier-block h4{font-size:var(--text-subtitle)}
 .dossier-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:0;border-top:1px solid var(--dossier-rule)}
 .dossier-fields>div{padding:var(--space-1) var(--space-2);border-bottom:1px solid var(--dossier-rule);overflow-wrap:anywhere}
 .dossier-fields>div:nth-child(odd){border-right:1px solid var(--dossier-rule)}
