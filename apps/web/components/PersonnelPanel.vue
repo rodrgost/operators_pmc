@@ -32,19 +32,16 @@ const recruitingFor=computed(()=>missionContext.value?.gameId===props.game.id?mi
 const fitWeights=computed(()=>missionFitWeights(recruitingFor.value?.type))
 const comparison=computed(()=>data.value.candidates.filter((c:any)=>comparisonIds.value.includes(c.id)))
 async function compareCandidate(id:string){comparisonIds.value=comparisonIds.value.includes(id)?comparisonIds.value.filter(x=>x!==id):[...comparisonIds.value.slice(-1),id];if(comparisonIds.value.length===2)comparisonOpen.value=true}
-function strongestAttributeKeys(operator:any){
- return new Set(Object.keys(labels)
-  .filter(key=>typeof operator.attributes?.[key]==='number')
-  .sort((first,second)=>operator.attributes[second]-operator.attributes[first])
-  .slice(0,2))
-}
 function squadView(s:any){return squadStatus(s,data.value.operators)}
 const suggestionIndex=ref(0)
 function suggestSquadName(){const names=(data.value.squadNameSuggestions??[]).filter((n:string)=>!data.value.squads.some((s:any)=>s.name===n));if(names.length)squadName.value=names[suggestionIndex.value++%names.length]}
 const editing=ref(false),editorId=ref(''),squadName=ref(''),squadSpec=ref('general'),members=ref<string[]>([]),leader=ref(''),deputy=ref(''),posture=ref('balanced'),priority=ref('team_safety'),risk=ref('medium'),withdrawal=ref('normal')
 const money=(n:number)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'USD',maximumFractionDigits:0}).format(n/100)
 const labels:any={combat:'Combate',stealth:'Furtividade',technical:'Técnica',perception:'Percepção',endurance:'Resistência',leadership:'Liderança'}
-const traits:any={disciplined:'disciplinado',cautious:'cauteloso',impulsive:'impulsivo',resilient:'resiliente',loyal:'leal',ambitious:'ambicioso'}
+const traits:Record<string,string>={disciplined:'disciplinado',cautious:'cauteloso',impulsive:'impulsivo',resilient:'resiliente',loyal:'leal',ambitious:'ambicioso'}
+function traitNames(values:string[]|undefined){
+ return values?.map(value=>traits[value]||value).join(', ')
+}
 const specs:any={general:'Geral',recon:'Reconhecimento',assault:'Assalto',medic:'Médico',technical:'Técnico',leader:'Liderança'}
 const states:any={available:'Disponível',training:'Em treinamento',rest:'Descansando',recovery:'Em recuperação',mission:'Em missão',contract_pending:'Renovação pendente',recovery_needed:'Precisa de recuperação',exhausted:'Exausto'}
 const base=()=>'/api/v1/games/'+props.game.id
@@ -100,7 +97,12 @@ function availabilityLabel(operator:any){
  return operator.lastEmployment?.status==='dismissed'?'Dispensado':'Vínculo encerrado'
 }
 const actionLabels:Record<OperatorView,string>={reactivate:'Reativar vínculo',dismiss:'Dispensar operador',recovery:'Tratar',rest:'Descansar',cancel:'Gerenciar atividade'}
-const activityLabels:Record<string,string>={rest:'Descanso',recovery:'Tratamento',training:'Treino'}
+const activityLabels:Record<string,string>={rest:'Descanso',recovery:'Tratamento',training:'Treino',mission:'Missão'}
+function currentOperatorActivity(operator:any){
+ if(operator.reservation)return activityLabels[operator.reservation.kind]
+ if(operator.baseActivity==='team_training')return 'Treino em equipe'
+ if(operator.baseActivity==='rest')return 'Descanso automático'
+}
 function recoveryDuration(operator:any){
  const minimum=operator.injurySeverity==='serious'?data.value.facilityRules?.seriousRecoveryTurns??0:0
  return Math.max(operator.recoveryTurns,minimum)
@@ -121,14 +123,15 @@ function operatorOptions(operator:any){
  if(operator.reservation&&operator.reservation.kind!=='mission')options.push('cancel')
  return [...new Set(options)]
 }
-function operatorStatus(operator:any){
+function recommendedActivityDuration(operator:any){
  const action=rosterActions.value.get(operator.id)
- if(operator.reservation?.kind&&operator.reservation.kind!=='mission')return 'Conclusão prevista · '+dateAt(operator.reservation.end_turn)
- if(!operator.employment)return ''
- if(operator.baseActivity==='team_training')return 'Treino em equipe'
- if(operator.baseActivity==='rest')return 'Descanso automático'
- if(action==='recovery'||action==='rest')return 'Duração prevista · '+formatCampaignDuration(action==='rest'?operator.restTurns:recoveryDuration(operator))
- return ''
+ if(action==='recovery'||action==='rest')return formatCampaignDuration(action==='rest'?operator.restTurns:recoveryDuration(operator))
+}
+function candidateStatus(candidate:any){
+ if(candidate.scheduledOrderId)return {tone:'planned',label:'Contratação agendada'}
+ if(data.value.employed>=data.value.capacity)return {tone:'unready',label:'Limite de vínculos atingido'}
+ if(props.game.cashCents<candidate.signingBonusCents)return {tone:'unready',label:'Caixa insuficiente para o bônus'}
+ return {tone:'available',label:'Disponível para contratação'}
 }
 const canUndo=(operator:any)=>operator.reservation?.start_turn===data.value.currentTurn&&!!operator.reservation
 function isJointTraining(operator:any){
@@ -293,26 +296,19 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
        <div><dt>Saúde</dt><dd>{{o.health}}/100<span v-if="o.injurySeverity"> · {{o.injurySeverity==='serious'?'Ferimento grave':'Ferimento leve'}}</span></dd></div>
        <div><dt>Fadiga</dt><dd>{{o.fatigue}}/100</dd></div>
        <div v-if="o.fatigue>0&&!o.reservation&&o.employment"><dt>Descanso completo</dt><dd>{{formatCampaignDuration(o.restTurns)}}</dd></div>
+       <div v-if="currentOperatorActivity(o)"><dt>Atividade atual</dt><dd>{{currentOperatorActivity(o)}}</dd></div>
+       <div v-if="o.reservation?.kind!=='mission'&&o.reservation?.end_turn!=null"><dt>Conclusão prevista</dt><dd>{{dateAt(o.reservation.end_turn)}}</dd></div>
+       <div v-else-if="!currentOperatorActivity(o)&&recommendedActivityDuration(o)"><dt>Duração prevista</dt><dd>{{recommendedActivityDuration(o)}}</dd></div>
       </dl>
      </section>
      <p v-if="o.arrearsCents" class="dossier-arrears">Salário em atraso · {{money(o.arrearsCents)}}</p>
-     <p v-if="operatorStatus(o)" class="dossier-timing">
-      <template v-if="o.reservation&&activityLabels[o.reservation.kind]">{{activityLabels[o.reservation.kind]}} · </template>{{operatorStatus(o)}}
-     </p>
-     <section class="dossier-block">
-      <h4>Atributos e perfil</h4>
-      <dl v-for="highlights in [strongestAttributeKeys(o)]" :key="o.id" class="dossier-fields">
-       <div v-for="(label,key) in labels" :key="key" :class="{'dossier-highlight':highlights.has(String(key))}">
-        <dt>{{label}}</dt><dd>{{o.attributes?.[key] ?? '—'}}</dd>
-       </div>
-      </dl>
-      <p v-if="o.traits?.length">Traços · {{o.traits.map((t:string)=>traits[t]||t).join(', ')}}</p>
-     </section>
+     <PersonnelDossierProfile :labels="labels" :attributes="o.attributes" :traits="traitNames(o.traits)" />
      <section v-if="o.employment" class="dossier-block">
       <h4>Vínculo</h4>
       <dl class="dossier-fields">
        <div><dt>Salário mensal</dt><dd>{{money(o.employment.salary_cents)}}</dd></div>
        <div><dt>Próximo salário</dt><dd>{{dateAt(o.employment.next_pay_turn)}}</dd></div>
+       <div v-if="o.hiredTurn!=null"><dt>Admissão</dt><dd>{{dateAt(o.hiredTurn)}}</dd></div>
       </dl>
      </section>
      <PendingOrderNotice :orders="scheduled(o.id)" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
@@ -373,7 +369,6 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
  <section v-if="onlyCandidates" class="personnel-directory" aria-labelledby="personnel-candidates">
   <div class="recruitment-meta directory-heading">
    <h2 id="personnel-candidates">Candidatos · {{candidates.length}}</h2>
-   <small v-if="data.nextMarketTurn!=null">Ofertas até {{dateAt(data.nextMarketTurn)}}</small>
    <button v-if="comparison.length" type="button" class="secondary action-block" @click="comparisonOpen=true">Comparar ({{comparison.length}})</button>
   </div>
   <FocusDialog v-if="comparisonOpen&&comparison.length" title="Comparar operadores" @close="comparisonOpen=false"><section class="panel candidate-comparison" aria-label="Comparação de operadores"><div class="panel-heading"><h3>Comparar operadores</h3><button class="secondary" @click="comparisonIds=[];comparisonOpen=false">Limpar</button></div><p v-if="comparison.length===1">Selecione mais um candidato para comparar lado a lado.</p><div class="comparison-row comparison-heading"><span>Perfil</span><strong v-for="c in comparison" :key="c.id">{{c.name}}<small>{{specs[c.specialization]}} · nível {{c.level}}</small></strong></div><div class="comparison-row"><span>Salário / mês</span><strong v-for="c in comparison" :key="c.id">{{money(c.salaryCents)}}</strong></div><div class="comparison-row"><span>Bônus inicial</span><strong v-for="c in comparison" :key="c.id">{{money(c.signingBonusCents)}}</strong></div><div v-for="(label,key) in labels" :key="key" class="comparison-row"><span>{{label}}</span><strong v-for="c in comparison" :key="c.id">{{c.attributes[key]}}</strong></div></section></FocusDialog>
@@ -385,27 +380,26 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     <div class="dossier-identity">
      <OperatorCardIdentity :person="c" :specialty="specs[c.specialization]"><CardNews :game-id="game.id" :news-key="'operators.recruitment:'+c.id" :label="c.name" /></OperatorCardIdentity>
     </div>
-    <dl class="dossier-fields">
-     <div><dt>Salário mensal</dt><dd>{{money(c.salaryCents)}}</dd></div>
-     <div><dt>Bônus inicial</dt><dd>{{money(c.signingBonusCents)}}</dd></div>
-     <div v-if="fitWeights.length"><dt>Adequação à missão</dt><dd>{{missionFitScore(fitWeights,c.attributes)}}/100</dd></div>
-    </dl>
+    <div v-for="status in [candidateStatus(c)]" :key="status.label" class="roster-state">
+     <StateBadge :status="status.tone" :label="status.label" />
+    </div>
     <section class="dossier-block">
-     <h4>Atributos e perfil</h4>
-     <dl v-for="highlights in [strongestAttributeKeys(c)]" :key="c.id" class="dossier-fields">
-      <div v-for="(label,key) in labels" :key="key" :class="{'dossier-highlight':highlights.has(String(key))}">
-       <dt>{{label}}</dt><dd>{{c.attributes?.[key] ?? '—'}}</dd>
-      </div>
+     <h4>Oferta de contratação</h4>
+     <dl class="dossier-fields">
+      <div><dt>Salário mensal</dt><dd>{{money(c.salaryCents)}}</dd></div>
+      <div><dt>Bônus inicial</dt><dd>{{money(c.signingBonusCents)}}</dd></div>
+      <div v-if="fitWeights.length"><dt>Adequação à missão</dt><dd>{{missionFitScore(fitWeights,c.attributes)}}/100</dd></div>
+      <div v-if="(c.expiresTurn??data.nextMarketTurn)!=null"><dt>Oferta até</dt><dd>{{dateAt(c.expiresTurn??data.nextMarketTurn)}}</dd></div>
      </dl>
-     <p v-if="c.traits?.length">Traços · {{c.traits.map((t:string)=>traits[t]||t).join(', ')}}</p>
-     <p v-if="fitWeights.length">A adequação usa os atributos da missão e serve para comparar perfis. O resultado também depende da equipe e das condições da operação.</p>
     </section>
+    <PersonnelDossierProfile :labels="labels" :attributes="c.attributes" :traits="traitNames(c.traits)">
+     <p v-if="fitWeights.length">A adequação usa os atributos da missão e serve para comparar perfis. O resultado também depende da equipe e das condições da operação.</p>
+    </PersonnelDossierProfile>
+    <PendingOrderNotice :orders="hireOrders(c.id)" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
     <div class="dossier-actions action-row">
      <button type="button" class="primary" :disabled="locked||!!c.scheduledOrderId||game.cashCents<c.signingBonusCents||data.employed>=data.capacity" @click="navigationNews.markRead(game.id,'operators.recruitment:'+c.id);run('/recruitment/hire',{candidateId:c.id})">{{c.scheduledOrderId?'Contratação agendada':'Agendar contratação'}}</button>
      <button type="button" class="secondary compare-toggle" :disabled="comparison.length>=2&&!comparisonIds.includes(c.id)" :aria-pressed="comparisonIds.includes(c.id)" :aria-label="(comparisonIds.includes(c.id)?'Remover da comparação: ':'Comparar ')+c.name" @click="navigationNews.markRead(game.id,'operators.recruitment:'+c.id);compareCandidate(c.id)">{{comparisonIds.includes(c.id)?'Selecionado':'Comparar'}}</button>
     </div>
-    <p v-if="!c.scheduledOrderId&&(data.employed>=data.capacity||game.cashCents<c.signingBonusCents)" class="form-hint">{{data.employed>=data.capacity?'Limite de vínculos atingido.':'Caixa insuficiente para o bônus.'}}</p>
-    <PendingOrderNotice :orders="hireOrders(c.id)" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
    </article>
   </div>
  </section>
@@ -565,9 +559,9 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
  background:linear-gradient(130deg,#fbf4e3,#ecdfc5);
  color:#29251d;
 }
-.operator-dossier p,.dossier-block h4{margin:0;color:inherit}
+.operator-dossier p,.operator-dossier :deep(.dossier-block :is(p,h4)){margin:0;color:inherit}
 .operator-dossier:focus-visible{outline:2px solid #43582f;outline-offset:-8px}
-.operator-dossier .dossier-team,.operator-dossier .dossier-timing,.operator-dossier .form-hint{color:var(--dossier-muted)}
+.operator-dossier .dossier-team{color:var(--dossier-muted)}
 .dossier-team{padding-top:var(--space-1);font-size:var(--text-caption)}
 .operator-dossier :deep(.scheduled-orders){margin:0}
 .dossier-actions{margin-block-start:auto}
@@ -584,15 +578,15 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .dossier-identity :deep(.operator-identity p),.dossier-identity :deep(.operator-callsign),.dossier-identity :deep(.callsign-prefix),.dossier-identity :deep(.rank-progress){color:var(--dossier-muted)}
 .dossier-identity :deep(.rank-badge){color:#43582f}
 .operator-dossier .roster-state>span:not(.state-badge){color:var(--dossier-muted)}
-.operator-dossier .roster-state .state-badge.ready{background:transparent;color:#3e5631;border:2px solid currentColor;text-transform:uppercase}
-.dossier-block{display:grid;gap:var(--space-1);min-width:0}
-.dossier-block h4{font-size:var(--text-subtitle)}
-.dossier-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:0;border-top:1px solid var(--dossier-rule)}
-.dossier-fields>div{padding:var(--space-1) var(--space-2);border-bottom:1px solid var(--dossier-rule);overflow-wrap:anywhere}
-.dossier-fields>div:nth-child(odd){border-right:1px solid var(--dossier-rule)}
-.dossier-fields dt,.dossier-history span{color:var(--dossier-muted);font-size:var(--text-caption)}
-.dossier-fields dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums}
-.dossier-highlight dd{color:#43582f}
+.operator-dossier .roster-state :deep(.state-badge.ready){background:transparent;color:#3e5631;border:2px solid currentColor;text-transform:uppercase}
+.operator-dossier :deep(.dossier-block){display:grid;gap:var(--space-1);min-width:0}
+.operator-dossier :deep(.dossier-block h4){font-size:var(--text-subtitle)}
+.operator-dossier :deep(.dossier-fields){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:0;border-top:1px solid var(--dossier-rule)}
+.operator-dossier :deep(.dossier-fields>div){padding:var(--space-1) var(--space-2);border-bottom:1px solid var(--dossier-rule);overflow-wrap:anywhere}
+.operator-dossier :deep(.dossier-fields>div:nth-child(odd)){border-right:1px solid var(--dossier-rule)}
+.operator-dossier :deep(.dossier-fields dt),.dossier-history span{color:var(--dossier-muted);font-size:var(--text-caption)}
+.operator-dossier :deep(.dossier-fields dd){margin:0;font-weight:650;font-variant-numeric:tabular-nums}
+.operator-dossier :deep(.dossier-highlight dd){color:#43582f}
 .dossier-arrears{color:#8a3425;font-weight:650}
 .dossier-history{list-style:none;margin:0;padding:0;border-top:1px solid var(--dossier-rule)}
 .dossier-history li{display:grid;color:inherit;overflow-wrap:anywhere;border-bottom:1px solid var(--dossier-rule);padding:var(--space-1) 0}
