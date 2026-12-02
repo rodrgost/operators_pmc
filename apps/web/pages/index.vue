@@ -516,8 +516,13 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
  .world-scroll-snap :deep(.world-region-snap){
   scroll-snap-align:center;
  }
- /* Give the final card room to reach the center even when it is short. */
- .personnel-scroll-snap :deep(.personnel:has(.personnel-directory .operator-card[data-action-card]))::after,
+ .personnel-scroll-snap :deep(.personnel-directory .operator-dossier){
+  min-block-size:calc(100cqh - var(--space-2));
+  scroll-snap-align:start;
+  scroll-margin-block-start:var(--space-1);
+ }
+ /* Give the final centered card room to reach its snap position. */
+ .personnel-scroll-snap :deep(.personnel:has(.team-desk .operator-card[data-action-card]))::after,
  .contract-scroll-snap :deep(.compact-contracts:has(.contract-snap-item))::after,
  .operations-scroll-snap :deep(.active-operation-cards:has(.operation-card))::after,
  .world-scroll-snap :deep(.country-view:has(.world-region-snap))::after{
