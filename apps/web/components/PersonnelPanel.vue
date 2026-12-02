@@ -290,7 +290,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
   <button v-if="specialty||search.trim()" type="button" class="secondary action-block" @click="search='';specialty=''">Limpar busca e filtros</button>
  </div>
  </details>
- <section v-if="!onlyCandidates" class="personnel-directory" aria-labelledby="personnel-roster">
+ <section v-if="!onlyCandidates" class="personnel-directory" :class="{'team-desk':showingSquads}" aria-labelledby="personnel-roster">
   <div class="directory-heading">
    <h2 id="personnel-roster">{{showingSquads?'Equipes permanentes':'Efetivo'}}</h2>
    <button v-if="showingSquads" type="button" class="secondary" :disabled="locked" @click="edit()">Nova equipe</button>
@@ -303,9 +303,9 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     <span class="roster-group-status">{{group.total}} {{group.total===1?'operador':'operadores'}}</span>
    </div>
    <template v-for="s in showingSquads&&group.squad?[group.squad]:[]" :key="s.id">
-    <article class="panel operator-card squad-controls" data-action-card :id="'personnel-s-'+s.id">
-     <header class="roster-group-heading">
-      <h3 :id="'roster-group-'+group.key" class="roster-group-name">{{group.name}}</h3>
+    <article class="panel operator-card squad-controls squad-folder" data-action-card :id="'personnel-s-'+s.id">
+     <header class="roster-group-heading squad-folder-heading">
+      <h3 :id="'roster-group-'+group.key" class="roster-group-name squad-folder-tab">{{group.name}}</h3>
       <span class="roster-group-status">
        <span>{{group.total}} {{group.total===1?'operador':'operadores'}}</span>
        <StateBadge :status="s.ready?'ready':'unready'" :label="s.ready?'Pronta':'Pendente'" />
@@ -316,9 +316,13 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
        <div><dt>Disponíveis</dt><dd>{{squadView(s).available}} / {{squadView(s).total}}</dd></div>
        <div><dt>Familiaridade</dt><dd>{{s.familiarity}} / 100</dd></div>
       </dl>
-      <p>Líder · {{operatorName(s.leaderId)}}<br>Substituto · {{operatorName(s.deputyId)}}<br>Líder apto · {{operatorName(s.effectiveLeaderId)}}</p>
-      <p v-if="group.operators.length">Composição · {{group.operators.map(operator=>operator.name).join(', ')}}</p>
-      <ul v-if="squadView(s).issues.length"><li v-for="issue in squadView(s).issues" :key="issue">{{issue}}</li></ul>
+      <dl class="squad-leadership">
+       <div><dt>Líder</dt><dd>{{operatorName(s.leaderId)}}</dd></div>
+       <div><dt>Substituto</dt><dd>{{operatorName(s.deputyId)}}</dd></div>
+       <div><dt>Líder apto</dt><dd>{{operatorName(s.effectiveLeaderId)}}</dd></div>
+      </dl>
+      <p v-if="group.operators.length" class="squad-composition"><strong>Composição</strong> · {{group.operators.map(operator=>operator.name).join(', ')}}</p>
+      <ul v-if="squadView(s).issues.length" class="squad-issues"><li v-for="issue in squadView(s).issues" :key="issue">{{issue}}</li></ul>
       <div class="personnel-actions personnel-card-actions">
        <button type="button" class="primary" :disabled="locked" @click="edit(s)">Editar formação</button>
        <button v-if="undoTrainingMember(s)" type="button" class="secondary" :disabled="locked" @click="run('/operators/'+undoTrainingMember(s)+'/activities/cancel',{})">Desfazer treino conjunto</button>
@@ -574,10 +578,93 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .directory-heading{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
 .directory-heading h2{color:#edf2f3}
 .directory-empty{color:#b6c9d1}
-.squad-controls{margin:0 0 var(--space-2)}
-.squad-controls-body{display:grid;gap:var(--space-2);padding-top:var(--space-1)}
-.squad-controls-body .personnel-actions{margin:0}
-.squad-controls-body ul{margin:0;padding-inline-start:var(--space-4)}
+.team-desk{
+ --folder-kraft:#ae8a55;
+ --folder-paper:linear-gradient(130deg,#fbf4e3,#ecdfc5);
+ --folder-ink:#29251d;
+ --folder-muted:#5d5142;
+ --folder-rule:#b3a389;
+ width:min(100%,880px);
+ margin-inline:auto;
+ padding:clamp(6px,2vw,24px);
+ border:1px solid #544438;
+ border-radius:4px;
+ background:
+  repeating-linear-gradient(0deg,transparent 0 4px,#ffffff07 4px 5px),
+  linear-gradient(126deg,#403125,#2c221c 65%,#382a21);
+}
+.team-desk .directory-heading{justify-content:space-between;padding:var(--space-1)}
+.team-desk .directory-heading h2,.team-desk .directory-empty{color:#f4e9d4;margin:0}
+.team-desk .directory-empty{padding:var(--space-2)}
+.team-desk .roster-group+.roster-group{margin-top:0}
+.team-desk .squad-folder{
+ gap:0;
+ margin:0;
+ padding:0;
+ border:0;
+ border-radius:8px 8px 3px 3px;
+ background:var(--folder-kraft);
+ color:var(--folder-ink);
+ box-shadow:0 5px 12px #160e0a70;
+}
+.squad-folder .squad-folder-heading{
+ align-items:center;
+ min-width:0;
+ padding:var(--space-1) var(--space-2) 0 0;
+ color:var(--folder-ink);
+}
+.squad-folder .squad-folder-tab{
+ flex:1 1 40%;
+ max-width:68%;
+ padding:var(--space-2) var(--space-3);
+ border-radius:7px 7px 0 0;
+ background:#e1c396;
+ color:inherit;
+}
+.squad-folder .roster-group-status{color:#2f2619;justify-content:flex-end}
+.squad-folder :deep(.state-badge.ready){background:#e0e6cb;border-color:#50623a;color:#394a2a}
+.squad-folder :deep(.state-badge.attention){background:#f4d4a5;border-color:#776037;color:#674716}
+.squad-folder .squad-controls-body{
+ display:grid;
+ min-width:0;
+ gap:var(--space-3);
+ margin:0 clamp(4px,1vw,8px) clamp(4px,1vw,8px);
+ padding:clamp(10px,3.5vw,26px);
+ background:var(--folder-paper);
+}
+.squad-folder .personnel-attributes{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-2)}
+.squad-folder .personnel-attributes>div{
+ display:grid;
+ gap:2px;
+ min-width:0;
+ border-color:var(--folder-rule);
+}
+.squad-folder .personnel-attributes dt,.squad-leadership dt{color:var(--folder-muted);font-size:var(--text-caption)}
+.squad-folder .personnel-attributes dd{color:inherit;font-size:var(--text-subtitle)}
+.squad-leadership{display:grid;gap:var(--space-1)}
+.squad-leadership>div{display:grid;grid-template-columns:minmax(74px,28%) minmax(0,1fr);gap:var(--space-2)}
+.squad-leadership dd{margin:0;font-weight:650;overflow-wrap:anywhere}
+.squad-folder .squad-composition{margin:0;color:var(--folder-ink);padding-top:var(--space-2);border-top:1px solid var(--folder-rule);overflow-wrap:anywhere}
+.squad-folder .squad-issues{
+ margin:0;
+ padding:var(--space-2) var(--space-2) var(--space-2) var(--space-5);
+ border-inline-start:3px solid #9a672c;
+ background:#efddbd;
+}
+.squad-folder .squad-issues li{color:#594021}
+.squad-folder .personnel-actions{flex-wrap:wrap;margin:0;gap:var(--space-2)}
+.squad-folder .personnel-actions button{min-height:44px;min-width:min(100%,140px)}
+.squad-folder .personnel-actions .primary{background:#3d4d31;border-color:#3d4d31;color:#fff8e9}
+.squad-folder .personnel-actions .primary:hover{background:#2e3b25}
+.squad-folder .personnel-actions .secondary{background:#e9dcbf;border-color:#9a8567;color:#34291c}
+.squad-folder .personnel-actions .secondary:hover{background:#dfceaa}
+.squad-folder .personnel-actions button:focus-visible{outline-color:#3d4d31}
+.squad-folder :deep(.scheduled-orders){min-width:0;margin:0}
+@media(max-width:430px){
+ .squad-folder .squad-folder-tab{flex-basis:100%;max-width:none}
+ .squad-folder .roster-group-status{margin:0 0 var(--space-1) var(--space-2);justify-content:flex-start}
+ .squad-folder .personnel-actions{display:grid;grid-template-columns:minmax(0,1fr)}
+}
 .recruitment-meta{justify-content:space-between;margin:var(--space-1) 0 var(--space-2);color:var(--command-info)}
 .recruitment-meta .secondary{margin-left:auto}
 .candidate-facts{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:var(--space-1) var(--space-2)}
