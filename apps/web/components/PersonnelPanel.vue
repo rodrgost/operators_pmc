@@ -151,15 +151,23 @@ function openOperatorAction(event:MouseEvent,operator:any,view:OperatorView){
  operatorView.value=view
  error.value=''
 }
-async function toggleOperatorHistory(operatorId:string){
+function closeOperatorHistory(operatorId:string){
+ if(historyOperatorId.value!==operatorId)return
+ historyRequest++
+ historyOperatorId.value=null
+ void nextTick(()=>document.getElementById('personnel-history-open-'+operatorId)?.focus({preventScroll:true}))
+}
+async function showOperatorHistory(operatorId:string){
+ if(historyOperatorId.value===operatorId)return
  const request=++historyRequest
- if(historyOperatorId.value===operatorId){
-  historyOperatorId.value=null
-  return
- }
  historyOperatorId.value=operatorId
  history.value=[]
  historyStatus.value='loading'
+ void nextTick(()=>{
+  if(historyOperatorId.value===operatorId){
+   document.getElementById('personnel-history-back-'+operatorId)?.focus({preventScroll:true})
+  }
+ })
  try{
   const entries=await $fetch<any[]>(base()+'/operators/'+operatorId+'/history')
   if(request===historyRequest){
@@ -170,9 +178,36 @@ async function toggleOperatorHistory(operatorId:string){
   if(request===historyRequest)historyStatus.value='error'
  }
 }
+let dossierSwipe:{operatorId:string;pointerId:number;x:number;y:number;historyOpen:boolean}|null=null
+function startDossierSwipe(event:PointerEvent,operatorId:string){
+ dossierSwipe=null
+ if(!event.isPrimary||event.button!==0||busy.value)return
+ if(!(event.target instanceof Element)||event.target.closest('a,button,input,select,textarea,label,summary,[contenteditable]'))return
+ dossierSwipe={
+  operatorId,pointerId:event.pointerId,x:event.clientX,y:event.clientY,
+  historyOpen:historyOperatorId.value===operatorId,
+ }
+ if(event.pointerType!=='touch')event.preventDefault()
+ const card=event.currentTarget as HTMLElement
+ card.setPointerCapture(event.pointerId)
+}
+function cancelDossierSwipe(event:PointerEvent){
+ if(dossierSwipe?.pointerId===event.pointerId)dossierSwipe=null
+}
+function finishDossierSwipe(event:PointerEvent){
+ const swipe=dossierSwipe
+ if(!swipe||swipe.pointerId!==event.pointerId)return
+ dossierSwipe=null
+ if(swipe.historyOpen!==(historyOperatorId.value===swipe.operatorId))return
+ const dx=event.clientX-swipe.x,dy=event.clientY-swipe.y
+ if(Math.abs(dx)<48||Math.abs(dx)<=1.35*Math.abs(dy))return
+ if(dx<0&&!swipe.historyOpen)void showOperatorHistory(swipe.operatorId)
+ if(dx>0&&swipe.historyOpen)closeOperatorHistory(swipe.operatorId)
+}
 watch(()=>[props.game.id,props.game.stateVersion,personnelSection.value],()=>{
  historyRequest++
  historyOperatorId.value=null
+ dossierSwipe=null
 })
 function commandNotice(response:any){
  if(response.cancelledOrderId)return 'Ordem removida. A ação não será confirmada.'
@@ -281,51 +316,71 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
    </template>
    <div v-if="!showingSquads" class="dossier-list">
     <article v-for="o in group.operators" :key="o.id" data-action-card :id="'personnel-o-'+o.id" :aria-label="o.name" tabindex="-1"
-     class="operator-card operator-dossier" :data-operator-level="Math.min(o.level,maximumOperatorLevel)">
-     <div class="dossier-identity">
-      <OperatorCardIdentity :person="o" :specialty="specs[o.specialization]" show-xp />
-      <p class="dossier-team">{{group.name}}</p>
+     class="operator-card operator-dossier roster-dossier" :class="{'is-history-open':historyOperatorId===o.id}"
+     :data-operator-level="Math.min(o.level,maximumOperatorLevel)"
+     @pointerdown="startDossierSwipe($event,o.id)" @pointerup="finishDossierSwipe"
+     @pointercancel="cancelDossierSwipe" @lostpointercapture="cancelDossierSwipe" @dragstart.prevent
+     @keydown.esc="closeOperatorHistory(o.id)">
+     <div class="dossier-front" :inert="historyOperatorId===o.id">
+      <div class="dossier-identity">
+       <OperatorCardIdentity :person="o" :specialty="specs[o.specialization]" show-xp />
+       <p class="dossier-team">{{group.name}}</p>
+      </div>
+      <div class="roster-state">
+       <StateBadge :status="o.availability" :label="availabilityLabel(o)" />
+       <span v-if="o.shakenTurns>0">Abalado · {{formatCampaignDuration(o.shakenTurns)}}</span>
+      </div>
+      <section class="dossier-block">
+       <h4>Condição atual</h4>
+       <dl class="dossier-fields">
+        <div><dt>Saúde</dt><dd>{{o.health}}/100<span v-if="o.injurySeverity"> · {{o.injurySeverity==='serious'?'Ferimento grave':'Ferimento leve'}}</span></dd></div>
+        <div><dt>Fadiga</dt><dd>{{o.fatigue}}/100</dd></div>
+        <div v-if="o.fatigue>0&&!o.reservation&&o.employment"><dt>Descanso completo</dt><dd>{{formatCampaignDuration(o.restTurns)}}</dd></div>
+        <div v-if="currentOperatorActivity(o)"><dt>Atividade atual</dt><dd>{{currentOperatorActivity(o)}}</dd></div>
+        <div v-if="o.reservation?.kind!=='mission'&&o.reservation?.end_turn!=null"><dt>Conclusão prevista</dt><dd>{{dateAt(o.reservation.end_turn)}}</dd></div>
+        <div v-else-if="!currentOperatorActivity(o)&&recommendedActivityDuration(o)"><dt>Duração prevista</dt><dd>{{recommendedActivityDuration(o)}}</dd></div>
+       </dl>
+      </section>
+      <p v-if="o.arrearsCents" class="dossier-arrears">Salário em atraso · {{money(o.arrearsCents)}}</p>
+      <PersonnelDossierProfile :labels="labels" :attributes="o.attributes" :traits="traitNames(o.traits)" />
+      <section v-if="o.employment" class="dossier-block">
+       <h4>Vínculo</h4>
+       <dl class="dossier-fields">
+        <div><dt>Salário mensal</dt><dd>{{money(o.employment.salary_cents)}}</dd></div>
+        <div><dt>Próximo salário</dt><dd>{{dateAt(o.employment.next_pay_turn)}}</dd></div>
+        <div v-if="o.hiredTurn!=null"><dt>Admissão</dt><dd>{{dateAt(o.hiredTurn)}}</dd></div>
+       </dl>
+      </section>
+      <PendingOrderNotice :orders="scheduled(o.id)" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
+      <div class="dossier-actions action-row">
+       <button v-for="action in operatorOptions(o)" :key="action" type="button"
+        :class="action===rosterActions.get(o.id)?'primary':'secondary'" :disabled="locked" @click="openOperatorAction($event,o,action)">{{actionLabels[action]}}</button>
+       <button :id="'personnel-history-open-'+o.id" type="button" class="secondary"
+        :aria-controls="'personnel-history-'+o.id" :aria-expanded="historyOperatorId===o.id"
+        @click="showOperatorHistory(o.id)">Histórico</button>
+      </div>
      </div>
-     <div class="roster-state">
-      <StateBadge :status="o.availability" :label="availabilityLabel(o)" />
-      <span v-if="o.shakenTurns>0">Abalado · {{formatCampaignDuration(o.shakenTurns)}}</span>
+     <div :id="'personnel-history-'+o.id" class="dossier-back" :inert="historyOperatorId!==o.id">
+      <section class="dossier-history-page" :aria-labelledby="'personnel-history-title-'+o.id">
+       <header class="dossier-history-heading">
+        <div>
+         <h4 :id="'personnel-history-title-'+o.id">Histórico</h4>
+         <p>{{o.name}}</p>
+        </div>
+        <div class="dossier-actions">
+         <button :id="'personnel-history-back-'+o.id" type="button" class="secondary" @click="closeOperatorHistory(o.id)">Voltar à ficha</button>
+        </div>
+       </header>
+       <div v-if="historyOperatorId===o.id" class="dossier-history-scroll" tabindex="0" aria-label="Registros do histórico">
+        <p v-if="historyStatus==='loading'" role="status">Carregando histórico…</p>
+        <p v-else-if="historyStatus==='error'" role="alert">Não foi possível carregar o histórico.</p>
+        <p v-else-if="!history.length">Nenhum registro.</p>
+        <ol v-else class="dossier-history">
+         <li v-for="(event,i) in history" :key="i"><span>{{dateAt(event.turn,true)}}</span><strong>{{event.title}}</strong></li>
+        </ol>
+       </div>
+      </section>
      </div>
-     <section class="dossier-block">
-      <h4>Condição atual</h4>
-      <dl class="dossier-fields">
-       <div><dt>Saúde</dt><dd>{{o.health}}/100<span v-if="o.injurySeverity"> · {{o.injurySeverity==='serious'?'Ferimento grave':'Ferimento leve'}}</span></dd></div>
-       <div><dt>Fadiga</dt><dd>{{o.fatigue}}/100</dd></div>
-       <div v-if="o.fatigue>0&&!o.reservation&&o.employment"><dt>Descanso completo</dt><dd>{{formatCampaignDuration(o.restTurns)}}</dd></div>
-       <div v-if="currentOperatorActivity(o)"><dt>Atividade atual</dt><dd>{{currentOperatorActivity(o)}}</dd></div>
-       <div v-if="o.reservation?.kind!=='mission'&&o.reservation?.end_turn!=null"><dt>Conclusão prevista</dt><dd>{{dateAt(o.reservation.end_turn)}}</dd></div>
-       <div v-else-if="!currentOperatorActivity(o)&&recommendedActivityDuration(o)"><dt>Duração prevista</dt><dd>{{recommendedActivityDuration(o)}}</dd></div>
-      </dl>
-     </section>
-     <p v-if="o.arrearsCents" class="dossier-arrears">Salário em atraso · {{money(o.arrearsCents)}}</p>
-     <PersonnelDossierProfile :labels="labels" :attributes="o.attributes" :traits="traitNames(o.traits)" />
-     <section v-if="o.employment" class="dossier-block">
-      <h4>Vínculo</h4>
-      <dl class="dossier-fields">
-       <div><dt>Salário mensal</dt><dd>{{money(o.employment.salary_cents)}}</dd></div>
-       <div><dt>Próximo salário</dt><dd>{{dateAt(o.employment.next_pay_turn)}}</dd></div>
-       <div v-if="o.hiredTurn!=null"><dt>Admissão</dt><dd>{{dateAt(o.hiredTurn)}}</dd></div>
-      </dl>
-     </section>
-     <PendingOrderNotice :orders="scheduled(o.id)" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
-     <div class="dossier-actions action-row">
-      <button v-for="action in operatorOptions(o)" :key="action" type="button"
-       :class="action===rosterActions.get(o.id)?'primary':'secondary'" :disabled="locked" @click="openOperatorAction($event,o,action)">{{actionLabels[action]}}</button>
-      <button type="button" class="secondary" :aria-expanded="historyOperatorId===o.id" @click="toggleOperatorHistory(o.id)">Histórico</button>
-     </div>
-     <section v-if="historyOperatorId===o.id" class="dossier-block">
-      <h4>Histórico</h4>
-      <p v-if="historyStatus==='loading'" role="status">Carregando histórico…</p>
-      <p v-else-if="historyStatus==='error'" role="alert">Não foi possível carregar o histórico.</p>
-      <p v-else-if="!history.length">Nenhum registro.</p>
-      <ol v-else class="dossier-history">
-       <li v-for="(event,i) in history" :key="i"><span>{{dateAt(event.turn,true)}}</span><strong>{{event.title}}</strong></li>
-      </ol>
-     </section>
     </article>
    </div>
   </section>
@@ -588,6 +643,38 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .operator-dossier :deep(.dossier-fields dd){margin:0;font-weight:650;font-variant-numeric:tabular-nums}
 .operator-dossier :deep(.dossier-highlight dd){color:#43582f}
 .dossier-arrears{color:#8a3425;font-weight:650}
+.roster-dossier{position:relative;overflow:clip;touch-action:pan-y pinch-zoom}
+.dossier-front,.dossier-back{transition:translate 180ms ease,visibility 0s}
+.dossier-front{display:flex;flex:1;flex-direction:column;gap:inherit;min-width:0}
+.dossier-back{
+ position:absolute;
+ inset:0;
+ padding:inherit;
+ translate:100% 0;
+ visibility:hidden;
+ transition-delay:0s,180ms;
+}
+.is-history-open .dossier-front{translate:-100% 0;visibility:hidden;transition-delay:0s,180ms}
+.is-history-open .dossier-back{translate:0 0;visibility:visible;transition-delay:0s}
+.dossier-history-page{
+ position:sticky;
+ inset-block-start:var(--space-2);
+ display:flex;
+ flex-direction:column;
+ gap:var(--space-2);
+ max-block-size:min(100%,65dvh);
+}
+.dossier-history-heading{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);padding-block-end:var(--space-2);border-block-end:1px solid var(--dossier-rule)}
+.dossier-history-heading h4{margin:0;font-size:var(--text-subtitle)}
+.dossier-history-heading p{overflow-wrap:anywhere}
+.dossier-history-heading .dossier-actions{margin:0;flex-shrink:0}
+.dossier-history-scroll{min-height:0;overflow:auto;overscroll-behavior-y:contain;touch-action:pan-y pinch-zoom}
+@media(max-width:759px){
+ .dossier-history-page{max-block-size:min(100%,calc(100cqh - 3 * var(--space-2)))}
+}
+@media(prefers-reduced-motion:reduce){
+ .dossier-front,.dossier-back,.is-history-open .dossier-front,.is-history-open .dossier-back{transition:none}
+}
 .dossier-history{list-style:none;margin:0;padding:0;border-top:1px solid var(--dossier-rule)}
 .dossier-history li{display:grid;color:inherit;overflow-wrap:anywhere;border-bottom:1px solid var(--dossier-rule);padding:var(--space-1) 0}
 .roster-group + .roster-group{margin-top:var(--space-3)}
