@@ -528,12 +528,12 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
  }
 }
 .command-overview{display:grid;gap:var(--space-3)}
-.command-map{display:grid;gap:var(--space-2);max-width:1080px;margin:auto;padding:var(--space-3) 38px 0}
+.command-map{display:grid;gap:var(--space-2);max-width:1080px;margin:auto;padding-inline:38px}
 .command-map-actions{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:var(--space-2)}
 .command-map-actions :is(button,select){min-height:48px;padding:6px 8px}
 .command-map-actions select{min-width:0;border:1px solid var(--command-line);background:var(--command-surface);color:inherit}
 @media(max-width:999px){
- .command-map{padding:0}
+ .command-map{padding-inline:0}
  .command-map-actions{padding:0 var(--mobile-gutter)}
 }
 @media(min-width:1100px){
