@@ -12,21 +12,31 @@ const requiredGarageLevels:Record<VehicleFamily,number[]>={
  airplane:[4,5,5],
 }
 
-const vehicleLevels:Record<VehicleFamily,{priceCents:number;loadBonus:number;operatorCapacity:number;fatigueReduction:number}[]>={
+interface VehicleModel {
+ name:string
+ bodyStyle:string
+ description:string
+ priceCents:number
+ loadBonus:number
+ operatorCapacity:number
+ fatigueReduction:number
+}
+
+const vehicleLevels:Record<VehicleFamily,VehicleModel[]>={
  car:[
-  {priceCents:250000,loadBonus:4,operatorCapacity:4,fatigueReduction:1},
-  {priceCents:450000,loadBonus:8,operatorCapacity:5,fatigueReduction:2},
-  {priceCents:700000,loadBonus:12,operatorCapacity:6,fatigueReduction:3},
+  {name:'Verdan Tatu',bodyStyle:'Picape compacta',description:'Picape curta com caçamba aberta para uma equipe pequena e seu equipamento.',priceCents:250000,loadBonus:4,operatorCapacity:4,fatigueReduction:1},
+  {name:'Verdan Araguaia',bodyStyle:'Picape cabine dupla',description:'Cabine dupla e caçamba maior para levar mais operadores e equipamento na mesma viagem.',priceCents:450000,loadBonus:8,operatorCapacity:5,fatigueReduction:2},
+  {name:'Bastion Serra',bodyStyle:'SUV 4×4',description:'SUV robusto de carroceria alta, com cabine fechada e a maior capacidade entre os terrestres.',priceCents:700000,loadBonus:12,operatorCapacity:6,fatigueReduction:3},
  ],
  helicopter:[
-  {priceCents:950000,loadBonus:6,operatorCapacity:4,fatigueReduction:4},
-  {priceCents:1350000,loadBonus:9,operatorCapacity:6,fatigueReduction:4},
-  {priceCents:1800000,loadBonus:12,operatorCapacity:8,fatigueReduction:4},
+  {name:'Aurix Libélula',bodyStyle:'Helicóptero leve',description:'Cabine compacta para deslocar equipes pequenas em reconhecimento, extração ou resgate.',priceCents:950000,loadBonus:6,operatorCapacity:4,fatigueReduction:4},
+  {name:'Aurix Condor',bodyStyle:'Helicóptero utilitário',description:'Cabine alongada para levar mais operadores e equipamento que o modelo leve.',priceCents:1350000,loadBonus:9,operatorCapacity:6,fatigueReduction:4},
+  {name:'Valken Atlas',bodyStyle:'Helicóptero de transporte',description:'Dois rotores e fuselagem longa no modelo com mais vagas e carga da categoria.',priceCents:1800000,loadBonus:12,operatorCapacity:8,fatigueReduction:4},
  ],
  airplane:[
-  {priceCents:1400000,loadBonus:14,operatorCapacity:6,fatigueReduction:1},
-  {priceCents:2000000,loadBonus:17,operatorCapacity:7,fatigueReduction:2},
-  {priceCents:2800000,loadBonus:20,operatorCapacity:8,fatigueReduction:2},
+  {name:'Brava Sertão',bodyStyle:'Monomotor utilitário',description:'Avião de asa alta com uma hélice no nariz, para levar equipes e carga em extrações e recuperações.',priceCents:1400000,loadBonus:14,operatorCapacity:6,fatigueReduction:1},
+  {name:'Brava Horizonte',bodyStyle:'Turboélice bimotor',description:'Avião com dois motores e mais espaço para operadores e equipamento que o monomotor.',priceCents:2000000,loadBonus:17,operatorCapacity:7,fatigueReduction:2},
+  {name:'Valken C-8',bodyStyle:'Avião cargueiro',description:'Fuselagem larga e a maior capacidade de carga de toda a frota.',priceCents:2800000,loadBonus:20,operatorCapacity:8,fatigueReduction:2},
  ],
 }
 
@@ -35,7 +45,7 @@ export const vehicleCatalog=(Object.keys(vehicleFamilies) as VehicleFamily[]).fl
  return vehicleLevels[type].map((stats,index)=>({
   ...family,...stats,id:type+'-'+(index+1),type,level:index+1,
   requiredGarageLevel:requiredGarageLevels[type][index],
-  typeName:family.name,name:family.name+' '+['I','II','III'][index],
+  typeName:family.name,
  }))
 })
 

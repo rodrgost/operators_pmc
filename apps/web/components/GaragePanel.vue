@@ -1,21 +1,9 @@
 <script setup lang="ts">
 import {missionTypeNames} from '../utils/gameLabels'
 import {transportLoadCapacity} from '../../../packages/engine/logistics.ts'
-import type {VehicleFamily} from '../../../packages/engine/garage.ts'
-interface Model {
- id:string
- name:string
- type:VehicleFamily
- typeName:string
- requiredGarageLevel:number
- missionTypes:string[]|null
- maintenanceTurns:number
- priceCents:number
- deliveryTurns:number
- operatorCapacity:number
- fatigueReduction:number
-}
-interface FleetVehicle extends Model {
+import type {vehicleCatalog} from '../../../packages/engine/garage.ts'
+type Model=(typeof vehicleCatalog)[number]
+type FleetVehicle=Model&{
  catalogId:string
  maintenanceCostCents:number
  condition:number
@@ -66,7 +54,8 @@ const spendable=computed(()=>props.cashCents-props.orders.reduce((total,order)=>
  <section v-if="garage.fleet.length" class="garage-fleet" aria-label="Frota">
   <div class="personnel-grid">
    <article v-for="vehicle in garage.fleet" :key="vehicle.id" :id="'garage-fleet-'+vehicle.id" class="panel" data-action-card>
-    <h4>{{vehicle.name}}</h4>
+    <GarageVehicleHeader :catalog-id="vehicle.catalogId" :name="vehicle.name"
+     :body-style="vehicle.bodyStyle" :description="vehicle.description" />
     <p>{{vehicle.status==='available'&&vehicle.condition===0?'Requer manutenção':statuses[vehicle.status]}} · condição {{vehicle.condition}}%</p>
     <p>Até {{vehicle.operatorCapacity}} operadores · carga {{transportLoadCapacity(vehicle.catalogId)}}</p>
     <p v-if="vehicle.dueTurn!==null">Disponível em {{dateAt(vehicle.dueTurn)}}</p>
@@ -81,7 +70,8 @@ const spendable=computed(()=>props.cashCents-props.orders.reduce((total,order)=>
  <section aria-label="Comprar veículos">
   <div class="personnel-grid">
    <article v-for="model in garage.catalog" :key="model.id" :id="'garage-model-'+model.id" class="panel" data-action-card>
-    <h4>{{model.name}}</h4>
+    <GarageVehicleHeader :catalog-id="model.id" :name="model.name"
+     :body-style="model.bodyStyle" :description="model.description" />
     <p>{{compatibleMissions(model)}}</p>
     <p>Até {{model.operatorCapacity}} operadores · carga {{transportLoadCapacity(model.id)}} · −{{model.fatigueReduction}} de fadiga na primeira e na última etapa</p>
     <p>{{money(model.priceCents)}} · entrega em {{formatCampaignDuration(model.deliveryTurns)}}<br>Manutenção em {{formatCampaignDuration(model.maintenanceTurns)}}</p>
