@@ -100,9 +100,9 @@ export function validatePlan(g:Campaign,p:Personnel,o:Operations,c:any,command:a
  assert(!command.vehicleId||logistics,'VEHICLE_UNAVAILABLE','Veículo indisponível para a missão.');
  const equipment=logistics?equipmentPlan(logistics,c.type,command.equipmentIds??[],command.vehicleId):null;
  const operatorCapacity=transportOperatorCapacity(equipment?.vehicle?.catalog_id);
- assert(ids.length<=operatorCapacity,'TRANSPORT_CAPACITY',equipment?.vehicle
-  ? 'O veículo selecionado comporta até '+operatorCapacity+' operadores.'
-  : 'A pé, a missão comporta até '+operatorCapacity+' operadores. Reduza a equipe ou selecione um veículo compatível.');
+ if(equipment?.vehicle){
+  assert(ids.length<=operatorCapacity,'TRANSPORT_CAPACITY','O veículo selecionado comporta até '+operatorCapacity+' operadores.');
+ }
  const knowledge=intelligence?dossier(intelligence,'contract',c.id,g.state.turn):null;
  return {intelligence:knowledge,intelligenceAdvice:knowledge?(knowledge.topics.risk.stale||knowledge.topics.risk.conflicting?'Informação obsoleta ou conflitante: considere análise, reconhecimento e diretrizes cautelosas.':knowledge.topics.risk.estimate?.max>60?'Exposição estimada elevada: revise especialistas, kits e política de retirada.':'Compare as fontes e a validade antes de enviar a equipe.'):'',equipmentIds:equipment?.kits.map(k=>k.id)??[],vehicleId:equipment?.vehicle?.id??null,load:equipment?.load??0,loadCapacity:equipment?.loadCapacity??0,operatorCapacity,squadId:squad.id,leaderId:leader,deputyId:deputy??null,directives:command.directives??JSON.parse(squad.directives_json),operatorIds:ids,mobilizationCents:cost,advanceCents:Math.round(c.reward_cents*config.advanceRate),maxTurns:config.maxMissionTurns,cashBeforeCents:g.state.cashCents,cashAfterCents:g.state.cashCents-cost+Math.round(c.reward_cents*config.advanceRate),requiredEquipment:equipment?.requiredEquipment??[]};
 }
