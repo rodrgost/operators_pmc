@@ -184,7 +184,7 @@ watch(availableVehicles,vehicles=>{
 const squadId=ref(''),members=ref<string[]>([]),reinforcements=ref<string[]>([]),leader=ref(''),deputy=ref(''),posture=ref('balanced'),priority=ref('team_safety'),risk=ref('medium'),policy=ref('normal')
 const operatorCount=computed(()=>members.value.length+reinforcements.value.length)
 const operatorCapacity=computed(()=>transportOperatorCapacity(selectedVehicle.value?.catalogId))
-const transportFull=computed(()=>operatorCount.value>operatorCapacity.value)
+const transportFull=computed(()=>!!selectedVehicle.value&&operatorCount.value>operatorCapacity.value)
 const kitForecast=computed(()=>{
  const formation=new Set([...members.value,...reinforcements.value])
  const specializations=new Set<string>(people.value.operators
@@ -456,7 +456,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
      <template v-if="data.logistics">
       <label v-if="readyVehicles.length" class="personnel-label">Transporte
        <select v-model="vehicleId" :disabled="locked">
-        <option value="">A pé · {{transportOperatorCapacity()}} operadores</option>
+        <option value="">A pé</option>
         <option v-for="vehicle in availableVehicles" :key="vehicle.id" :value="vehicle.id">
          {{vehicle.name}} · {{transportOperatorCapacity(vehicle.catalogId)}} operadores · carga {{transportLoadCapacity(vehicle.catalogId)}} · {{vehicle.condition}}%
         </option>

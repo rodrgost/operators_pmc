@@ -1,4 +1,5 @@
 import config from '../rules/logistics.json' with {type:'json'};
+import operationsConfig from '../rules/operations.json' with {type:'json'};
 import {completeVehicleOrders,startVehicleMaintenance,vehicleMaintenanceCost,vehicleType,type Vehicle} from './garage.ts';
 import type {Personnel} from './personnel.ts';
 import {rules} from '../rules/index.ts';
@@ -37,7 +38,7 @@ export function transportLoadCapacity(catalogId?:string){
  return vehicle?Math.min(config.maximumMissionLoad,config.vehicleBaseMissionLoad+vehicle.loadBonus):config.footMissionLoad
 }
 export function transportOperatorCapacity(catalogId?:string){
- return (catalogId?vehicleType(catalogId)?.operatorCapacity:undefined)??config.footOperatorLimit
+ return (catalogId?vehicleType(catalogId)?.operatorCapacity:undefined)??operationsConfig.maxMembers
 }
 export function retireLogisticsKits(l:Logistics,turn:number){
  const ledger=[]
