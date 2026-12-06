@@ -58,7 +58,7 @@ it('sede: progressão acumulada melhora atributo e respeita capacidade administr
 
 it('logística: ativação preserva missão enviada antes de exigir kits',async()=>{const s=await fixture(undefined,false);try{const formation=await crew(s),c=(await s.call(s.path+'/contracts')).data.find((c:any)=>c.type==='security');s.db.prepare('UPDATE online_contracts SET difficulty=1,risk=1 WHERE id=?').run(c.id);await s.action('/contracts/'+c.id+'/accept','accept');const started=await s.action('/contracts/'+c.id+'/start','start',formation.plan);expect(started.status).toBe(201);expect((await s.call(s.path+'/logistics')).status).toBe(200);expect((await s.advance(4,'finish')).data.status).toBe('completed');expect((await s.call(s.path+'/missions/'+started.data.missionId)).data.status).toBe('completed');expect((await s.view()).inventory).toHaveLength(0);}finally{s.db.close()}});
 
-it('inteligência da sede cresce no meio do mês e renova a rede no fechamento',async()=>{
+it('inteligência da sede controla apenas os pedidos internos e renova as vagas no mês seguinte',async()=>{
  const s=await fixture();
  try{
   expect((await s.view()).intelligenceContacts).toEqual({total:0,remaining:0,renewalTurn:28});
@@ -66,16 +66,21 @@ it('inteligência da sede cresce no meio do mês e renova a rede no fechamento',
   await s.advance(4,'reach-level-1');
   expect((await s.view()).intelligenceContacts).toEqual({total:2,remaining:2,renewalTurn:28});
   expect((await s.call(s.path+'/intelligence')).status).toBe(200);
-  const offer=(await s.call(s.path+'/contracts')).data.find((c:any)=>c.status==='available');
+  const [offer,second,third]=(await s.call(s.path+'/contracts')).data.filter((c:any)=>c.status==='available'&&!c.diplomacy?.restricted);
   const prior=(await s.call(s.path)).data;
   const command={targetType:'contract',targetId:offer.id,topic:'risk',operational:true,payment:'contact'};
   const result=await s.action('/intelligence/analyses','use-contact',command);
   expect(result.status).toBe(201);
   expect(result.data).toMatchObject({costCents:0,payment:'contact',cashCents:prior.cashCents});
   expect((await s.view()).intelligenceContacts.remaining).toBe(1);
+  expect((await s.action('/intelligence/analyses','use-second-contact',{...command,targetId:second.id})).status).toBe(201);
+  expect((await s.action('/intelligence/analyses','no-contact',{...command,targetId:third.id})).data.code).toBe('NO_CONTACTS');
+  const external=await s.action('/intelligence/analyses','external',{...command,targetId:third.id,payment:'cash'});
+  expect(external).toMatchObject({status:201,data:{costCents:50000,payment:'cash'}});
+  expect((await s.view()).intelligenceContacts.remaining).toBe(0);
   expect((await s.action('/headquarters/modules/intelligence/upgrade','intel-level-2')).status).toBe(200);
   await s.advance(8,'reach-level-2');
-  expect((await s.view()).intelligenceContacts).toEqual({total:4,remaining:3,renewalTurn:28});
+  expect((await s.view()).intelligenceContacts).toEqual({total:4,remaining:2,renewalTurn:28});
   await s.advance(16,'renew-contacts');
   expect((await s.view()).intelligenceContacts).toEqual({total:4,remaining:4,renewalTurn:56});
  }finally{s.db.close();}

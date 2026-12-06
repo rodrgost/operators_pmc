@@ -46,7 +46,7 @@ it('novidades: candidatos e análises aparecem em seus cards, sem bolinha no efe
   await post('/recruitment/hire','hire',{candidateId:candidate,weeks:4});
   await post('/intelligence/analyses','study',{targetType:'region',targetId:'karsen',topic:'security'});
   await post('/intelligence/analyses','contract-study',{targetType:'contract',targetId:contract,topic:'risk'});
-  s.db.prepare('UPDATE online_contracts SET expires_turn=1 WHERE id=?').run(contract);
+  s.db.prepare('UPDATE online_contracts SET expires_turn=2 WHERE id=?').run(contract);
   expect((await post('/advance','week',{turns:28,stopOnImportant:true})).data).toMatchObject({status:'completed',currentTurn:28});
   const latest=await navigationNews(s.DB,g.id),staff=await people();
   expect(latest['operators.recruitment:'+candidate]).toBeUndefined();
@@ -55,7 +55,8 @@ it('novidades: candidatos e análises aparecem em seus cards, sem bolinha no efe
   expect(Object.keys(latest).some(key=>key.startsWith('operators.roster:'))).toBe(false);
   expect(latest['contracts.'+contract+'.offer:new']).toBeUndefined();
   expect(latest['world.regions.karsen.intelligence:security']).toBeGreaterThan(0);
-  expect(latest['contracts.'+contract+'.intelligence:risk']).toBeGreaterThan(0);
+  expect(latest['contracts.'+contract+'.intelligence:operational']).toBeGreaterThan(0);
+  expect(latest['contracts.'+contract+'.intelligence:risk']).toBeUndefined();
   expect((await s.call(path+'/operations')).data.contracts).toContainEqual(expect.objectContaining({id:contract,status:'expired'}));
   expect(Object.entries(latest).some(([key,cursor])=>key.endsWith('.offer:new')&&cursor===29)).toBe(true);
  }finally{s.db.close()}

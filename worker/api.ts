@@ -188,12 +188,15 @@ export async function handleApi(request:Request,env:{DB:Database},execution:'que
       .filter(order=>order.kind==='analysis'&&order.command.targetType===type&&order.command.targetId===target)
       .map(order=>({id:order.id,topic:order.command.topic,operational:!!order.command.operational,payment:order.command.payment??'cash',dueTurn:order.dueTurn,status:'scheduled'}));
      const view=await intelligenceView(db,current,type,target,offset,limit,topic);
-     if(view.operational)view.operational.contacts=await intelligenceContacts(db,current,pending.filter(o=>o.kind==='analysis'&&o.command.payment==='contact').length);
-     return json({...view,analyses:[...view.analyses,...scheduledAnalyses]});
+     const operational=view.operational?{
+      ...view.operational,
+      contacts:await intelligenceContacts(db,current,pending.filter(o=>o.kind==='analysis'&&o.command.payment==='contact').length),
+     }:null;
+     return json({...view,operational,analyses:[...view.analyses,...scheduledAnalyses]});
     }
     if(type||target||topic)throw new ApiError(400,'INVALID_TARGET','Informe tipo e identificador do alvo.');
     const rows=await db.prepare('SELECT id,target_type AS targetType,target_id AS targetId,topic,requested_turn AS requestedTurn,due_turn AS dueTurn,cost_cents AS costCents,status,completed_turn AS completedTurn FROM online_intel_analyses WHERE game_id=? ORDER BY requested_turn DESC,id LIMIT ? OFFSET ?').bind(id,limit,offset).all();
-    return json({currentTurn:current.state.turn,stateVersion:current.stateVersion,analyses:rows.results,analysis:{costCents:intelligenceConfig.analysisCostCents,turns:intelligenceConfig.analysisTurns,capacity:intelligenceConfig.analysisCapacity}});
+    return json({currentTurn:current.state.turn,stateVersion:current.stateVersion,analyses:rows.results,analysis:{costCents:intelligenceConfig.analysisCostCents,turns:intelligenceConfig.analysisTurns}});
    }
   }
   if(path[2]==='world'&&request.method==='GET'){await ensureWorld(db,id,owner,digest);const current=await getGame(db,id,owner);const {offset,limit}=paginationSchema.parse(Object.fromEntries(url.searchParams));return json(await worldRoute(db,current,path,url,offset,limit));}
