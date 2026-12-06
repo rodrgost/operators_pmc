@@ -1,3 +1,5 @@
+import {securityCoverageOffer} from './security-coverage.ts';
+import {contractReturnScope} from './return-transport.ts';
 import {contractContent,worldNarrative} from './content.ts';
 import {NORMAL_V1,eventProbability,rivalActs,rivalWindow,reward,type DifficultyProfile} from './difficulty.ts';
 import config from '../rules/world.json' with {type:'json'};
@@ -417,12 +419,16 @@ export async function publishWorldContracts(w:World,o:Operations,seed:string,tur
 
   const id='emergent-'+e.id;if(o.contracts.some(c=>c.id===id))continue;
 
-  const content=contractContent(template.type,id,r.name,w.organizations.find(o=>o.id==='gov-'+r.country_id)!.name,'world_event');
-  const difficulty=Math.max(1,clamp((100-r.security+template.baseDifficulty)/2)),risk=Math.max(1,clamp(r.tension*0.6+(100-r.security)*0.4));
+  const h=await digest([seed,config.version,e.id,'offer-intel']);
+  const variant=parseInt(h.slice(8,12),16);
+  const scope=contractReturnScope(template.type,variant);
+  const security=securityCoverageOffer(template.type,variant);
+  const content=contractContent(template.type,id,r.name,w.organizations.find(o=>o.id==='gov-'+r.country_id)!.name,'world_event',scope?.objective);
+  const difficulty=Math.max(1,clamp((100-r.security+template.baseDifficulty)/2+(scope?.difficulty??0))),risk=Math.max(1,clamp(r.tension*0.6+(100-r.security)*0.4));
 
-  const h=await digest([seed,config.version,e.id,'offer-intel']);const estimate=(v:number,i:number)=>{const center=clamp(v+parseInt(h.slice(i,i+4),16)%9-4);return {min:Math.max(1,center-12),max:Math.min(100,center+12)}};
+  const estimate=(v:number,i:number)=>{const center=clamp(v+parseInt(h.slice(i,i+4),16)%9-4);return {min:Math.max(1,center-12),max:Math.min(100,center+12)}};
 
-  o.contracts.push({id,type:template.type,title:content.title+' · '+r.name,region_id:r.id,client_id:'gov-'+r.country_id,source:'world_event',origin_event_id:e.id,offered_turn:turn,expires_turn:turn+rules.turnsPerMonth,difficulty,risk,intel_json:JSON.stringify({estimatedDifficulty:estimate(difficulty,0),estimatedRisk:estimate(risk,4),confidence:45,source:'Contratante / notícia do país',collectedTurn:turn,narrative:content}),reward_cents:reward(Math.round(template.rewardCents*(1+r.tension/200)),profile),minimum_operators:2,status:'available'});e.contract_id=id;
+  o.contracts.push({id,type:template.type,title:content.title+' · '+r.name,region_id:r.id,client_id:'gov-'+r.country_id,source:'world_event',origin_event_id:e.id,offered_turn:turn,expires_turn:turn+rules.turnsPerMonth,difficulty,risk,intel_json:JSON.stringify({estimatedDifficulty:estimate(difficulty,0),estimatedRisk:estimate(risk,4),confidence:45,source:'Contratante / notícia do país',collectedTurn:turn,narrative:content,returnObjective:scope?.objective,securityCoverage:security?.coverage}),reward_cents:reward(Math.round(template.rewardCents*(1+r.tension/200))+(scope?.premiumCents??0)+(security?.premiumCents??0),profile),minimum_operators:security?.coverage.minimumOperators??2,status:'available'});e.contract_id=id;
 
  }
 

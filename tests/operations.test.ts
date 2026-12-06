@@ -1,12 +1,13 @@
+import {createHash} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {it,expect,vi} from 'vitest';
 import {setupImmediate as setup,setup as setupQueued} from './online-helpers.ts';
-import {emptyOperations,operationsTurn,type Operations} from "../packages/engine/operations.ts";
+import {config as opsConfig,emptyOperations,operationsTurn,type Operations} from "../packages/engine/operations.ts";
 import {emptyPersonnel,shockTurnsRemaining,type Personnel} from "../packages/engine/personnel.ts";
-async function fixture(hook?:(sql:string,args:any[])=>void,type='security',db?:DatabaseSync){
+async function fixture(hook?:(sql:string,args:any[])=>void,type='security',db?:DatabaseSync,legacyExtraction=type==='extraction'){
  const s=setup(hook,db),g=(await s.call('/games',{requestId:'create',name:'Mission PMC',seed:'missions'})).data,path='/games/'+g.id;
  async function data(){return (await s.call(path+'/personnel')).data}
  for(let i=0;i<3;i++){const p=await data();expect((await s.call(path+'/recruitment/hire',{requestId:'hire-'+i,expectedVersion:p.stateVersion,candidateId:p.candidates[0].id,weeks:4})).status).toBe(201)}
@@ -14,6 +15,7 @@ async function fixture(hook?:(sql:string,args:any[])=>void,type='security',db?:D
  const squad=(await s.call(path+'/squads',{requestId:'squad',expectedVersion:p.stateVersion,name:'Alfa',memberIds:ids.slice(0,2),leaderId:ids[0],deputyId:ids[1]})).data.squadId;
  const view=(await s.call(path+'/operations')).data;
  const contract=view.contracts.find((c:any)=>c.type===type);
+ if(legacyExtraction)s.db.prepare("UPDATE online_contracts SET intel_json=json_remove(intel_json,'$.returnObjective') WHERE id=?").run(contract.id);
  s.db.prepare('UPDATE online_contracts SET difficulty=1,risk=1 WHERE game_id=? AND id=?').run(g.id,contract.id);
  async function action(url:string,requestId:string,extra:any={}){const state=(await s.call(path)).data;return s.call(path+url,{requestId,expectedVersion:state.stateVersion,...extra});}
  async function advance(turns:number,requestId='advance'){return action('/advance',requestId,{turns,stopOnImportant:false})}
@@ -377,4 +379,197 @@ it('operações: abalo gera decisão de retirada e expira nos turnos seguintes',
  expect(retiring.operations.missions[0].status).toBe('returning');
  const closed=await run(5,retiring.operations,retiring.personnel);
  expect(JSON.parse(closed.reports[0].summary_json)).toMatchObject({outcome:'withdrawn',shockWithdrawal:true});
+});
+
+it.each(['complete_partial','wait_transport',null])('extração com transporte do cliente conta chegadas na decisão %s',async choice=>{
+ const s=await fixture(undefined,'extraction',undefined,false);
+ try{
+  const route='/contracts/'+s.contract.id;
+  expect(s.contract.returnObjective).toMatchObject({people:3,clientVehicleCatalogId:'car-3'});
+  expect((await s.action(route+'/accept','accept')).status).toBe(200);
+  expect((await s.call(s.path+route+'/plan',s.plan)).data.code).toBe('CLIENT_TRANSPORT_ASSIGNED');
+  const plan={...s.plan,vehicleId:null};
+  const preview=await s.call(s.path+route+'/plan',plan);
+  expect(preview.data.returnPlan).toMatchObject({
+   vehicleId:null,transport:'car',capacity:{seats:{used:3,reserved:3,limit:6,free:0}},
+  });
+  const requestId=Array.from({length:100},(_,i)=>'client-delay-'+i).find(id=>{
+   const hash=createHash('sha256').update(JSON.stringify(['missions',opsConfig.version,'mission-'+id,'client-transport-delay'])).digest('hex');
+   return parseInt(hash.slice(0,8),16)/0x100000000<opsConfig.clientTransportDelayChance;
+  })!;
+  const started=await s.action(route+'/start',requestId,plan);
+  expect(started.status).toBe(201);
+  expect((await s.advance(8,'until-delay')).data).toMatchObject({currentTurn:4,reason:'critical_decision'});
+  const [decision]=(await s.call(s.path+'/decisions')).data;
+  expect(decision).toMatchObject({stageIndex:3,fallbackAction:'complete_partial',description:expect.stringContaining('1 de 3')});
+  if(choice)expect((await s.action('/decisions/'+decision.id+'/resolve','decision',{choice})).status).toBe(200);
+  expect((await s.advance(2,'return')).data.status).toBe('completed');
+  const missionRoute='/missions/'+started.data.missionId;
+  const ending=(await s.call(s.path+missionRoute+'/reports')).data.at(-1);
+  const full=choice==='wait_transport';
+  expect(ending).toMatchObject({outcome:'completed',earlyPartial:!full,returnObjective:{returned:full?3:1,delivered:full}});
+  if(!full)expect(ending.totalPaidCents).toBe(Math.round(s.contract.rewardCents/3));
+ }finally{s.db.close()}
+});
+
+it('extração com frota própria exige assentos para toda a equipe e os evacuados',async()=>{
+ const s=await fixture(undefined,'extraction',undefined,false);
+ try{
+  const route='/contracts/'+s.contract.id;
+  s.db.prepare("UPDATE online_contracts SET intel_json=json_set(intel_json,'$.returnObjective',json(?)) WHERE id=?")
+   .run(JSON.stringify({kind:'passengers',people:5,modes:['helicopter','airplane']}),s.contract.id);
+  s.db.prepare("INSERT INTO online_vehicles (game_id,id,catalog_id,condition,status) VALUES (?,?,'helicopter-2',100,'available'),(?,?,'airplane-3',100,'available')")
+   .run(s.g.id,'small',s.g.id,'large');
+  expect((await s.action(route+'/accept','accept')).status).toBe(200);
+  expect((await s.call(s.path+route+'/plan',s.plan)).data.code).toBe('VEHICLE_INCOMPATIBLE');
+  expect((await s.call(s.path+route+'/plan',{...s.plan,vehicleId:'small'})).data.code).toBe('RETURN_SEATS');
+  const plan={...s.plan,vehicleId:'large'};
+  const preview=await s.call(s.path+route+'/plan',plan);
+  expect(preview.data.returnPlan.capacity.seats).toEqual({used:3,reserved:5,limit:8,free:0});
+  const started=await s.action(route+'/start','own-transport',plan);
+  expect(started.status).toBe(201);
+  expect((await s.advance(4,'return')).data).toMatchObject({status:'completed',currentTurn:4});
+  expect((await s.call(s.path+'/decisions')).data).toHaveLength(0);
+  const ending=(await s.call(s.path+'/missions/'+started.data.missionId+'/reports')).data.at(-1);
+  expect(ending).toMatchObject({outcome:'completed',returnObjective:{returned:5,delivered:true}});
+ }finally{s.db.close()}
+});
+
+it('escolta de comboio confirma a entrega sem contar a carga do cliente nos kits da equipe',async()=>{
+ const s=await fixture(undefined,'escort');
+ try{
+  const route='/contracts/'+s.contract.id;
+  expect(s.contract.returnObjective).toMatchObject({escortCarrier:'client',units:8});
+  expect((await s.action(route+'/accept','accept')).status).toBe(200);
+  const plan={...s.plan,vehicleId:null};
+  const preview=await s.call(s.path+route+'/plan',plan);
+  expect(preview.status).toBe(200);
+  expect(preview.data.returnPlan).toMatchObject({
+   transport:'foot',capacity:{load:{used:3,reserved:0,limit:4,free:1}},
+  });
+  const started=await s.action(route+'/start','client-convoy',plan);
+  expect(started.status).toBe(201);
+  await s.advance(4,'delivery');
+  const reports=(await s.call(s.path+'/missions/'+started.data.missionId+'/reports')).data;
+  expect(reports.at(-1)).toMatchObject({outcome:'completed',returnObjective:{escortCarrier:'client',delivered:true}});
+ }finally{s.db.close()}
+});
+
+it.each([true,false])('escolta em frota própria exige carga na partida e registra a entrega (%s)',async delivered=>{
+ const s=await fixture(undefined,'escort');
+ try{
+  const route='/contracts/'+s.contract.id;
+  s.db.prepare("UPDATE online_contracts SET intel_json=json_set(intel_json,'$.returnObjective',json(?)) WHERE id=?")
+   .run(JSON.stringify({kind:'cargo',name:'Equipamento de infraestrutura',units:12,modes:['car'],escortCarrier:'company'}),s.contract.id);
+  s.db.prepare("INSERT INTO online_vehicles (game_id,id,catalog_id,condition,status) VALUES (?,?,'car-3',100,'available')")
+   .run(s.g.id,'escort-suv');
+  expect((await s.action(route+'/accept','accept')).status).toBe(200);
+  expect((await s.call(s.path+route+'/plan',{...s.plan,vehicleId:null})).data.code).toBe('ESCORT_TRANSPORT_REQUIRED');
+  expect((await s.call(s.path+route+'/plan',s.plan)).data).toMatchObject({code:'DEPARTURE_LOAD',message:expect.stringContaining('15 unidades')});
+  expect((await s.action(route+'/start','undersized',s.plan)).data.code).toBe('DEPARTURE_LOAD');
+  const plan={...s.plan,vehicleId:'escort-suv'};
+  const preview=await s.call(s.path+route+'/plan',plan);
+  expect(preview.data.returnPlan.capacity.load).toEqual({used:3,reserved:12,limit:18,free:3});
+  const started=await s.action(route+'/start','company-convoy',plan);
+  expect(started.status).toBe(201);
+  await s.advance(3,'journey');
+  if(!delivered)s.db.prepare("UPDATE online_vehicles SET condition=0 WHERE id='escort-suv'").run();
+  await s.advance(1,'delivery');
+  const reports=(await s.call(s.path+'/missions/'+started.data.missionId+'/reports')).data;
+  expect(reports.at(-1)).toMatchObject({
+   outcome:delivered?'completed':'failed',returnObjective:{escortCarrier:'company',delivered},
+  });
+  if(!delivered)expect(reports.at(-1).totalPaidCents).toBe(0);
+ }finally{s.db.close()}
+});
+
+it('reconhecimento especializado valida acesso, Percepção e nível do kit antes de mobilizar',async()=>{
+ const s=await fixture(undefined,'reconnaissance');
+ try{
+  const route='/contracts/'+s.contract.id;
+  expect(s.contract.returnObjective).toMatchObject({kind:'survey',sites:1,minimumKitQuality:1});
+  const objective={kind:'survey',sites:5,detail:'especializado',minimumKitQuality:3,minimumPerception:65,modes:['helicopter']};
+  s.db.prepare("UPDATE online_contracts SET intel_json=json_set(intel_json,'$.returnObjective',json(?)) WHERE id=?")
+   .run(JSON.stringify(objective),s.contract.id);
+  s.db.prepare("UPDATE online_equipment SET catalog_id='recon-1' WHERE id='test-kit'").run();
+  s.db.prepare("INSERT INTO online_equipment (game_id,id,catalog_id,condition,supplies,status) VALUES (?,'recon-advanced','recon-3',100,100,'available')").run(s.g.id);
+  s.db.prepare("INSERT INTO online_vehicles (game_id,id,catalog_id,condition,status) VALUES (?,'survey-aircraft','helicopter-1',100,'available')").run(s.g.id);
+  s.db.prepare("UPDATE online_operators SET profile_json=json_set(profile_json,'$.specialization','recon','$.attributes.perception',64)").run();
+  expect((await s.action(route+'/accept','accept')).status).toBe(200);
+  expect((await s.call(s.path+route+'/plan',s.plan)).data.code).toBe('VEHICLE_INCOMPATIBLE');
+  const air={...s.plan,vehicleId:'survey-aircraft'};
+  expect((await s.call(s.path+route+'/plan',air)).data.code).toBe('SURVEY_SPECIALIST_REQUIRED');
+  s.db.prepare("UPDATE online_operators SET profile_json=json_set(profile_json,'$.attributes.perception',65) WHERE id=?").run(s.ids[2]);
+  expect((await s.action(route+'/start','basic-kit',air)).data.code).toBe('SURVEY_KIT_REQUIRED');
+  const plan={...air,equipmentIds:['recon-advanced']};
+  const preview=await s.call(s.path+route+'/plan',plan);
+  expect(preview.data.returnPlan).toMatchObject({objective,capacity:{load:{used:4,reserved:0}}});
+  const started=await s.action(route+'/start','survey',plan);
+  expect(started.status).toBe(201);
+  await s.advance(4,'survey-report');
+  const reports=(await s.call(s.path+'/missions/'+started.data.missionId+'/reports')).data;
+  expect(reports.at(-1)).toMatchObject({outcome:'completed',returnObjective:{sites:5,surveyedSites:5,delivered:true}});
+ }finally{s.db.close()}
+});
+
+it('reconhecimento parcial registra os locais levantados e limita o pagamento à cobertura',async()=>{
+ const p=emptyPersonnel(),o=emptyOperations();
+ const profile={name:'Operador',level:1,xp:0,specialization:'recon',traits:[],
+  attributes:{combat:70,stealth:70,technical:70,perception:70,endurance:70,leadership:70}};
+ for(const id of ['a','b']){
+  p.operators.push({id,profile_json:JSON.stringify(profile),health:100,fatigue:0,morale:100});
+  p.contracts.push({operator_id:id,status:'active',start_turn:0,end_turn:100});
+  o.assignments.push({mission_id:'m',operator_id:id,snapshot_json:JSON.stringify(profile)});
+ }
+ const c={id:'c',type:'reconnaissance',title:'Levantamento',difficulty:1,risk:1,status:'active',reward_cents:900000};
+ o.contracts.push(c);
+ o.missions.push({id:'m',contract_id:'c',leader_id:'a',status:'active',stage_index:2,stage_due_turn:3,
+  delays:0,success_points:4,completed_stages:2,advance_cents:180000,
+  directives_json:JSON.stringify({posture:'balanced',priority:'objective',riskTolerance:'high',withdrawalPolicy:'normal'}),
+  return_plan_json:JSON.stringify({objective:{kind:'survey',sites:3,detail:'detalhado',minimumKitQuality:2,minimumPerception:55,modes:['foot']},vehicleId:null}),
+ });
+ const digest=async()=> '80000000ffffffff'+'0'.repeat(48);
+ const measure=await operationsTurn(o,p,3,0,0,'survey',digest);
+ c.difficulty=Math.ceil(JSON.parse(measure.reports[0].audit_json).capacity+1);
+ const partial=await operationsTurn(o,p,3,0,0,'survey',digest);
+ expect(JSON.parse(partial.reports[0].summary_json).outcome).toBe('partial');
+ partial.operations.contracts[0].difficulty=1;
+ const closed=await operationsTurn(partial.operations,partial.personnel,4,partial.cash,0,'survey',digest);
+ expect(JSON.parse(closed.reports.at(-1)!.summary_json)).toMatchObject({
+  outcome:'completed',returnObjective:{sites:3,surveyedSites:2,delivered:false},totalPaidCents:600000,
+ });
+});
+
+it.each([false,true])('segurança estendida reserva a equipe e registra toda a cobertura ou a retirada (%s)',async withdraw=>{
+ const s=await fixture();
+ try{
+  const route='/contracts/'+s.contract.id;
+  expect(s.contract.securityCoverage).toEqual({turns:2,minimumOperators:2});
+  s.db.prepare("UPDATE online_contracts SET minimum_operators=3,intel_json=json_set(intel_json,'$.securityCoverage',json(?)) WHERE id=?")
+   .run(JSON.stringify({turns:5,minimumOperators:3}),s.contract.id);
+  expect((await s.action(route+'/accept','accept')).status).toBe(200);
+  expect((await s.call(s.path+route+'/plan',{...s.plan,reinforcementIds:[]})).data.code).toBe('FORMATION_TOO_SMALL');
+  const preview=await s.call(s.path+route+'/plan',s.plan);
+  expect(preview.data).toMatchObject({securityCoverage:{turns:5,minimumOperators:3},maxTurns:opsConfig.maxMissionTurns+3});
+  const started=await s.action(route+'/start','long-guard',s.plan);
+  expect(started.status).toBe(201);
+  const missionId=started.data.missionId;
+  const missionRoute=s.path+'/missions/'+missionId;
+  await s.advance(4,'on-duty');
+  expect((await s.call(missionRoute)).data).toMatchObject({
+   status:'active',totalStages:7,completedStages:4,securityCoverage:{turns:5,completed:3},
+  });
+  const personnel=(await s.call(s.path+'/personnel')).data.operators;
+  expect(personnel.every((op:any)=>op.availability==='mission')).toBe(true);
+  if(withdraw)expect((await s.action('/missions/'+missionId+'/withdraw','withdraw')).status).toBe(200);
+  await s.advance(withdraw?1:3,'hand-over');
+  expect((await s.call(missionRoute)).data.status).toBe(withdraw?'withdrawn':'completed');
+  const reports=(await s.call(missionRoute+'/reports')).data;
+  expect(reports.at(-1)).toMatchObject({
+   coverage:{required:5,completed:withdraw?3:5},maximumSuccessPoints:14,
+   totalPaidCents:withdraw?0:s.contract.rewardCents,
+  });
+  const reservations=s.db.prepare('SELECT * FROM online_reservations WHERE source_id=?').all(missionId);
+  expect(reservations).toHaveLength(0);
+ }finally{s.db.close()}
 });

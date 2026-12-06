@@ -1,8 +1,9 @@
+import type {ReturnObjective} from '../packages/engine/return-transport.ts';
 import {z} from 'zod';
 import {ApiError,getGame,mutate,projection,type Database,type Campaign} from './persistence.ts';
 import {ensurePersonnel} from './personnel.ts';
 import {config,purchasableKits,itemType,seedLogistics,ensureLogisticsModules,moduleUpgradeScale,moduleLevel,moduleCapacity,equipmentLoad,monthlyMaintenance,ready,missionLoad,transportLoadCapacity,isEquipmentService,serviceCost,depotServiceCapacity,nextDepotServiceCapacity,equipmentServiceSlots,occupiedDepotSlots,occupiedGarageSlots,startEquipmentService,type Logistics} from '../packages/engine/logistics.ts';
-import {vehicleCatalog,vehicleType,vehicleMaintenanceCost,vehicleAvailable,supportsMission,startVehicleMaintenance} from '../packages/engine/garage.ts';
+import {clientReturnVehicle,vehicleCatalog,vehicleType,vehicleMaintenanceCost,vehicleAvailable,supportsMission,startVehicleMaintenance} from '../packages/engine/garage.ts';
 import {liveStatuses} from '../packages/engine/operations.ts';
 import type {Digest} from '../packages/engine/personnel.ts';
 export const purchaseSchema=z.object({requestId:z.string().min(1).max(100).regex(/^[a-zA-Z0-9_-]+$/),expectedVersion:z.number().int().nonnegative(),catalogId:z.string().max(40),quantity:z.number().int().min(1).max(10).default(1)}).strict();
@@ -12,7 +13,7 @@ export async function readLogistics(db:Database,id:string):Promise<Logistics>{if
 export function logisticsWrites(db:Database,g:Campaign,l:Logistics,guard:string,args:any[]){return [db.prepare(`INSERT INTO online_headquarters SELECT ?,?,?,?,? WHERE ${guard} ON CONFLICT(game_id) DO UPDATE SET arrears_cents=excluded.arrears_cents,last_bill_turn=excluded.last_bill_turn`).bind(g.id,l.headquarters.name,l.headquarters.activated_turn,l.headquarters.arrears_cents,l.headquarters.last_bill_turn,...args),...Object.entries(tables).map(([key,v])=>{const updates=v.columns.filter(c=>!v.keys.includes(c)&&!(key==='assignments'&&c==='snapshot_json')).map(c=>c+'=excluded.'+c).join(',');return db.prepare(`INSERT INTO ${v.table}(game_id,${v.columns.join(',')}) SELECT ?,${v.columns.map(c=>"json_extract(value,'$."+c+"')").join(',')} FROM json_each(?) WHERE ${guard} ON CONFLICT(game_id,${v.keys.join(',')}) DO UPDATE SET ${updates}`).bind(g.id,JSON.stringify((l as any)[key]),...args)})];}
 export async function ensureLogistics(db:Database,id:string,owner:string,digest:Digest){await ensurePersonnel(db,id,owner,digest);for(let i=0;i<30;i++){const g=await getGame(db,id,owner);if(g.logisticsVersion!==config.version)throw new ApiError(422,'LOGISTICS_RULES_MISMATCH','Regras de logística indisponíveis.');if(g.logisticsInitialized)return;if(g.activeRequest)throw new ApiError(409,'LOCKED','Conclua o lote antes de abrir a sede.');const l=seedLogistics(g.state.turn);if(await mutate(db,g,{...g,logisticsInitialized:true},(guard,args)=>logisticsWrites(db,g,l,guard,args)))return;}throw new ApiError(409,'BUSY','Tente novamente.');}
 function assert(c:unknown,code:string,message:string):asserts c{if(!c)throw new ApiError(422,code,message)}
-export function equipmentPlan(l:Logistics,type:string,ids:string[],vehicleId?:string|null){
+export function equipmentPlan(l:Logistics,type:string,ids:string[],vehicleId?:string|null,objective?:ReturnObjective|null){
  assert(!l.headquarters.arrears_cents,'HEADQUARTERS_ARREARS','Quite a manutenção da sede antes de iniciar nova missão.');
  assert(new Set(ids).size===ids.length,'DUPLICATE_KIT','Não repita kits na formação.');
  const kits=ids.map(id=>{
@@ -20,12 +21,14 @@ export function equipmentPlan(l:Logistics,type:string,ids:string[],vehicleId?:st
   assert(kit&&ready(kit)&&itemType(kit).category!=='logistics','KIT_UNAVAILABLE','Kit indisponível para novas missões.');
   return kit;
  });
+ const clientVehicle=clientReturnVehicle(objective);
+ assert(!vehicleId||!clientVehicle,'CLIENT_TRANSPORT_ASSIGNED','O transporte deste contrato é fornecido pelo cliente.');
  const vehicle=vehicleId?l.vehicles.find(item=>item.id===vehicleId):undefined;
  assert(!vehicleId||(vehicle&&vehicleAvailable(vehicle)),'VEHICLE_UNAVAILABLE','Veículo indisponível para a missão.');
- if(vehicle)assert(supportsMission(vehicleType(vehicle.catalog_id)!,type),'VEHICLE_INCOMPATIBLE','Este veículo não é compatível com o tipo de missão.');
+ if(vehicle)assert(supportsMission(vehicleType(vehicle.catalog_id)!,type,objective),'VEHICLE_INCOMPATIBLE','Este veículo não é compatível com o tipo de missão.');
  const requirements=(config.requirements as Record<string,string[]>)[type];
  assert(requirements.every(category=>kits.some(k=>itemType(k).category===category)),'EQUIPMENT_REQUIRED','Selecione o equipamento obrigatório: '+requirements.map(id=>config.categories.find(c=>c.id===id)!.name).join(', '));
- const load=missionLoad(kits),loadCapacity=transportLoadCapacity(vehicle?.catalog_id);
+ const load=missionLoad(kits),loadCapacity=transportLoadCapacity(vehicle?.catalog_id??clientVehicle?.id);
  assert(load<=loadCapacity,'MISSION_LOAD','Carga acima do limite logístico da formação.');
  return {kits,vehicle,load,loadCapacity,requiredEquipment:requirements};
 }

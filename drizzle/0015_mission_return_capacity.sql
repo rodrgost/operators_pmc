@@ -1,0 +1,1 @@
+ALTER TABLE `online_missions` ADD `return_plan_json` text;

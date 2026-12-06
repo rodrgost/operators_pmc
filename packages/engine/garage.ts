@@ -1,3 +1,5 @@
+import type {ReturnObjective} from './return-transport.ts';
+
 const vehicleFamilies={
  car:{name:'Carro',deliveryTurns:4,maintenanceTurns:4,missionTypes:null},
  helicopter:{name:'Helicóptero',deliveryTurns:6,maintenanceTurns:6,missionTypes:['reconnaissance','extraction','rescue']},
@@ -49,7 +51,8 @@ export const vehicleCatalog=(Object.keys(vehicleFamilies) as VehicleFamily[]).fl
  }))
 })
 
-export function supportsMission(vehicle:{missionTypes:readonly string[]|null},missionType:string){
+export function supportsMission(vehicle:{missionTypes:readonly string[]|null;type?:VehicleFamily},missionType:string,objective?:ReturnObjective|null){
+ if(objective)return !!vehicle.type&&objective.modes.includes(vehicle.type);
  return vehicle.missionTypes===null||vehicle.missionTypes.includes(missionType)
 }
 
@@ -64,6 +67,10 @@ export interface Vehicle {
 
 export function vehicleType(catalogId:string){
  return vehicleCatalog.find(model=>model.id===catalogId)
+}
+
+export function clientReturnVehicle(objective?:ReturnObjective|null){
+ return objective?.kind==='passengers'&&objective.clientVehicleCatalogId?vehicleType(objective.clientVehicleCatalogId):undefined;
 }
 
 export function vehicleMaintenanceCost(vehicle:Vehicle){

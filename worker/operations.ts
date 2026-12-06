@@ -1,8 +1,11 @@
+import {securityCoverageFromIntel,coveredSecurityTurns,extraSecurityTurns} from '../packages/engine/security-coverage.ts';
+import {returnCapacity,surveySpecialistReady,transportModeLabels,type ReturnObjective,type ReturnPlan} from '../packages/engine/return-transport.ts';
+import {clientReturnVehicle,vehicleType} from '../packages/engine/garage.ts';
 import {operationStage} from '../packages/engine/operation-stages.ts';
 import {readIntelligence,intelligenceWrites} from './intelligence.ts';
 import {dossier,operationalReport,type Intelligence} from '../packages/engine/intelligence.ts';
 import {readLogistics,logisticsWrites,equipmentPlan,logisticsView} from './logistics.ts';
-import {moduleCapacity,transportOperatorCapacity,config as logisticsConfig,type Logistics} from '../packages/engine/logistics.ts';
+import {itemType,moduleCapacity,transportOperatorCapacity,config as logisticsConfig,type Logistics} from '../packages/engine/logistics.ts';
 import {z} from 'zod';
 import {countries,organizations,rules} from '../packages/rules/index.ts';
 import {type Database,type Statement,type Campaign,ApiError,mutate,getGame,projection} from './persistence.ts';
@@ -31,7 +34,7 @@ export function operationsWrites(db:Database,g:Campaign,o:Operations,guard:strin
  }
  return [
   bulk('online_contracts',['id','type','title','region_id','client_id','source','origin_event_id','offered_turn','expires_turn','difficulty','risk','intel_json','reward_cents','minimum_operators','status'],['id'],o.contracts),
-  bulk('online_missions',['id','contract_id','squad_id','leader_id','deputy_id','directives_json','status','started_turn','ended_turn','stage_index','stage_due_turn','delays','success_points','completed_stages','advance_cents','paid_cents'],['id'],o.missions),
+  bulk('online_missions',['id','contract_id','squad_id','leader_id','deputy_id','directives_json','status','started_turn','ended_turn','stage_index','stage_due_turn','delays','success_points','completed_stages','advance_cents','paid_cents','return_plan_json'],['id'],o.missions),
   bulk('online_mission_assignments',['mission_id','operator_id','assignment_type','role','snapshot_json'],['mission_id','operator_id'],o.assignments,true),
   bulk('online_decisions',['id','mission_id','stage_index','created_turn','expires_turn','fallback_action','chosen_action','resolved_turn','status'],['id'],o.decisions),
   bulk('online_mission_reports',['id','mission_id','turn','summary_json','audit_json'],['id'],reports,true),
@@ -63,7 +66,7 @@ export const contractBoardFilter=`AND (
   WHERE a.game_id=c.game_id AND a.target_type='contract' AND a.target_id=c.id AND a.status='completed'
  )
 ) ORDER BY c.offered_turn DESC,c.id LIMIT 50`;
-export function contractProjection(c:any,logisticsEnabled=false,knowledge?:any){const intel=JSON.parse(c.intel_json);const country=countries.find(x=>c.region_id===x.id);const regionName=country?.name??c.region_id;const rival=organizations.find(x=>x.id===c.rival_id);const update=intel.offerUpdate;const latestAnalysis=knowledge?.topics?.risk?.sources?.filter((source:any)=>source.source==='analysis').sort((a:any,b:any)=>b.collectedTurn-a.collectedTurn)[0];return {operationalReport:operationalReport(c),offerUpdate:update?{...update,analysisOutdated:!!latestAnalysis&&latestAnalysis.collectedTurn<=update.turn}:null,diplomacy:intel.diplomacy??null,rival:rival?{id:rival.id,name:rival.name}:null,previousRewardCents:intel.previousRewardCents??null,countryName:country?.name??'',regionName,clientName:organizations.find(x=>x.id===c.client_id)?.name??c.client_id,id:c.id,type:c.type,title:c.title,briefing:intel.narrative?.briefing??null,objective:intel.narrative?.objective??null,context:intel.narrative?.context??null,catalogVersion:intel.narrative?.catalogVersion??null,regionId:c.region_id,clientId:c.client_id,source:c.source,originEventId:c.origin_event_id,status:c.status,expiresTurn:c.expires_turn,acceptedTurn:intel.acceptedTurn??null,mobilizationDueTurn:c.status==='accepted'?contractDeadline(c):null,mobilizationTurns,rewardCents:c.reward_cents,advanceCents:Math.round(c.reward_cents*config.advanceRate),minimumOperators:c.minimum_operators,mobilizationPerOperatorCents:config.mobilizationPerOperatorCents,requiredEquipment:logisticsEnabled?(logisticsConfig.requirements as any)[c.type]:[],stages:config.stages,intelligence:knowledge??null,estimatedDifficulty:knowledge?(knowledge.topics.difficulty.estimate??{min:0,max:100}):intel.estimatedDifficulty,estimatedRisk:knowledge?(knowledge.topics.risk.estimate??{min:0,max:100}):intel.estimatedRisk,confidence:knowledge?knowledge.topics.risk.confidence:intel.confidence,intelSource:knowledge?knowledge.topics.risk.sourceName:intel.source,collectedTurn:knowledge?knowledge.topics.risk.collectedTurn:intel.collectedTurn};}
+export function contractProjection(c:any,logisticsEnabled=false,knowledge?:any){const intel=JSON.parse(c.intel_json);const country=countries.find(x=>c.region_id===x.id);const regionName=country?.name??c.region_id;const rival=organizations.find(x=>x.id===c.rival_id);const update=intel.offerUpdate;const latestAnalysis=knowledge?.topics?.risk?.sources?.filter((source:any)=>source.source==='analysis').sort((a:any,b:any)=>b.collectedTurn-a.collectedTurn)[0];return {operationalReport:operationalReport(c),offerUpdate:update?{...update,analysisOutdated:!!latestAnalysis&&latestAnalysis.collectedTurn<=update.turn}:null,diplomacy:intel.diplomacy??null,rival:rival?{id:rival.id,name:rival.name}:null,previousRewardCents:intel.previousRewardCents??null,countryName:country?.name??'',regionName,clientName:organizations.find(x=>x.id===c.client_id)?.name??c.client_id,id:c.id,type:c.type,title:c.title,briefing:intel.narrative?.briefing??null,objective:intel.narrative?.objective??null,returnObjective:intel.returnObjective??null,context:intel.narrative?.context??null,catalogVersion:intel.narrative?.catalogVersion??null,regionId:c.region_id,clientId:c.client_id,source:c.source,originEventId:c.origin_event_id,status:c.status,expiresTurn:c.expires_turn,acceptedTurn:intel.acceptedTurn??null,mobilizationDueTurn:c.status==='accepted'?contractDeadline(c):null,mobilizationTurns,rewardCents:c.reward_cents,advanceCents:Math.round(c.reward_cents*config.advanceRate),minimumOperators:c.minimum_operators,securityCoverage:intel.securityCoverage??null,mobilizationPerOperatorCents:config.mobilizationPerOperatorCents,requiredEquipment:logisticsEnabled?(logisticsConfig.requirements as any)[c.type]:[],stages:config.stages,intelligence:knowledge??null,estimatedDifficulty:knowledge?(knowledge.topics.difficulty.estimate??{min:0,max:100}):intel.estimatedDifficulty,estimatedRisk:knowledge?(knowledge.topics.risk.estimate??{min:0,max:100}):intel.estimatedRisk,confidence:knowledge?knowledge.topics.risk.confidence:intel.confidence,intelSource:knowledge?knowledge.topics.risk.sourceName:intel.source,collectedTurn:knowledge?knowledge.topics.risk.collectedTurn:intel.collectedTurn};}
 const standardDecision={
  title:'Autorizar a próxima etapa?',
  description:'A equipe reportou uma situação excepcional.',
@@ -73,19 +76,26 @@ const standardDecision={
   {id:'withdraw',label:'Retirar equipe',consequence:`Retorno em ${campaignDuration(1)}, devolução do adiantamento e perda de reputação.`},
  ],
 };
-export function decisionProjection(d:any){
+export function decisionProjection(d:any,returnPlan?:ReturnPlan){
  const context=isEvacuationDecision(d)?evacuationDecision:isShockDecision(d)?shockDecision:standardDecision;
+ const clientDelay=isEvacuationDecision(d)&&d.stage_index===config.stages.length-1;
+ const arrived=returnPlan?.passengersArrived;
+ const objective=returnPlan?.objective;
+ const progress=arrived!==undefined&&objective?.kind==='passengers'
+  ? arrived+' de '+objective.people+' pessoas já chegaram ao destino.'
+  : 'Parte do grupo já chegou ao destino.';
  const options=context.options.map(option=>{
   if(option.id==='wait_transport')return {...option,label:`Aguardar mais ${campaignDuration(1)}`,consequence:`A equipe continua reservada por mais ${campaignDuration(1)}. A missão pode atingir o pagamento integral.`};
+  if(option.id==='complete_partial'&&clientDelay)return {...option,consequence:'O grupo já evacuado é entregue e o pagamento tem como limite a proporção de pessoas que chegaram.'};
   if(option.id==='complete_partial')return {...option,consequence:'A missão termina quando a ordem é aplicada, com pagamento proporcional. A disponibilidade segue as condições dos operadores.'};
   return option;
  });
  return {
   id:d.id,missionId:d.mission_id,stageIndex:d.stage_index,createdTurn:d.created_turn,expiresTurn:d.expires_turn,
-  fallbackAction:d.fallback_action,chosenAction:d.chosen_action,resolvedTurn:d.resolved_turn,status:d.status,...context,options,
+  fallbackAction:d.fallback_action,chosenAction:d.chosen_action,resolvedTurn:d.resolved_turn,status:d.status,...context,description:clientDelay?progress+' O transporte do cliente para as pessoas restantes atrasou.':context.description,options,
  };
 }
-export function missionProjection(m:any,assignments:any[]=[]){const stage=operationStage(m.contract_type,m.stage_index);return {id:m.id,contractTitle:m.contract_title??null,contractType:m.contract_type??null,contractId:m.contract_id,regionId:m.contract_region_id??null,squadId:m.squad_id,leaderId:m.leader_id,deputyId:m.deputy_id,status:m.status,startedTurn:m.started_turn,endedTurn:m.ended_turn,stageIndex:m.stage_index,stageName:stage?.name??config.stages[m.stage_index]??'Finalizada',stageDescription:stage?.description??null,stageDueTurn:m.stage_due_turn,totalStages:config.stages.length,completedStages:m.completed_stages,directives:JSON.parse(m.directives_json),advanceCents:m.advance_cents,paidCents:m.paid_cents,crew:assignments.filter(a=>a.mission_id===m.id).map(a=>({operatorId:a.operator_id,name:JSON.parse(a.snapshot_json).name,assignmentType:a.assignment_type,role:a.role}))};}
+export function missionProjection(m:any,assignments:any[]=[]){const stage=operationStage(m.contract_type,m.stage_index);const coverage=securityCoverageFromIntel(m.contract_intel_json);return {id:m.id,contractTitle:m.contract_title??null,contractType:m.contract_type??null,contractId:m.contract_id,returnPlan:m.return_plan_json?JSON.parse(m.return_plan_json):null,regionId:m.contract_region_id??null,squadId:m.squad_id,leaderId:m.leader_id,deputyId:m.deputy_id,status:m.status,startedTurn:m.started_turn,endedTurn:m.ended_turn,stageIndex:m.stage_index,stageName:stage?.name??config.stages[m.stage_index]??'Finalizada',stageDescription:stage?.description??null,stageDueTurn:m.stage_due_turn,totalStages:config.stages.length+extraSecurityTurns(coverage),securityCoverage:coverage?{...coverage,completed:coveredSecurityTurns(coverage,m.completed_stages)}:null,completedStages:m.completed_stages,directives:JSON.parse(m.directives_json),advanceCents:m.advance_cents,paidCents:m.paid_cents,crew:assignments.filter(a=>a.mission_id===m.id).map(a=>({operatorId:a.operator_id,name:JSON.parse(a.snapshot_json).name,assignmentType:a.assignment_type,role:a.role}))};}
 export function validatePlan(g:Campaign,p:Personnel,o:Operations,c:any,command:any,logistics?:Logistics,intelligence?:Intelligence){
  assert(c?.status==='accepted','CONTRACT_NOT_ACCEPTED','Aceite o contrato antes de iniciar ou planejar.');assert(contractDeadline(c)>g.state.turn,'CONTRACT_EXPIRED','O prazo de mobilização terminou.');
  const squad=p.squads.find(s=>s.id===command.squadId);assert(squad,'SQUAD_NOT_FOUND','Equipe não encontrada.');
@@ -98,13 +108,40 @@ export function validatePlan(g:Campaign,p:Personnel,o:Operations,c:any,command:a
  const deputy=command.deputyId===undefined?squad.deputy_id:command.deputyId;assert(!deputy||(apt(deputy)&&deputy!==leader),'INVALID_DEPUTY','Substituto deve estar presente e ser diferente do líder.');
  const cost=ids.length*config.mobilizationPerOperatorCents;assert(g.state.cashCents>=cost,'INSUFFICIENT_CASH','Caixa insuficiente para mobilização.');
  assert(!command.vehicleId||logistics,'VEHICLE_UNAVAILABLE','Veículo indisponível para a missão.');
- const equipment=logistics?equipmentPlan(logistics,c.type,command.equipmentIds??[],command.vehicleId):null;
- const operatorCapacity=transportOperatorCapacity(equipment?.vehicle?.catalog_id);
+ const objective:ReturnObjective|null=JSON.parse(c.intel_json).returnObjective??null;
+ assert(!objective||logistics,'RETURN_LOGISTICS_REQUIRED','Abra a Sede para preparar os kits e o transporte de retorno.');
+ const equipment=logistics?equipmentPlan(logistics,c.type,command.equipmentIds??[],command.vehicleId,objective):null;
+ const clientVehicle=clientReturnVehicle(objective);
+ const operatorCapacity=transportOperatorCapacity(equipment?.vehicle?.catalog_id??clientVehicle?.id);
  if(equipment?.vehicle){
   assert(ids.length<=operatorCapacity,'TRANSPORT_CAPACITY','O veículo selecionado comporta até '+operatorCapacity+' operadores.');
  }
+ let returnPlan:ReturnPlan|null=null;
+ if(objective&&equipment){
+  const vehicle=equipment.vehicle;
+  const transport=vehicle?vehicleType(vehicle.catalog_id)!.type:clientVehicle?.type??'foot';
+  const capacity=returnCapacity(objective,transport,ids.length,equipment.load,operatorCapacity,equipment.loadCapacity);
+  if(objective.kind==='cargo'&&objective.escortCarrier){
+   assert(capacity.compatible,'ESCORT_TRANSPORT_REQUIRED','A escolta exige um meio de transporte admitido: '+objective.modes.map(mode=>transportModeLabels[mode]).join(', ')+'.');
+   assert(capacity.load.free>=0,'DEPARTURE_LOAD','A partida exige '+(capacity.load.used+capacity.load.reserved)+' unidades de carga. O limite é '+capacity.load.limit+'.');
+  }
+  else{
+   const access=objective.kind==='survey'?'O levantamento exige acesso por: ':'Use um meio de transporte admitido para o retorno: ';
+   assert(capacity.compatible,objective.kind==='survey'?'SURVEY_ACCESS_REQUIRED':'RETURN_TRANSPORT_REQUIRED',access+objective.modes.map(mode=>transportModeLabels[mode]).join(', ')+'.');
+   assert(capacity.load.free>=0,'RETURN_LOAD','O retorno exige '+(capacity.load.used+capacity.load.reserved)+' unidades de carga. O limite é '+capacity.load.limit+'.');
+  }
+  if(objective.kind==='survey'){
+   assert(surveySpecialistReady(objective,crew.map(op=>JSON.parse(op.profile_json))),'SURVEY_SPECIALIST_REQUIRED',
+    'Inclua um especialista em Reconhecimento com Percepção '+objective.minimumPerception+' ou superior.');
+   assert(equipment.kits.some(kit=>itemType(kit).category==='recon'&&itemType(kit).quality>=objective.minimumKitQuality),'SURVEY_KIT_REQUIRED',
+    'Selecione um kit de Reconhecimento '+['I','II','III'][objective.minimumKitQuality-1]+' ou superior.');
+  }
+  assert(capacity.seats.free>=0,'RETURN_SEATS','O retorno exige '+(capacity.seats.used+capacity.seats.reserved)+' lugares. O limite é '+capacity.seats.limit+'.');
+  returnPlan={objective,vehicleId:vehicle?.id??null,transport,capacity};
+ }
+ const coverage=securityCoverageFromIntel(c.intel_json);
  const knowledge=intelligence?dossier(intelligence,'contract',c.id,g.state.turn):null;
- return {intelligence:knowledge,intelligenceAdvice:knowledge?(knowledge.topics.risk.stale||knowledge.topics.risk.conflicting?'Informação obsoleta ou conflitante: considere análise, reconhecimento e diretrizes cautelosas.':knowledge.topics.risk.estimate?.max>60?'Exposição estimada elevada: revise especialistas, kits e política de retirada.':'Compare as fontes e a validade antes de enviar a equipe.'):'',equipmentIds:equipment?.kits.map(k=>k.id)??[],vehicleId:equipment?.vehicle?.id??null,load:equipment?.load??0,loadCapacity:equipment?.loadCapacity??0,operatorCapacity,squadId:squad.id,leaderId:leader,deputyId:deputy??null,directives:command.directives??JSON.parse(squad.directives_json),operatorIds:ids,mobilizationCents:cost,advanceCents:Math.round(c.reward_cents*config.advanceRate),maxTurns:config.maxMissionTurns,cashBeforeCents:g.state.cashCents,cashAfterCents:g.state.cashCents-cost+Math.round(c.reward_cents*config.advanceRate),requiredEquipment:equipment?.requiredEquipment??[]};
+ return {intelligence:knowledge,intelligenceAdvice:knowledge?(knowledge.topics.risk.stale||knowledge.topics.risk.conflicting?'Informação obsoleta ou conflitante: considere análise, reconhecimento e diretrizes cautelosas.':knowledge.topics.risk.estimate?.max>60?'Exposição estimada elevada: revise especialistas, kits e política de retirada.':'Compare as fontes e a validade antes de enviar a equipe.'):'',equipmentIds:equipment?.kits.map(k=>k.id)??[],vehicleId:equipment?.vehicle?.id??null,load:equipment?.load??0,loadCapacity:equipment?.loadCapacity??0,operatorCapacity,squadId:squad.id,leaderId:leader,deputyId:deputy??null,directives:command.directives??JSON.parse(squad.directives_json),operatorIds:ids,mobilizationCents:cost,advanceCents:Math.round(c.reward_cents*config.advanceRate),maxTurns:config.maxMissionTurns+extraSecurityTurns(coverage),securityCoverage:coverage,cashBeforeCents:g.state.cashCents,cashAfterCents:g.state.cashCents-cost+Math.round(c.reward_cents*config.advanceRate),requiredEquipment:equipment?.requiredEquipment??[],returnPlan};
 }
 export async function operationAction(db:Database,id:string,owner:string,kind:string,target:string,command:any,digest:Digest){
  await ensureOperations(db,id,owner,digest);const payload=JSON.stringify({kind,target,command});
@@ -121,8 +158,8 @@ export async function operationAction(db:Database,id:string,owner:string,kind:st
    if(kind==='cancel'){assert(c.status==='accepted','NOT_CANCELLABLE','Somente contratos aceitos e não iniciados podem ser cancelados.');c.status='cancelled';}
    if(kind==='start'){
     const plan=validatePlan(g,p,o,c,command,logistics,intelligence);missionId='mission-'+command.requestId;
-    o.missions.push({id:missionId,contract_id:c.id,squad_id:plan.squadId,leader_id:plan.leaderId,deputy_id:plan.deputyId,directives_json:JSON.stringify(plan.directives),status:'active',started_turn:g.state.turn,ended_turn:null,stage_index:0,stage_due_turn:g.state.turn+1,delays:0,success_points:0,completed_stages:0,advance_cents:plan.advanceCents,paid_cents:plan.advanceCents});
-    for(const operatorId of plan.operatorIds){const op=p.operators.find(o=>o.id===operatorId);o.assignments.push({mission_id:missionId,operator_id:operatorId,assignment_type:command.reinforcementIds.includes(operatorId)?'reinforcement':'permanent',role:operatorId===plan.leaderId?'leader':operatorId===plan.deputyId?'deputy':'member',snapshot_json:JSON.stringify({...JSON.parse(op.profile_json),health:op.health,fatigue:op.fatigue,morale:op.morale,loyalty:op.loyalty})});p.reservations.push({operator_id:operatorId,kind:'mission',source_id:missionId,start_turn:g.state.turn,end_turn:g.state.turn+config.maxMissionTurns});}
+    o.missions.push({id:missionId,contract_id:c.id,squad_id:plan.squadId,leader_id:plan.leaderId,deputy_id:plan.deputyId,directives_json:JSON.stringify(plan.directives),status:'active',started_turn:g.state.turn,ended_turn:null,stage_index:0,stage_due_turn:g.state.turn+1,delays:0,success_points:0,completed_stages:0,advance_cents:plan.advanceCents,paid_cents:plan.advanceCents,return_plan_json:plan.returnPlan?JSON.stringify(plan.returnPlan):null});
+    for(const operatorId of plan.operatorIds){const op=p.operators.find(o=>o.id===operatorId);o.assignments.push({mission_id:missionId,operator_id:operatorId,assignment_type:command.reinforcementIds.includes(operatorId)?'reinforcement':'permanent',role:operatorId===plan.leaderId?'leader':operatorId===plan.deputyId?'deputy':'member',snapshot_json:JSON.stringify({...JSON.parse(op.profile_json),health:op.health,fatigue:op.fatigue,morale:op.morale,loyalty:op.loyalty})});p.reservations.push({operator_id:operatorId,kind:'mission',source_id:missionId,start_turn:g.state.turn,end_turn:g.state.turn+plan.maxTurns});}
     if(logistics)for(const kitId of plan.equipmentIds){const k=logistics.equipment.find(k=>k.id===kitId)!;logistics.assignments.push({mission_id:missionId,equipment_id:k.id,snapshot_json:JSON.stringify({catalogId:k.catalog_id,condition:k.condition,supplies:k.supplies}),status:'assigned',returned_turn:null});k.status='reserved';k.mission_id=missionId;}
     const vehicle=logistics?.vehicles.find(item=>item.id===plan.vehicleId);
     if(vehicle)vehicle.mission_id=missionId;
@@ -147,7 +184,7 @@ export async function operationsView(db:Database,g:Campaign){
  const recentMissions='SELECT id FROM online_missions WHERE game_id=? ORDER BY started_turn DESC,rowid DESC LIMIT 30';
  const rows=await db.batch([
   db.prepare(`${contractViewSelect} WHERE c.game_id=? ${contractBoardFilter}`).bind(g.id),
-  db.prepare('SELECT m.*,c.title AS contract_title,c.type AS contract_type,c.region_id AS contract_region_id FROM online_missions m LEFT JOIN online_contracts c ON c.game_id=m.game_id AND c.id=m.contract_id WHERE m.game_id=? ORDER BY m.started_turn DESC,m.rowid DESC LIMIT 30').bind(g.id),
+  db.prepare('SELECT m.*,c.title AS contract_title,c.type AS contract_type,c.region_id AS contract_region_id,c.intel_json AS contract_intel_json FROM online_missions m LEFT JOIN online_contracts c ON c.game_id=m.game_id AND c.id=m.contract_id WHERE m.game_id=? ORDER BY m.started_turn DESC,m.rowid DESC LIMIT 30').bind(g.id),
   db.prepare("SELECT * FROM online_decisions WHERE game_id=? AND status='pending' ORDER BY expires_turn,id LIMIT 30").bind(g.id),
   db.prepare(`SELECT a.* FROM online_mission_assignments a WHERE a.game_id=? AND a.mission_id IN(${recentMissions}) ORDER BY operator_id`).bind(g.id,g.id),
   db.prepare(`WITH recent_reports AS (
@@ -165,6 +202,7 @@ export async function operationsView(db:Database,g:Campaign){
   updates.push({id:row.id,turn:row.turn,...JSON.parse(row.summary_json)});
   updatesByMission.set(row.mission_id,updates);
  }
+ const missions=rows[1].results.map(m=>({...missionProjection(m,rows[3].results),recentReports:updatesByMission.get(m.id)??[]}));
  const logistics=g.logisticsInitialized?await readLogistics(db,g.id):undefined,intelligence=g.intelligenceInitialized?await readIntelligence(db,g):undefined;const logisticsData=logistics?logisticsView(g,logistics):null;
- return {logistics:logisticsData,stateVersion:g.stateVersion,currentTurn:g.state.turn,capacity:logistics?moduleCapacity(logistics,'operations'):config.capacity,contracts:rows[0].results.map(c=>contractProjection(c,!!logistics,intelligence?dossier(intelligence,'contract',c.id,g.state.turn):undefined)),missions:rows[1].results.map(m=>({...missionProjection(m,rows[3].results),recentReports:updatesByMission.get(m.id)??[]})),decisions:rows[2].results.map(decisionProjection),logisticsNote:logistics?'Selecione kits obrigatórios, em condição e suprimentos suficientes. Reserva somente ao iniciar.':'Abra Sede e logística para ativar equipamentos e infraestrutura nesta campanha.'};
+ return {logistics:logisticsData,stateVersion:g.stateVersion,currentTurn:g.state.turn,capacity:logistics?moduleCapacity(logistics,'operations'):config.capacity,contracts:rows[0].results.map(c=>contractProjection(c,!!logistics,intelligence?dossier(intelligence,'contract',c.id,g.state.turn):undefined)),missions,decisions:rows[2].results.map(d=>decisionProjection(d,missions.find(m=>m.id===d.mission_id)?.returnPlan)),logisticsNote:logistics?'Selecione kits obrigatórios, em condição e suprimentos suficientes. Reserva somente ao iniciar.':'Abra Sede e logística para ativar equipamentos e infraestrutura nesta campanha.'};
 }

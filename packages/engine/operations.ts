@@ -1,3 +1,5 @@
+import {securityCoverageOffer,securityCoverageFromIntel,coveredSecurityTurns,extraSecurityTurns} from './security-coverage.ts';
+import {contractReturnScope,type ReturnPlan} from './return-transport.ts';
 import {operationStage} from './operation-stages.ts';
 import {catalog,contractContent,reportNarrative} from './content.ts';
 import {NORMAL_V1,reward,probability,type DifficultyProfile} from './difficulty.ts';
@@ -15,6 +17,7 @@ export interface Operations {contracts:any[];missions:any[];assignments:any[];de
 export const liveStatuses=['active','awaiting_decision','returning'];
 export const emptyOperations=():Operations=>({contracts:[],missions:[],assignments:[],decisions:[]});
 const clamp=(v:number)=>Math.max(0,Math.min(100,v));
+const operationMinimumSuccess=(stageCount:number)=>Math.ceil(config.minimumSuccessPoints*stageCount/config.stages.length);
 export const evacuationDecision={
  title:'Atraso no transporte',
  description:'Parte da evacuação foi concluída. O transporte para concluir o restante sofreu atraso.',
@@ -35,26 +38,39 @@ export const isShockDecision=(decision:any)=>decision?.id?.startsWith('shock-dec
 export function isEvacuationDecision(decision:any){return decision?.fallback_action==='complete_partial';}
 export async function offers(seed:string,week:number,digest:Digest,difficultyProfile:DifficultyProfile=NORMAL_V1){return Promise.all(config.templates.map(async(t,i)=>{
  const h=await digest([seed,config.version,'offers',week,t.type]);const n=(o:number,m:number)=>parseInt(h.slice(o,o+4),16)%m;
- const country=countries[n(0,countries.length)],difficulty=t.baseDifficulty+n(4,11),risk=t.baseRisk+n(8,11);
- const content=contractContent(t.type,'contract-'+h.slice(0,24),country.name,organizations.find(o=>o.id==='gov-'+country.id)!.name,'commercial');
+ const scope=contractReturnScope(t.type,week);
+ const security=securityCoverageOffer(t.type,week);
+ const country=countries[n(0,countries.length)],difficulty=clamp(t.baseDifficulty+n(4,11)+(scope?.difficulty??0)),risk=t.baseRisk+n(8,11);
+ const content=contractContent(t.type,'contract-'+h.slice(0,24),country.name,organizations.find(o=>o.id==='gov-'+country.id)!.name,'commercial',scope?.objective);
  const estimate=(v:number,offset:number)=>{const center=clamp(v+n(offset,15)-7);return {min:Math.max(1,center-12),max:Math.min(100,center+12)}};
- return {id:'contract-'+h.slice(0,24),type:t.type,title:content.title,region_id:country.id,client_id:'gov-'+country.id,source:'commercial',origin_event_id:null,offered_turn:week*rules.turnsPerMonth,expires_turn:(week+1)*rules.turnsPerMonth,difficulty,risk,intel_json:JSON.stringify({estimatedDifficulty:estimate(difficulty,16),estimatedRisk:estimate(risk,20),confidence:45,source:'Contratante',collectedTurn:week*rules.turnsPerMonth,narrative:content}),reward_cents:reward(t.rewardCents+n(24,1001)*100,difficultyProfile),minimum_operators:2,status:'available'};
+ return {id:'contract-'+h.slice(0,24),type:t.type,title:content.title,region_id:country.id,client_id:'gov-'+country.id,source:'commercial',origin_event_id:null,offered_turn:week*rules.turnsPerMonth,expires_turn:(week+1)*rules.turnsPerMonth,difficulty,risk,intel_json:JSON.stringify({estimatedDifficulty:estimate(difficulty,16),estimatedRisk:estimate(risk,20),confidence:45,source:'Contratante',collectedTurn:week*rules.turnsPerMonth,narrative:content,returnObjective:scope?.objective,securityCoverage:security?.coverage}),reward_cents:reward(t.rewardCents+n(24,1001)*100+(scope?.premiumCents??0)+(security?.premiumCents??0),difficultyProfile),minimum_operators:security?.coverage.minimumOperators??2,status:'available'};
 }));}
 export function opsCanonical(o:Operations){const current={...o,missions:o.missions.filter(m=>liveStatuses.includes(m.status))};return Object.fromEntries(Object.entries(current).map(([k,rows])=>[k,[...rows].sort((a:any,b:any)=>JSON.stringify(a).localeCompare(JSON.stringify(b),'en'))]));}
 export async function operationsTurn(original:Operations,personnel:Personnel,turn:number,cash:number,reputation:number,seed:string,digest:Digest,logistics?:Logistics,intelligence?:Intelligence,difficultyProfile:DifficultyProfile=NORMAL_V1){
  const o:Operations=structuredClone(original),p:Personnel=structuredClone(personnel),ledger:any[]=[],reports:any[]=[],events:any[]=[],history:any[]=[];let critical=false;
  const event=(type:string,title:string,description:string,important=false)=>events.push({type,title,description,important});
  const report=(m:any,outcome:string,title:string,description:string,audit:any={},extra:any={})=>reports.push({id:m.id+':'+turn+':'+reports.length,mission_id:m.id,turn,summary_json:JSON.stringify({catalogVersion:catalog.version,outcome,title,description,stageIndex:m.stage_index,...extra}),audit_json:JSON.stringify(audit)});
- function finish(m:any,status:string,earlyPartial=false){
+ function finish(m:any,status:string,earlyPartial=false,returnFailure?:string,passengersReturned?:number){
+  const returnPlan:ReturnPlan|null=m.return_plan_json?JSON.parse(m.return_plan_json):null;
   if(logistics){
    returnEquipment(logistics,m.id,turn);
    const vehicle=logistics.vehicles.find(item=>item.mission_id===m.id);
    if(vehicle)vehicle.mission_id=null;
   }
   const c=o.contracts.find(c=>c.id===m.contract_id);m.status=status;m.ended_turn=turn;c.status=status==='completed'?'completed':status==='withdrawn'?'withdrawn':'failed';
+  const coverage=securityCoverageFromIntel(c.intel_json);
+  const totalStages=config.stages.length+extraSecurityTurns(coverage);
+  const coverageResult=coverage?{required:coverage.turns,completed:coveredSecurityTurns(coverage,m.completed_stages)}:undefined;
   let payment=0,delta=config.failureReputation;
   if(status==='completed'){
-   const total=Math.round(c.reward_cents*Math.max(config.minimumCompletionFactor,Math.min(earlyPartial?config.evacuationPartialMaximum:1,m.success_points/(config.stages.length*2))));payment=total-m.advance_cents;m.paid_cents=total;delta=config.successReputation;
+   const score=m.success_points/(totalStages*2);
+   const factor=passengersReturned!==undefined&&returnPlan?.objective.kind==='passengers'
+    ? Math.min(score,passengersReturned/returnPlan.objective.people)
+    : Math.max(config.minimumCompletionFactor,Math.min(earlyPartial?config.evacuationPartialMaximum:1,score));
+   const surveyFactor=returnPlan?.objective.kind==='survey'
+    ? (returnPlan.surveyedSites??0)/returnPlan.objective.sites
+    : 1;
+   const total=Math.round(c.reward_cents*Math.min(factor,surveyFactor));payment=total-m.advance_cents;m.paid_cents=total;delta=config.successReputation;
    ledger.push({sourceId:'mission:'+m.id+':completion',entryType:'mission_completion',turn,amountCents:payment});
   }else {payment=-m.advance_cents;m.paid_cents=0;if(payment)ledger.push({sourceId:'mission:'+m.id+':refund',entryType:'advance_refund',turn,amountCents:payment});}
   cash+=payment;
@@ -90,8 +106,13 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
    operatorId:op.id,name:JSON.parse(op.profile_json).name,availability:availability(p,op,turn),
    health:op.health,injurySeverity:injurySeverity(op.health),fatigue:op.fatigue,morale:op.morale,shakenTurns:shockTurnsRemaining(JSON.parse(op.profile_json),turn),
   }));
+  const objective=returnPlan?.objective;
+  const returned=objective?.kind==='passengers'?passengersReturned??(status==='completed'?objective.people:returnPlan?.passengersArrived??0):undefined;
+  const surveyedSites=objective?.kind==='survey'?(status==='completed'?returnPlan?.surveyedSites??0:0):undefined;
+  const delivered=status==='completed'&&!earlyPartial&&(objective?.kind!=='survey'||surveyedSites===objective.sites);
+  const returnObjective=objective?{...objective,delivered,returned,surveyedSites}:undefined;
   const shockWithdrawal=o.decisions.some(d=>d.mission_id===m.id&&isShockDecision(d)&&d.chosen_action==='withdraw'&&d.status==='resolved');
-  report(m,status,earlyPartial?'Missão encerrada com sucesso parcial':status==='completed'?'Missão concluída':status==='withdrawn'?'Retirada concluída':'Missão fracassada',earlyPartial?'A equipe encerrou a evacuação com parte do objetivo cumprida.':reportNarrative(status,[m.id,turn,'final']),{}, {earlyPartial,successPoints:m.success_points,requiredSuccessPoints:config.minimumSuccessPoints,maximumSuccessPoints:config.stages.length*2,rewardCents:c.reward_cents,paymentCents:payment,reputationDelta:reputation-previousReputation,reputationAfter:reputation,totalPaidCents:m.paid_cents,advanceCents:m.advance_cents,crewAtReturn,evacuationChoice,shockWithdrawal,promotions:promotions.length?promotions:undefined});
+  report(m,status,earlyPartial?'Missão encerrada com sucesso parcial':status==='completed'?'Missão concluída':status==='withdrawn'?'Retirada concluída':'Missão fracassada',earlyPartial?'A equipe encerrou a evacuação com parte do objetivo cumprida.':reportNarrative(status,[m.id,turn,'final']),{}, {earlyPartial,successPoints:m.success_points,requiredSuccessPoints:operationMinimumSuccess(totalStages),maximumSuccessPoints:totalStages*2,coverage:coverageResult,rewardCents:c.reward_cents,paymentCents:payment,reputationDelta:reputation-previousReputation,reputationAfter:reputation,totalPaidCents:m.paid_cents,advanceCents:m.advance_cents,crewAtReturn,evacuationChoice,shockWithdrawal,returnObjective,returnFailure,promotions:promotions.length?promotions:undefined});
   event('mission_'+status,status==='completed'?'Missão concluída':status==='withdrawn'?'Equipe retornou':'Missão fracassada',c.title+' · consulte o relatório.',true);
  }
  for(const c of o.contracts)if(['available','accepted'].includes(c.status)&&contractDeadline(c)<=turn){const accepted=c.status==='accepted';c.status='expired';event('contract_expired',accepted?'Prazo de mobilização encerrado':'Oferta expirada',c.title);}
@@ -99,6 +120,7 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
   if(!liveStatuses.includes(m.status))continue;
   if(m.status==='returning'){if(m.stage_due_turn<=turn)finish(m,'withdrawn');continue;}
   const c=o.contracts.find(c=>c.id===m.contract_id),crew=o.assignments.filter(a=>a.mission_id===m.id),directives=JSON.parse(m.directives_json);
+  const coverage=securityCoverageFromIntel(c.intel_json);
   const operators=crew.map(a=>({assignment:a,op:p.operators.find(o=>o.id===a.operator_id)}));
   const apt=(id:string)=>operators.some(({op})=>op?.id===id&&injurySeverity(op.health)!=='serious'&&op.fatigue<config.maximumMissionFatigue&&employment(p,id,turn));
   if(!apt(m.leader_id)&&m.deputy_id&&apt(m.deputy_id)){
@@ -116,13 +138,33 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
    m.status='active';m.stage_due_turn=turn;
   }
   if(m.stage_due_turn>turn)continue;
-  if(decision?.chosen_action==='complete_partial'){finish(m,'completed',true);continue;}
+  const returnPlan:ReturnPlan|null=m.return_plan_json?JSON.parse(m.return_plan_json):null;
+  const objective=returnPlan?.objective;
+  if(decision?.chosen_action==='complete_partial'){
+   finish(m,'completed',true,undefined,returnPlan?.passengersArrived);
+   continue;
+  }
+  if(!decision&&c.type==='extraction'&&returnPlan?.secured&&objective?.kind==='passengers'
+   &&objective.clientVehicleCatalogId&&m.stage_index===config.stages.length-1){
+   const delayRoll=await digest([seed,config.version,m.id,'client-transport-delay']);
+   if(parseInt(delayRoll.slice(0,8),16)/0x100000000<config.clientTransportDelayChance){
+    const returned=Math.floor(objective.people/2);
+    returnPlan.passengersArrived=returned;
+    m.return_plan_json=JSON.stringify(returnPlan);
+    o.decisions.push({id:'decision-'+m.id+'-'+m.stage_index,mission_id:m.id,stage_index:m.stage_index,
+     created_turn:turn,expires_turn:turn+config.decisionTurns,fallback_action:'complete_partial',chosen_action:null,resolved_turn:null,status:'pending'});
+    m.status='awaiting_decision';critical=true;
+    event('critical_decision','Atraso no transporte',c.title+' · decida se a equipe aguarda o transporte do cliente.',true);
+    report(m,'decision',evacuationDecision.title,`${returned} de ${objective.people} pessoas já chegaram ao destino. O transporte do cliente destinado ao restante do grupo atrasou.`);
+    continue;
+   }
+  }
   const knowledge=intelligence?.snapshots.some(s=>s.mission_id===m.id)?perceivedRisk(intelligence,c.id,turn):null;
   const evaluatedRisk=knowledge?.evaluation??c.risk,decisionRisk=knowledge?.threshold??c.risk;
   const underPressure=m.stage_index===2||c.risk>=config.shockPressureRisk;
   const fitCrew=operators.filter(({op})=>injurySeverity(op.health)!=='serious');
   const shakenCrew=fitCrew.map(({op})=>shockTurnsRemaining(JSON.parse(op.profile_json),turn)).filter(turns=>turns>0);
-  const transportDelay=c.type==='extraction'&&m.success_points>=2;
+  const transportDelay=c.type==='extraction'&&!returnPlan&&m.success_points>=2;
   const transportDecisionDue=m.stage_index===2&&transportDelay;
   const needsShockDecision=underPressure&&shakenCrew.length>0&&shakenCrew.length*2>=fitCrew.length;
   const lastShockTurn=turn+Math.max(0,...shakenCrew)-config.shockTurns;
@@ -226,7 +268,9 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
    if(outcome==='success')outcome='complication';
   }
   const stage=operationStage(c.type,m.stage_index);
-   const name=stage?.name??config.stages[m.stage_index];
+  const covering=coverage&&(m.stage_index===1||m.stage_index===2);
+  const coverageDay=covering?coveredSecurityTurns(coverage,m.completed_stages)+1:null;
+  const name=coverage&&coverageDay?'Cobertura do posto · '+coverageDay+'/'+coverage.turns:stage?.name??config.stages[m.stage_index];
    const factors: [string,number][]=[
     ['condition',conditionImpact],['leadership',leadershipImpact],['familiarity',familiarityImpact],
     ['approach',action.capacity],['equipment',equipment.capacity],
@@ -238,8 +282,34 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
   report(m,outcome,name+' · '+({success:'sucesso',partial:'resultado parcial',delay:'atraso',failure:'falha',complication:'complicação'}[outcome]),action.label+'. '+reportNarrative(outcome==='complication'?'success':outcome,[m.id,turn,m.stage_index,m.delays],name)+(complication&&!injury?' A equipe passou pela complicação sem novos ferimentos.':'')+(isShockDecision(decision)?' A equipe continuou com cautela após o abalo.':''),{capacity,difficulty:c.difficulty,risk:c.risk,draw,complicationDraw,utility:action.utility},{stageDescription:stage?.description,injury,shock,decisiveFactor,assessment,equipment:equipment.used,...(transport?{transport}:{}),conditions:specialists.map(({op,profile,previousFatigue})=>({operatorId:op.id,name:profile.name,health:op.health,fatigue:op.fatigue,fatigueGained:op.fatigue-previousFatigue,morale:op.morale}))});
   event('mission_stage','Etapa processada · '+name,c.title+' · relatório disponível.');
   if(outcome==='delay'){m.delays++;m.stage_due_turn=turn+1;continue;}
-  m.success_points+=outcome==='success'||outcome==='complication'?2:outcome==='partial'?1:0;m.completed_stages++;m.stage_index++;m.stage_due_turn=turn+1;
-  if(m.stage_index>=config.stages.length)finish(m,m.success_points>=config.minimumSuccessPoints?'completed':'failed');
+  const resolvedStage=m.stage_index;
+  m.success_points+=outcome==='success'||outcome==='complication'?2:outcome==='partial'?1:0;m.completed_stages++;
+  m.stage_due_turn=turn+1;
+  if(resolvedStage===2&&coverage&&coveredSecurityTurns(coverage,m.completed_stages)<coverage.turns)continue;
+  m.stage_index++;
+  const objectiveProgress=outcome!=='failure';
+  if(returnPlan&&config.stages[resolvedStage]==='Execução'){
+   if(objective?.kind==='survey'){
+    returnPlan.surveyedSites=outcome==='failure'?0:outcome==='partial'?Math.ceil(objective.sites/2):objective.sites;
+   }
+   returnPlan.secured=objectiveProgress;
+   m.return_plan_json=JSON.stringify(returnPlan);
+  }
+  if(m.stage_index>=config.stages.length){
+   let returnFailure:string|undefined;
+   if(returnPlan){
+    if(!returnPlan.secured)returnFailure=objective?.kind==='survey'
+     ? 'A equipe não conseguiu coletar dados de nenhum local.'
+     : 'A equipe não conseguiu garantir o objetivo na etapa de execução.';
+    else if(!objectiveProgress)returnFailure=objective?.kind==='cargo'&&objective.escortCarrier
+     ? 'O destinatário não confirmou a entrega da carga.'
+     : objective?.kind==='survey'?'O relatório do levantamento não foi entregue.':'A equipe não conseguiu concluir o retorno com o objetivo.';
+    else if(returnPlan.vehicleId&&!transport)returnFailure=objective?.kind==='cargo'&&objective.escortCarrier
+     ? 'O veículo da companhia ficou indisponível antes de chegar ao destino.'
+     : 'O transporte reservado ficou indisponível para a volta com o objetivo.';
+   }
+   finish(m,!returnFailure&&m.success_points>=operationMinimumSuccess(config.stages.length+extraSecurityTurns(coverage))?'completed':'failed',false,returnFailure);
+  }
  }
  if(turn%rules.turnsPerMonth===0){const generated=await offers(seed,turn/rules.turnsPerMonth,digest,difficultyProfile);o.contracts.push(...generated.filter(c=>!o.contracts.some(old=>old.id===c.id)));event('contracts_refreshed','Novos contratos comerciais','O catálogo mensal foi renovado.');}
  return {operations:o,personnel:p,cash,reputation,ledger,reports,events,history,critical};
