@@ -1,4 +1,5 @@
 import {it,expect} from 'vitest';
+import {offers} from '../packages/engine/operations.ts';
 import {setupImmediate as setup,setup as setupQueued} from './online-helpers.ts';
 import {seedLogistics,stageEquipment,transportLoadCapacity,facilitiesFinance,config,catalog,missionLoad} from '../packages/engine/logistics.ts';
 it('logística: agendamento reserva a vaga do Depósito até a conclusão ou remoção da ordem',async()=>{
@@ -254,4 +255,100 @@ it('o avanço inicia serviços automáticos com caixa e vagas e contabiliza cada
   expect((await view()).garage.fleet[1]).toMatchObject({status:'available',condition:100});
   expect((await s.call(path)).data.cashCents).toBe(12000);
  }finally{s.db.close();}
+});
+
+it('ofertas maiores publicam capacidade e pagam mais antes de escolher o transporte',async()=>{
+ const fixed=async()=> '0'.repeat(64);
+ const months=await Promise.all([0,1,2,3].map(month=>offers('return-capacity',month,fixed)));
+ const recoveries=months.slice(0,3).map(month=>month.find(offer=>offer.type==='recovery')!);
+ expect(recoveries.map(offer=>JSON.parse(offer.intel_json).returnObjective.units)).toEqual([2,14,19]);
+ expect(recoveries[1].reward_cents).toBeGreaterThan(recoveries[0].reward_cents);
+ expect(recoveries[2].difficulty).toBeGreaterThan(recoveries[1].difficulty);
+ expect(months.map(month=>JSON.parse(month.find(offer=>offer.type==='rescue')!.intel_json).returnObjective.modes))
+  .toEqual([['car','helicopter'],['helicopter'],['airplane'],['helicopter','airplane']]);
+});
+
+it('recuperação leve pode usar exatamente a capacidade a pé',async()=>{
+ const s=await fixture();
+ try{
+  const formation=await crew(s);
+  expect((await s.action('/equipment/purchases','buy',{catalogId:'technical-1',quantity:1})).status).toBe(201);
+  await s.advance(4,'delivery');
+  const [kit]=(await s.view()).inventory;
+  const offer=(await s.call(s.path+'/contracts')).data.find((c:any)=>c.type==='recovery');
+  const route='/contracts/'+offer.id;
+  expect((await s.action(route+'/accept','accept')).status).toBe(200);
+  const preview=await s.call(s.path+route+'/plan',{...formation.plan,equipmentIds:[kit.id]});
+  expect(preview.data.returnPlan).toMatchObject({
+   transport:'foot',capacity:{load:{used:2,reserved:2,limit:4,free:0}},
+  });
+ }finally{s.db.close()}
+});
+
+it.each([true,false])('recuperação pesada reserva carga e só paga com objetivo entregue (%s)',async delivered=>{
+ const s=await fixture();
+ try{
+  const formation=await crew(s);
+  s.db.prepare("UPDATE online_hq_modules SET level=3 WHERE type='garage'").run();
+  expect((await s.action('/garage/purchases','pickup',{catalogId:'car-1'})).status).toBe(201);
+  expect((await s.action('/garage/purchases','suv',{catalogId:'car-3'})).status).toBe(201);
+  expect((await s.action('/equipment/purchases','buy',{catalogId:'technical-2',quantity:1})).status).toBe(201);
+  await s.advance(4,'delivery');
+  const [kit]=(await s.view()).inventory;
+  const offer=(await s.call(s.path+'/contracts')).data.find((c:any)=>c.type==='recovery');
+  expect(offer.returnObjective).toMatchObject({kind:'cargo',units:2,modes:['foot','car','airplane']});
+  s.db.prepare("UPDATE online_contracts SET difficulty=1,risk=1,intel_json=json_set(intel_json,'$.returnObjective',json(?)) WHERE id=?")
+   .run(JSON.stringify({kind:'cargo',name:'Gerador industrial',units:14,modes:['car','airplane']}),offer.id);
+  const route='/contracts/'+offer.id;
+  expect((await s.action(route+'/accept','accept')).status).toBe(200);
+  const plan={...formation.plan,equipmentIds:[kit.id]};
+  expect((await s.call(s.path+route+'/plan',plan)).data.code).toBe('RETURN_TRANSPORT_REQUIRED');
+  expect((await s.call(s.path+route+'/plan',{...plan,vehicleId:'vehicle-pickup'})).data.code).toBe('RETURN_LOAD');
+  expect((await s.action(route+'/start','failed-start',{...plan,vehicleId:'vehicle-pickup'})).data.code).toBe('RETURN_LOAD');
+  const command={...plan,vehicleId:'vehicle-suv'};
+  const preview=await s.call(s.path+route+'/plan',command);
+  expect(preview.data.returnPlan.capacity.load).toEqual({used:3,reserved:14,limit:18,free:1});
+  const started=await s.action(route+'/start','start',command);
+  expect(started.status).toBe(201);
+  const missionRoute='/missions/'+started.data.missionId;
+  expect((await s.call(s.path+missionRoute)).data.returnPlan).toEqual(preview.data.returnPlan);
+  await s.advance(3,'execute');
+  if(!delivered)s.db.prepare("UPDATE online_vehicles SET condition=0 WHERE id='vehicle-suv'").run();
+  await s.advance(1,'return');
+  const reports=(await s.call(s.path+missionRoute+'/reports')).data;
+  expect(reports.at(-1)).toMatchObject({outcome:delivered?'completed':'failed',returnObjective:{delivered}});
+  if(!delivered)expect(reports.at(-1).totalPaidCents).toBe(0);
+ }finally{s.db.close()}
+});
+
+it('resgate conta reforços e passageiros, aceita avião na pista e registra retirada',async()=>{
+ const s=await fixture();
+ try{
+  const formation=await crew(s,4);
+  s.db.prepare("UPDATE online_hq_modules SET level=5 WHERE type='garage'").run();
+  expect((await s.action('/garage/purchases','plane',{catalogId:'airplane-3'})).status).toBe(201);
+  expect((await s.action('/garage/purchases','helicopter',{catalogId:'helicopter-3'})).status).toBe(201);
+  expect((await s.action('/equipment/purchases','buy',{catalogId:'medical-1',quantity:1})).status).toBe(201);
+  await s.advance(8,'delivery');
+  const [kit]=(await s.view()).inventory;
+  const offer=(await s.call(s.path+'/contracts')).data.find((c:any)=>c.type==='rescue');
+  s.db.prepare("UPDATE online_contracts SET intel_json=json_set(intel_json,'$.returnObjective',json(?)) WHERE id=?")
+   .run(JSON.stringify({kind:'passengers',people:5,modes:['airplane']}),offer.id);
+  const route='/contracts/'+offer.id;
+  expect((await s.action(route+'/accept','accept')).status).toBe(200);
+  const [a,b,c,d]=formation.ids;
+  const plan={...formation.plan,memberIds:[a,b],reinforcementIds:[c],equipmentIds:[kit.id],vehicleId:'vehicle-plane'};
+  expect((await s.call(s.path+route+'/plan',{...plan,vehicleId:'vehicle-helicopter'})).data.code).toBe('VEHICLE_INCOMPATIBLE');
+  expect((await s.call(s.path+route+'/plan',{...plan,reinforcementIds:[c,d]})).data.code).toBe('RETURN_SEATS');
+  const preview=await s.call(s.path+route+'/plan',plan);
+  expect(preview.data.returnPlan.capacity.seats).toEqual({used:3,reserved:5,limit:8,free:0});
+  const started=await s.action(route+'/start','start',plan);
+  expect(started.status).toBe(201);
+  const missionRoute='/missions/'+started.data.missionId;
+  expect((await s.action(missionRoute+'/withdraw','withdraw')).status).toBe(200);
+  await s.advance(1,'return');
+  expect((await s.call(s.path+missionRoute+'/reports')).data.at(-1)).toMatchObject({
+   outcome:'withdrawn',returnObjective:{kind:'passengers',people:5,delivered:false},totalPaidCents:0,
+  });
+ }finally{s.db.close()}
 });

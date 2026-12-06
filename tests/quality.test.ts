@@ -1,3 +1,6 @@
+import {supportsMission} from '../packages/engine/garage.ts';
+import {transportLoadCapacity,transportOperatorCapacity} from '../packages/engine/logistics.ts';
+import {returnCapacity} from '../packages/engine/return-transport.ts';
 import {it,expect} from 'vitest';
 import {setupImmediate as setup} from './online-helpers.ts';
 async function fixture(seed='quality-336'){
@@ -61,7 +64,18 @@ async function campaign(chunk:number){const s=await fixture();let sequence=0;con
   const carStatus=(await s.call(s.path+'/garage')).data.fleet[0];
   const vehicleId=carStatus.ready&&carStatus.condition>=65?carStatus.id:null;
   p=(await s.call(s.path+'/personnel')).data;const free=p.operators.filter((o:any)=>ids.slice(0,2).includes(o.id)&&o.availability==='available'),kits=(await s.call(s.path+'/equipment/inventory')).data.filter((k:any)=>k.ready),offers=(await s.call(s.path+'/contracts')).data.filter((c:any)=>c.status==='available');
-  const c=offers.find((c:any)=>c.requiredEquipment.every((category:string)=>kits.some((k:any)=>k.category===category)));
+  const c=offers.find((c:any)=>{
+   const selected=c.requiredEquipment.map((category:string)=>kits.find((k:any)=>k.category===category));
+   if(selected.some((kit:any)=>!kit))return false;
+   const goal=c.returnObjective;
+   const vehicle=vehicleId?carStatus:null;
+   if(vehicle&&!supportsMission(vehicle,c.type,goal))return false;
+   const load=selected.reduce((total:number,kit:any)=>total+kit.missionWeight,0);
+   const limit=transportLoadCapacity(vehicle?.catalogId);
+   if(!goal)return load<=limit;
+   const capacity=returnCapacity(goal,vehicle?.type??'foot',2,load,transportOperatorCapacity(vehicle?.catalogId),limit);
+   return capacity.compatible&&capacity.seats.free>=0&&capacity.load.free>=0;
+  });
   if(free.length===2&&c){expect((await s.action('/contracts/'+c.id+'/accept','accept-'+week)).status).toBe(200);const selected=c.requiredEquipment.map((category:string)=>kits.find((k:any)=>k.category===category).id);const start=await s.action('/contracts/'+c.id+'/start','mission-'+week,{squadId:squad,memberIds:ids.slice(0,2),reinforcementIds:[],leaderId:ids[0],deputyId:ids[1],equipmentIds:selected,vehicleId});expect(start.status).toBe(201);expect((await s.action('/intelligence/analyses','analysis-'+week,{targetType:'contract',targetId:c.id,topic:'risk'})).status).toBe(201)}
   const third=p.operators.find((o:any)=>o.id===ids[2]);if(third?.availability==='available'&&third.fatigue<30)expect((await s.action('/operators/'+third.id+'/activities','train-'+week,{type:'training',attribute:'leadership'})).status).toBe(200);
   await drive((week+1)*28);

@@ -41,3 +41,5 @@ export function missionKitEffects(inventory:MissionKit[],ids:string[],type:strin
  }))
  return {load,limit,effects}
 }
+
+export {returnCapacity,transportModeLabels} from '../../../packages/engine/return-transport.ts'

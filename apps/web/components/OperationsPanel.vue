@@ -1,4 +1,6 @@
 <script setup lang="ts">
+type ReturnObjective = import('../../../packages/engine/return-transport.ts').ReturnObjective
+type VehicleFamily = import('../../../packages/engine/garage.ts').VehicleFamily
 const {feedbackTarget,captureAction}=useActionFeedback()
 const props=defineProps<{game:any;mode:string;active?:boolean;regionId?:string;regionName?:string;cardTarget?:{id:string;report?:boolean}|null;agendaContractId?:string;ledger?:{sourceId:string;entryType:string;amountCents:number}[]}>(),emit=defineEmits(['changed','processing','clear-region','open-world','navigate','card-opened','clear-agenda-contract','follow-operation'])
 const dateAt=(turn:number|null|undefined,includeYear=false)=>formatCampaignTurn(props.game,turn,includeYear)
@@ -103,7 +105,7 @@ async function backToContracts(){
  else scrollCampaignElement(card)
  card?.querySelector<HTMLElement>('.contract-prepare')?.focus({preventScroll:true})
 }
-function stepReady(step:string){return step==='team'?readiness.value.teamIssues.length===0:step==='kits'?readiness.value.missingEquipment.length===0&&!overloaded.value&&!transportFull.value:step==='plan'?!!preview.value:false}
+function stepReady(step:string){return step==='team'?readiness.value.teamIssues.length===0:step==='kits'?readiness.value.missingEquipment.length===0&&!overloaded.value&&!transportFull.value&&returnReady.value:step==='plan'?!!preview.value:false}
 const acceptReview=ref<any>(null)
 const reviewIntel=ref(false)
 function acceptOffer(contract:any){
@@ -164,15 +166,16 @@ watch([preparationStep,readyKits,selectedContract,()=>props.active],([step,kits,
  preview.value=null
  planError.value=''
 })
-interface MissionVehicle {id:string;catalogId:string;name:string;ready:boolean;condition:number;fatigueReduction:number;missionTypes:string[]|null}
+interface MissionVehicle {id:string;catalogId:string;name:string;ready:boolean;condition:number;fatigueReduction:number;type:VehicleFamily;missionTypes:string[]|null}
 const vehicleId=ref('')
 const readyVehicles=computed(()=>(data.value.logistics?.garage?.fleet as MissionVehicle[]|undefined)?.filter(vehicle=>
  vehicle.ready&&!(data.value.pendingOrders??[]).some((order:any)=>
   (order.kind==='vehicle_maintenance'&&order.target===vehicle.id)||(order.kind==='start'&&order.command.vehicleId===vehicle.id)
  )
 )??[])
-const availableVehicles=computed(()=>readyVehicles.value.filter(vehicle=>vehicleSupportsMission(vehicle,selectedContract.value?.type??'')))
-const incompatibleVehicles=computed(()=>readyVehicles.value.filter(vehicle=>!vehicleSupportsMission(vehicle,selectedContract.value?.type??'')))
+const objective=computed<ReturnObjective|null>(()=>selectedContract.value?.returnObjective??null)
+const availableVehicles=computed(()=>readyVehicles.value.filter(vehicle=>vehicleSupportsMission(vehicle,selectedContract.value?.type??'',objective.value)))
+const incompatibleVehicles=computed(()=>readyVehicles.value.filter(vehicle=>!vehicleSupportsMission(vehicle,selectedContract.value?.type??'',objective.value)))
 const selectedVehicle=computed(()=>availableVehicles.value.find(vehicle=>vehicle.id===vehicleId.value))
 watch(availableVehicles,vehicles=>{
  if(vehicleId.value&&!vehicles.some(vehicle=>vehicle.id===vehicleId.value)){
@@ -193,6 +196,20 @@ const kitForecast=computed(()=>{
  return missionKitEffects(readyKits.value,equipmentIds.value,selectedContract.value?.type??'',specializations,selectedVehicle.value?.catalogId)
 })
 const overloaded=computed(()=>kitForecast.value.load>kitForecast.value.limit)
+const plannedReturn=computed(()=>objective.value?returnCapacity(
+ objective.value,selectedVehicle.value?.type??'foot',operatorCount.value,
+ kitForecast.value.load,operatorCapacity.value,kitForecast.value.limit,
+):null)
+const returnReady=computed(()=>{
+ const capacity=plannedReturn.value
+ return !capacity||!!data.value.logistics&&capacity.compatible&&capacity.load.free>=0&&capacity.seats.free>=0
+})
+function returnRequirement(objective:ReturnObjective){
+ const required=objective.kind==='cargo'
+  ? objective.name+' · reserve '+objective.units+' de carga'
+  : 'Reserve '+objective.people+' '+(objective.people===1?'lugar':'lugares')+' para resgatados'
+ return required+' · '+objective.modes.map(mode=>transportModeLabels[mode]).join(' / ')
+}
 const pendingStore=useState<Record<string,any>>('operation-commands',()=>({}))
 const pending=computed({get:()=>pendingStore.value[props.game.id]??null,set:(value:any)=>{pendingStore.value={...pendingStore.value,[props.game.id]:value}}})
 const locked=computed(()=>busy.value||!!pending.value),base=()=>'/api/v1/games/'+props.game.id
@@ -207,9 +224,14 @@ const progressReports=computed(()=>orderedReports.value.filter(report=>report!==
  ...report,heading:missionReportTitle(report.title),result:missionReportOutcome(report.outcome),reason:missionStageReason(report),
 })))
 const executionReport=computed(()=>progressReports.value.find(report=>report.stageIndex===2&&['success','partial','failure','complication'].includes(report.outcome)))
-const closingReason=computed(()=>closingReport.value?.shockWithdrawal?'A equipe se retirou após o abalo.':closingReport.value?missionClosingReason(
- closingReport.value,executionReport.value,progressReports.value.find(report=>report.outcome==='returning'),
-):'')
+const closingReason=computed(()=>{
+ const closing=closingReport.value
+ if(!closing)return ''
+ if(closing.shockWithdrawal)return 'A equipe se retirou após o abalo.'
+ return closing.returnFailure??missionClosingReason(
+  closing,executionReport.value,progressReports.value.find(report=>report.outcome==='returning'),
+ )
+})
 function diplomaticSummary(contract:any){
  const effect=contract?.diplomacy;
  if(!effect)return '';
@@ -355,6 +377,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
   <p>{{acceptReview.contract.offerUpdate?.summary}}</p>
   <p v-if="acceptReview.contract.offerUpdate?.analysisOutdated||acceptReview.contract.operationalReport?.stale">Sua inteligência é anterior à mudança. Você pode confirmar com a informação atual ou consultar a inteligência.</p>
   <p>Pagamento máximo · {{money(acceptReview.contract.rewardCents)}}</p>
+  <p v-if="acceptReview.contract.returnObjective">{{returnRequirement(acceptReview.contract.returnObjective)}}</p>
   <p v-if="acceptReview.version!==data.stateVersion">A partida avançou. Atualize esta revisão antes de confirmar.</p>
   <IntelligencePanel v-if="reviewIntel" compact :game="game" target-type="contract" :target-id="acceptReview.contract.id" @changed="emit('changed')" @processing="emit('processing',$event)" />
   <template #footer>
@@ -456,9 +479,9 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
      <template v-if="data.logistics">
       <label v-if="readyVehicles.length" class="personnel-label">Transporte
        <select v-model="vehicleId" :disabled="locked">
-        <option value="">A pé</option>
+        <option value="" :disabled="!!objective&&!objective.modes.includes('foot')">{{objective&&!objective.modes.includes('foot')?'Selecione um veículo':'A pé'}}</option>
         <option v-for="vehicle in availableVehicles" :key="vehicle.id" :value="vehicle.id">
-         {{vehicle.name}} · {{transportOperatorCapacity(vehicle.catalogId)}} operadores · carga {{transportLoadCapacity(vehicle.catalogId)}} · {{vehicle.condition}}%
+         {{vehicle.name}} · {{transportOperatorCapacity(vehicle.catalogId)}} lugares · carga {{transportLoadCapacity(vehicle.catalogId)}} · {{vehicle.condition}}%
         </option>
         <optgroup v-if="incompatibleVehicles.length" label="Incompatíveis com esta missão">
          <option v-for="vehicle in incompatibleVehicles" :key="vehicle.id" :value="vehicle.id" disabled>{{vehicle.name}}</option>
@@ -466,16 +489,29 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
        </select>
       </label>
       <p v-if="selectedVehicle">−{{selectedVehicle.fatigueReduction}} de fadiga na primeira e na última etapa.</p>
-      <div v-else-if="!availableVehicles.length" class="preparation-links action-row">
-       <button type="button" class="secondary" :disabled="locked" @click="leavePreparation('infrastructure','garage')">Ver Garagem · {{readyVehicles.length?'sem veículos compatíveis':'sem veículos disponíveis'}}</button>
+      <div v-if="!availableVehicles.length||!returnReady" class="preparation-links action-row">
+       <button type="button" class="secondary" :disabled="locked" @click="leavePreparation('infrastructure','garage')">Ver Garagem · {{availableVehicles.length?'ver opções de transporte':readyVehicles.length?'sem veículos compatíveis':'sem veículos disponíveis'}}</button>
       </div>
      </template>
-     <p role="status">
+     <p v-if="!objective||objective.kind==='cargo'&&plannedReturn?.compatible" role="status">
       {{selectedVehicle?'Operadores':'Operadores a pé'}} {{operatorCount}} / {{operatorCapacity}}<strong v-if="transportFull"> · Reduza a equipe ou escolha um veículo com mais vagas</strong>
      </p>
-     <p v-if="data.logistics" role="status">
+     <p v-if="data.logistics&&!objective" role="status">
       Carga {{kitForecast.load}} / {{kitForecast.limit}}<strong v-if="overloaded"> · Acima do limite</strong>
      </p>
+     <section v-if="objective&&plannedReturn" class="panel" aria-label="Capacidade de retorno">
+      <h3>Capacidade de retorno</h3>
+      <button v-if="!data.logistics" type="button" class="secondary" :disabled="locked" @click="leavePreparation('infrastructure','garage')">Abrir Garagem na Sede</button>
+      <p v-else-if="!plannedReturn.compatible">Transporte necessário · {{objective.modes.map(mode=>transportModeLabels[mode]).join(' / ')}}</p>
+      <template v-else>
+       <p role="status">Carga · {{plannedReturn.load.used}} dos kits<span v-if="plannedReturn.load.reserved"> + {{plannedReturn.load.reserved}} do objetivo</span> / {{plannedReturn.load.limit}}
+        <strong> · {{plannedReturn.load.free<0?'Faltam '+(-plannedReturn.load.free):plannedReturn.load.free+' livres'}}</strong>
+       </p>
+       <p v-if="objective.kind==='passengers'" role="status">Lugares · {{plannedReturn.seats.used}} operadores + {{plannedReturn.seats.reserved}} resgatados / {{plannedReturn.seats.limit}}
+        <strong> · {{plannedReturn.seats.free<0?'Faltam '+(-plannedReturn.seats.free):plannedReturn.seats.free+' livres'}}</strong>
+       </p>
+      </template>
+     </section>
      <fieldset v-if="readyKits.length" :disabled="locked">
       <legend>Kits aptos · efeitos estimados</legend>
       <label v-for="k in readyKits" :key="k.id" class="member-check">
@@ -522,6 +558,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     <p v-if="preview.intelligenceAdvice">{{preview.intelligenceAdvice}}</p>
     <p>{{preview.operatorIds.map(name).join(', ')}}</p>
     <p>{{selectedVehicle?.name??'A pé'}} · {{preview.operatorIds.length}} / {{preview.operatorCapacity}} operadores</p>
+    <p v-if="preview.returnPlan">Retorno · {{returnRequirement(preview.returnPlan.objective)}}. {{preview.returnPlan.capacity.load.free}} de carga livre<span v-if="preview.returnPlan.objective.kind==='passengers'"> · {{preview.returnPlan.capacity.seats.free}} lugares livres</span>.</p>
     <p>Mobilização: {{money(preview.mobilizationCents)}}<br>Adiantamento: {{money(preview.advanceCents)}}<br>Saldo previsto: {{money(preview.cashAfterCents)}}<br>Reserva máxima inicial: {{formatCampaignDuration(preview.maxTurns)}}<br>Carga dos kits: {{preview.load}} / {{preview.loadCapacity}}</p>
     <details class="card-details">
      <summary>Condições de mobilização</summary>
@@ -533,6 +570,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     <p v-if="selectedContract.briefing">{{selectedContract.briefing}}</p>
     <p><OrganizationEmblem :id="selectedContract.clientId" />Contratante: {{selectedContract.clientName}} · até {{money(selectedContract.rewardCents)}}</p>
     <ContractEstimates :contract="selectedContract" />
+    <p v-if="objective">{{returnRequirement(objective)}}</p>
     <p>Mínimo: {{selectedContract.minimumOperators}} operadores · kits <KitList :categories="selectedContract.requiredEquipment" empty="nenhum obrigatório" />.</p>
    </details>
 
@@ -551,7 +589,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     </template>
     <template v-else-if="preparationStep==='plan'">
      <p v-if="planError" class="planner-error" role="alert">{{planError}}</p>
-     <button v-if="blockedStep" type="button" class="primary" :disabled="locked" @click="preparationStep=blockedStep">{{blockedStep==='team'?'Completar equipe':transportFull?'Ajustar transporte':'Completar kits'}}</button>
+     <button v-if="blockedStep" type="button" class="primary" :disabled="locked" @click="preparationStep=blockedStep">{{blockedStep==='team'?'Completar equipe':transportFull||!returnReady?'Ajustar transporte':'Completar kits'}}</button>
      <template v-else-if="selectedContract.status==='available'">
       <p>O prazo de mobilização começa agora. A validação vem em seguida.</p>
       <button type="button" class="primary" :disabled="locked" @click="acceptOffer(selectedContract)">Aceitar contrato</button>
@@ -609,7 +647,8 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
         </div>
        </div>
        <p v-if="c.diplomacy">{{diplomaticSummary(c)}}</p>
-       <p v-if="c.objective">{{c.objective}}</p>
+       <p v-if="c.returnObjective">{{returnRequirement(c.returnObjective)}}</p>
+       <p v-else-if="c.objective">{{c.objective}}</p>
        <button v-if="c.operationalReport" type="button" class="secondary action-block" @click="intelContract=c">{{c.operationalReport.stale?'Ver relatório operacional anterior':'Ver relatório operacional'}}</button>
        <p v-if="c.rival" class="contract-rival-company"><OrganizationEmblem :id="c.rival.id" /><strong>{{c.rival.name}}</strong></p>
        <p v-if="c.status==='available'&&c.previousRewardCents!=null" class="contract-reopened">Reaberto após falha de rival · antes {{money(c.previousRewardCents)}}</p>
@@ -671,6 +710,9 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
  <strong>{{m.status==='active'?m.stageName+' · ':''}}{{dateAt(m.stageDueTurn)}}</strong>
 </p>
 <p v-if="m.status==='active'&&m.stageDescription">{{m.stageDescription}}</p>
+<p v-if="m.endedTurn==null&&m.returnPlan">
+ Retorno · {{m.returnPlan.objective.kind==='cargo'?m.returnPlan.capacity.load.reserved+' de carga reservada':m.returnPlan.capacity.seats.reserved+' lugares reservados'}} para o objetivo.
+</p>
 <OperationDecision :game="game" v-if="missionDecisions.has(m.id)" inline
  :decision="missionDecisions.get(m.id)" :orders="scheduled(missionDecisions.get(m.id).id)" :disabled="locked"
  @choose="resolveDecision(missionDecisions.get(m.id).id,$event)" @remove-order="run('/orders/'+$event+'/cancel')" />
@@ -693,6 +735,10 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
   <h3>{{closingReport.title}}</h3>
   <p class="report-meta">{{m.contractTitle}} · {{dateAt(closingReport.turn,true)}}</p>
   <p><strong>Por que deu esse resultado?</strong> {{closingReason}}</p>
+  <p v-if="closingReport.returnObjective">
+   <template v-if="closingReport.returnObjective.kind==='cargo'">{{closingReport.returnObjective.name}} · {{closingReport.returnObjective.delivered?'entregue':'sem entrega'}}</template>
+   <template v-else>Resgatados na volta · {{closingReport.returnObjective.delivered?closingReport.returnObjective.people:0}} de {{closingReport.returnObjective.people}}</template>
+  </p>
   <p v-if="executionReport?.reason">{{executionReport.heading}} · {{executionReport.reason}}</p>
   <p v-if="closingReport.totalPaidCents>0&&closingReport.rewardCents>0">
    {{closingReport.totalPaidCents>=closingReport.rewardCents?'Pagamento integral.':'Pagamento parcial de '+Math.round(closingReport.totalPaidCents/closingReport.rewardCents*100)+'%.'}}
