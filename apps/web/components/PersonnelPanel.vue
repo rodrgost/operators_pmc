@@ -66,19 +66,6 @@ const rosterGroups=computed(()=>{
  return groups.map(group=>({...group,operators:group.operators.filter(operator=>matchesPersonnel(operator,specialty.value,search.value))})).filter(group=>group.operators.length)
 })
 const visibleRosterGroups=computed(()=>showingSquads.value?rosterGroups.value.filter(group=>group.squad):rosterGroups.value)
-const operatorFileGroups=computed(()=>rosterGroups.value.filter(group=>group.operators.length))
-const personnelFileGroups=computed(()=>onlyCandidates.value
- ? (candidates.value.length?[{key:'candidates',name:'Candidatos',operators:candidates.value}]:[])
- : operatorFileGroups.value)
-const personnelFileIndex=ref<HTMLDetailsElement|null>(null)
-async function showPersonnelCard(operatorId:string){
- const prefix=onlyCandidates.value?'personnel-c-':'personnel-o-'
- if(personnelFileIndex.value)personnelFileIndex.value.open=false
- await nextTick()
- const card=document.getElementById(prefix+operatorId)
- card?.focus({preventScroll:true})
- card?.scrollIntoView({block:'start',behavior:'instant'})
-}
 const assignedTeams=computed(()=>{
  const teams=new Map<string,string>()
  for(const squad of formation.value.squads){
@@ -259,19 +246,6 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
   <label v-if="onlyCandidates" class="personnel-label">Ordenar candidatos<select v-model="candidateSort"><option value="salary">Menor salário</option><option value="bonus">Menor bônus</option><option value="level">Maior nível</option><option value="leadership">Maior liderança</option></select></label>
   <button v-if="specialty||search.trim()" type="button" class="secondary action-block" @click="search='';specialty=''">Limpar busca e filtros</button>
  </div>
- </details>
- <details v-if="!showingSquads&&personnelFileGroups.length" :key="personnelSection" ref="personnelFileIndex" class="card-list-options personnel-file-index">
-  <summary>Lista de arquivos</summary>
-  <section v-for="group in personnelFileGroups" :key="group.key" class="personnel-file-group">
-   <h3 v-if="!onlyCandidates">{{group.name}}</h3>
-   <ul>
-    <li v-for="operator in group.operators" :key="operator.id">
-     <button type="button" class="secondary" @click="showPersonnelCard(operator.id)">
-      {{operator.callsign?'“'+operator.callsign+'” ':''}}{{operator.name}}
-     </button>
-    </li>
-   </ul>
-  </section>
  </details>
  <section v-if="!onlyCandidates" class="personnel-directory" aria-labelledby="personnel-roster">
   <div class="directory-heading">
@@ -488,6 +462,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 </div>
 </template>
 <style scoped>
+.personnel-summary:has(+ .card-list-options){margin-block-end:var(--space-1)}
 .recruitment-toolbar,.recruitment-meta{display:flex;align-items:center;gap:var(--space-2)}
 .recruitment-toolbar input{min-width:0;flex:1;min-height:46px;padding:8px 12px;border:1px solid var(--command-line);border-radius:0;background:var(--command-surface);color:inherit}
 .recruitment-toolbar .secondary{padding-inline:10px}
@@ -528,12 +503,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .roster-state{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2)}
 .roster-state>span:not(.state-badge){font-size:var(--text-caption)}
 .operator-sheet{display:grid;gap:var(--space-3)}
-.personnel-file-index,.dossier-list{width:min(100%,760px);margin-inline:auto}
-.personnel-file-group{padding:var(--space-2)}
-.personnel-file-group h3{margin:0 0 var(--space-2);font-size:var(--text-subtitle)}
-.personnel-file-group ul{display:grid;gap:var(--space-1);margin:0;padding:0;list-style:none}
-.personnel-file-group button{width:100%;min-height:44px;text-align:start;overflow-wrap:anywhere}
-.dossier-list{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-3)}
+.dossier-list{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-3);width:min(100%,760px);margin-inline:auto}
 .operator-dossier{
  --dossier-rule:#b3a389;
  --dossier-muted:#5d5142;
