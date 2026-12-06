@@ -1,5 +1,5 @@
 import {returnCapacity,transportModeLabels,type ReturnObjective,type ReturnPlan} from '../packages/engine/return-transport.ts';
-import {vehicleType} from '../packages/engine/garage.ts';
+import {clientReturnVehicle,vehicleType} from '../packages/engine/garage.ts';
 import {operationStage} from '../packages/engine/operation-stages.ts';
 import {readIntelligence,intelligenceWrites} from './intelligence.ts';
 import {dossier,operationalReport,type Intelligence} from '../packages/engine/intelligence.ts';
@@ -75,16 +75,23 @@ const standardDecision={
   {id:'withdraw',label:'Retirar equipe',consequence:`Retorno em ${campaignDuration(1)}, devolução do adiantamento e perda de reputação.`},
  ],
 };
-export function decisionProjection(d:any){
+export function decisionProjection(d:any,returnPlan?:ReturnPlan){
  const context=isEvacuationDecision(d)?evacuationDecision:isShockDecision(d)?shockDecision:standardDecision;
+ const clientDelay=isEvacuationDecision(d)&&d.stage_index===config.stages.length-1;
+ const arrived=returnPlan?.passengersArrived;
+ const objective=returnPlan?.objective;
+ const progress=arrived!==undefined&&objective?.kind==='passengers'
+  ? arrived+' de '+objective.people+' pessoas já chegaram ao destino.'
+  : 'Parte do grupo já chegou ao destino.';
  const options=context.options.map(option=>{
   if(option.id==='wait_transport')return {...option,label:`Aguardar mais ${campaignDuration(1)}`,consequence:`A equipe continua reservada por mais ${campaignDuration(1)}. A missão pode atingir o pagamento integral.`};
+  if(option.id==='complete_partial'&&clientDelay)return {...option,consequence:'O grupo já evacuado é entregue e o pagamento tem como limite a proporção de pessoas que chegaram.'};
   if(option.id==='complete_partial')return {...option,consequence:'A missão termina quando a ordem é aplicada, com pagamento proporcional. A disponibilidade segue as condições dos operadores.'};
   return option;
  });
  return {
   id:d.id,missionId:d.mission_id,stageIndex:d.stage_index,createdTurn:d.created_turn,expiresTurn:d.expires_turn,
-  fallbackAction:d.fallback_action,chosenAction:d.chosen_action,resolvedTurn:d.resolved_turn,status:d.status,...context,options,
+  fallbackAction:d.fallback_action,chosenAction:d.chosen_action,resolvedTurn:d.resolved_turn,status:d.status,...context,description:clientDelay?progress+' O transporte do cliente para as pessoas restantes atrasou.':context.description,options,
  };
 }
 export function missionProjection(m:any,assignments:any[]=[]){const stage=operationStage(m.contract_type,m.stage_index);return {id:m.id,contractTitle:m.contract_title??null,contractType:m.contract_type??null,contractId:m.contract_id,returnPlan:m.return_plan_json?JSON.parse(m.return_plan_json):null,regionId:m.contract_region_id??null,squadId:m.squad_id,leaderId:m.leader_id,deputyId:m.deputy_id,status:m.status,startedTurn:m.started_turn,endedTurn:m.ended_turn,stageIndex:m.stage_index,stageName:stage?.name??config.stages[m.stage_index]??'Finalizada',stageDescription:stage?.description??null,stageDueTurn:m.stage_due_turn,totalStages:config.stages.length,completedStages:m.completed_stages,directives:JSON.parse(m.directives_json),advanceCents:m.advance_cents,paidCents:m.paid_cents,crew:assignments.filter(a=>a.mission_id===m.id).map(a=>({operatorId:a.operator_id,name:JSON.parse(a.snapshot_json).name,assignmentType:a.assignment_type,role:a.role}))};}
@@ -103,14 +110,15 @@ export function validatePlan(g:Campaign,p:Personnel,o:Operations,c:any,command:a
  const objective:ReturnObjective|null=JSON.parse(c.intel_json).returnObjective??null;
  assert(!objective||logistics,'RETURN_LOGISTICS_REQUIRED','Abra a Sede para preparar os kits e o transporte de retorno.');
  const equipment=logistics?equipmentPlan(logistics,c.type,command.equipmentIds??[],command.vehicleId,objective):null;
- const operatorCapacity=transportOperatorCapacity(equipment?.vehicle?.catalog_id);
+ const clientVehicle=clientReturnVehicle(objective);
+ const operatorCapacity=transportOperatorCapacity(equipment?.vehicle?.catalog_id??clientVehicle?.id);
  if(equipment?.vehicle){
   assert(ids.length<=operatorCapacity,'TRANSPORT_CAPACITY','O veículo selecionado comporta até '+operatorCapacity+' operadores.');
  }
  let returnPlan:ReturnPlan|null=null;
  if(objective&&equipment){
   const vehicle=equipment.vehicle;
-  const transport=vehicle?vehicleType(vehicle.catalog_id)!.type:'foot';
+  const transport=vehicle?vehicleType(vehicle.catalog_id)!.type:clientVehicle?.type??'foot';
   const capacity=returnCapacity(objective,transport,ids.length,equipment.load,operatorCapacity,equipment.loadCapacity);
   assert(capacity.compatible,'RETURN_TRANSPORT_REQUIRED','Use um meio de transporte admitido para o retorno: '+objective.modes.map(mode=>transportModeLabels[mode]).join(', ')+'.');
   assert(capacity.load.free>=0,'RETURN_LOAD','O retorno exige '+(capacity.load.used+capacity.load.reserved)+' unidades de carga. O limite é '+capacity.load.limit+'.');
@@ -179,6 +187,7 @@ export async function operationsView(db:Database,g:Campaign){
   updates.push({id:row.id,turn:row.turn,...JSON.parse(row.summary_json)});
   updatesByMission.set(row.mission_id,updates);
  }
+ const missions=rows[1].results.map(m=>({...missionProjection(m,rows[3].results),recentReports:updatesByMission.get(m.id)??[]}));
  const logistics=g.logisticsInitialized?await readLogistics(db,g.id):undefined,intelligence=g.intelligenceInitialized?await readIntelligence(db,g):undefined;const logisticsData=logistics?logisticsView(g,logistics):null;
- return {logistics:logisticsData,stateVersion:g.stateVersion,currentTurn:g.state.turn,capacity:logistics?moduleCapacity(logistics,'operations'):config.capacity,contracts:rows[0].results.map(c=>contractProjection(c,!!logistics,intelligence?dossier(intelligence,'contract',c.id,g.state.turn):undefined)),missions:rows[1].results.map(m=>({...missionProjection(m,rows[3].results),recentReports:updatesByMission.get(m.id)??[]})),decisions:rows[2].results.map(decisionProjection),logisticsNote:logistics?'Selecione kits obrigatórios, em condição e suprimentos suficientes. Reserva somente ao iniciar.':'Abra Sede e logística para ativar equipamentos e infraestrutura nesta campanha.'};
+ return {logistics:logisticsData,stateVersion:g.stateVersion,currentTurn:g.state.turn,capacity:logistics?moduleCapacity(logistics,'operations'):config.capacity,contracts:rows[0].results.map(c=>contractProjection(c,!!logistics,intelligence?dossier(intelligence,'contract',c.id,g.state.turn):undefined)),missions,decisions:rows[2].results.map(d=>decisionProjection(d,missions.find(m=>m.id===d.mission_id)?.returnPlan)),logisticsNote:logistics?'Selecione kits obrigatórios, em condição e suprimentos suficientes. Reserva somente ao iniciar.':'Abra Sede e logística para ativar equipamentos e infraestrutura nesta campanha.'};
 }

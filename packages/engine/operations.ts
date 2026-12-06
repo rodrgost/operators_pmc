@@ -47,7 +47,8 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
  const o:Operations=structuredClone(original),p:Personnel=structuredClone(personnel),ledger:any[]=[],reports:any[]=[],events:any[]=[],history:any[]=[];let critical=false;
  const event=(type:string,title:string,description:string,important=false)=>events.push({type,title,description,important});
  const report=(m:any,outcome:string,title:string,description:string,audit:any={},extra:any={})=>reports.push({id:m.id+':'+turn+':'+reports.length,mission_id:m.id,turn,summary_json:JSON.stringify({catalogVersion:catalog.version,outcome,title,description,stageIndex:m.stage_index,...extra}),audit_json:JSON.stringify(audit)});
- function finish(m:any,status:string,earlyPartial=false,returnFailure?:string){
+ function finish(m:any,status:string,earlyPartial=false,returnFailure?:string,passengersReturned?:number){
+  const returnPlan:ReturnPlan|null=m.return_plan_json?JSON.parse(m.return_plan_json):null;
   if(logistics){
    returnEquipment(logistics,m.id,turn);
    const vehicle=logistics.vehicles.find(item=>item.mission_id===m.id);
@@ -56,7 +57,11 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
   const c=o.contracts.find(c=>c.id===m.contract_id);m.status=status;m.ended_turn=turn;c.status=status==='completed'?'completed':status==='withdrawn'?'withdrawn':'failed';
   let payment=0,delta=config.failureReputation;
   if(status==='completed'){
-   const total=Math.round(c.reward_cents*Math.max(config.minimumCompletionFactor,Math.min(earlyPartial?config.evacuationPartialMaximum:1,m.success_points/(config.stages.length*2))));payment=total-m.advance_cents;m.paid_cents=total;delta=config.successReputation;
+   const score=m.success_points/(config.stages.length*2);
+   const factor=passengersReturned!==undefined&&returnPlan?.objective.kind==='passengers'
+    ? Math.min(score,passengersReturned/returnPlan.objective.people)
+    : Math.max(config.minimumCompletionFactor,Math.min(earlyPartial?config.evacuationPartialMaximum:1,score));
+   const total=Math.round(c.reward_cents*factor);payment=total-m.advance_cents;m.paid_cents=total;delta=config.successReputation;
    ledger.push({sourceId:'mission:'+m.id+':completion',entryType:'mission_completion',turn,amountCents:payment});
   }else {payment=-m.advance_cents;m.paid_cents=0;if(payment)ledger.push({sourceId:'mission:'+m.id+':refund',entryType:'advance_refund',turn,amountCents:payment});}
   cash+=payment;
@@ -92,8 +97,9 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
    operatorId:op.id,name:JSON.parse(op.profile_json).name,availability:availability(p,op,turn),
    health:op.health,injurySeverity:injurySeverity(op.health),fatigue:op.fatigue,morale:op.morale,shakenTurns:shockTurnsRemaining(JSON.parse(op.profile_json),turn),
   }));
-  const returnPlan:ReturnPlan|null=m.return_plan_json?JSON.parse(m.return_plan_json):null;
-  const returnObjective=returnPlan?{...returnPlan.objective,delivered:status==='completed'}:undefined;
+  const objective=returnPlan?.objective;
+  const returned=objective?.kind==='passengers'?passengersReturned??(status==='completed'?objective.people:returnPlan?.passengersArrived??0):undefined;
+  const returnObjective=objective?{...objective,delivered:status==='completed'&&!earlyPartial,returned}:undefined;
   const shockWithdrawal=o.decisions.some(d=>d.mission_id===m.id&&isShockDecision(d)&&d.chosen_action==='withdraw'&&d.status==='resolved');
   report(m,status,earlyPartial?'Missão encerrada com sucesso parcial':status==='completed'?'Missão concluída':status==='withdrawn'?'Retirada concluída':'Missão fracassada',earlyPartial?'A equipe encerrou a evacuação com parte do objetivo cumprida.':reportNarrative(status,[m.id,turn,'final']),{}, {earlyPartial,successPoints:m.success_points,requiredSuccessPoints:config.minimumSuccessPoints,maximumSuccessPoints:config.stages.length*2,rewardCents:c.reward_cents,paymentCents:payment,reputationDelta:reputation-previousReputation,reputationAfter:reputation,totalPaidCents:m.paid_cents,advanceCents:m.advance_cents,crewAtReturn,evacuationChoice,shockWithdrawal,returnObjective,returnFailure,promotions:promotions.length?promotions:undefined});
   event('mission_'+status,status==='completed'?'Missão concluída':status==='withdrawn'?'Equipe retornou':'Missão fracassada',c.title+' · consulte o relatório.',true);
@@ -120,13 +126,33 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
    m.status='active';m.stage_due_turn=turn;
   }
   if(m.stage_due_turn>turn)continue;
-  if(decision?.chosen_action==='complete_partial'){finish(m,'completed',true);continue;}
+  const returnPlan:ReturnPlan|null=m.return_plan_json?JSON.parse(m.return_plan_json):null;
+  const objective=returnPlan?.objective;
+  if(decision?.chosen_action==='complete_partial'){
+   finish(m,'completed',true,undefined,returnPlan?.passengersArrived);
+   continue;
+  }
+  if(!decision&&c.type==='extraction'&&returnPlan?.secured&&objective?.kind==='passengers'
+   &&objective.clientVehicleCatalogId&&m.stage_index===config.stages.length-1){
+   const delayRoll=await digest([seed,config.version,m.id,'client-transport-delay']);
+   if(parseInt(delayRoll.slice(0,8),16)/0x100000000<config.clientTransportDelayChance){
+    const returned=Math.floor(objective.people/2);
+    returnPlan.passengersArrived=returned;
+    m.return_plan_json=JSON.stringify(returnPlan);
+    o.decisions.push({id:'decision-'+m.id+'-'+m.stage_index,mission_id:m.id,stage_index:m.stage_index,
+     created_turn:turn,expires_turn:turn+config.decisionTurns,fallback_action:'complete_partial',chosen_action:null,resolved_turn:null,status:'pending'});
+    m.status='awaiting_decision';critical=true;
+    event('critical_decision','Atraso no transporte',c.title+' · decida se a equipe aguarda o transporte do cliente.',true);
+    report(m,'decision',evacuationDecision.title,`${returned} de ${objective.people} pessoas já chegaram ao destino. O transporte do cliente destinado ao restante do grupo atrasou.`);
+    continue;
+   }
+  }
   const knowledge=intelligence?.snapshots.some(s=>s.mission_id===m.id)?perceivedRisk(intelligence,c.id,turn):null;
   const evaluatedRisk=knowledge?.evaluation??c.risk,decisionRisk=knowledge?.threshold??c.risk;
   const underPressure=m.stage_index===2||c.risk>=config.shockPressureRisk;
   const fitCrew=operators.filter(({op})=>injurySeverity(op.health)!=='serious');
   const shakenCrew=fitCrew.map(({op})=>shockTurnsRemaining(JSON.parse(op.profile_json),turn)).filter(turns=>turns>0);
-  const transportDelay=c.type==='extraction'&&m.success_points>=2;
+  const transportDelay=c.type==='extraction'&&!returnPlan&&m.success_points>=2;
   const transportDecisionDue=m.stage_index===2&&transportDelay;
   const needsShockDecision=underPressure&&shakenCrew.length>0&&shakenCrew.length*2>=fitCrew.length;
   const lastShockTurn=turn+Math.max(0,...shakenCrew)-config.shockTurns;
@@ -244,7 +270,6 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
   if(outcome==='delay'){m.delays++;m.stage_due_turn=turn+1;continue;}
   const resolvedStage=m.stage_index;
   m.success_points+=outcome==='success'||outcome==='complication'?2:outcome==='partial'?1:0;m.completed_stages++;m.stage_index++;m.stage_due_turn=turn+1;
-  const returnPlan:ReturnPlan|null=m.return_plan_json?JSON.parse(m.return_plan_json):null;
   const objectiveProgress=outcome!=='failure';
   if(returnPlan&&config.stages[resolvedStage]==='Execução'){
    returnPlan.secured=objectiveProgress;

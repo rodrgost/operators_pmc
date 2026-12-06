@@ -3,7 +3,7 @@ import {z} from 'zod';
 import {ApiError,getGame,mutate,projection,type Database,type Campaign} from './persistence.ts';
 import {ensurePersonnel} from './personnel.ts';
 import {config,purchasableKits,itemType,seedLogistics,ensureLogisticsModules,moduleUpgradeScale,moduleLevel,moduleCapacity,equipmentLoad,monthlyMaintenance,ready,missionLoad,transportLoadCapacity,isEquipmentService,serviceCost,depotServiceCapacity,nextDepotServiceCapacity,equipmentServiceSlots,occupiedDepotSlots,occupiedGarageSlots,startEquipmentService,type Logistics} from '../packages/engine/logistics.ts';
-import {vehicleCatalog,vehicleType,vehicleMaintenanceCost,vehicleAvailable,supportsMission,startVehicleMaintenance} from '../packages/engine/garage.ts';
+import {clientReturnVehicle,vehicleCatalog,vehicleType,vehicleMaintenanceCost,vehicleAvailable,supportsMission,startVehicleMaintenance} from '../packages/engine/garage.ts';
 import {liveStatuses} from '../packages/engine/operations.ts';
 import type {Digest} from '../packages/engine/personnel.ts';
 export const purchaseSchema=z.object({requestId:z.string().min(1).max(100).regex(/^[a-zA-Z0-9_-]+$/),expectedVersion:z.number().int().nonnegative(),catalogId:z.string().max(40),quantity:z.number().int().min(1).max(10).default(1)}).strict();
@@ -21,12 +21,14 @@ export function equipmentPlan(l:Logistics,type:string,ids:string[],vehicleId?:st
   assert(kit&&ready(kit)&&itemType(kit).category!=='logistics','KIT_UNAVAILABLE','Kit indisponível para novas missões.');
   return kit;
  });
+ const clientVehicle=clientReturnVehicle(objective);
+ assert(!vehicleId||!clientVehicle,'CLIENT_TRANSPORT_ASSIGNED','O transporte deste contrato é fornecido pelo cliente.');
  const vehicle=vehicleId?l.vehicles.find(item=>item.id===vehicleId):undefined;
  assert(!vehicleId||(vehicle&&vehicleAvailable(vehicle)),'VEHICLE_UNAVAILABLE','Veículo indisponível para a missão.');
  if(vehicle)assert(supportsMission(vehicleType(vehicle.catalog_id)!,type,objective),'VEHICLE_INCOMPATIBLE','Este veículo não é compatível com o tipo de missão.');
  const requirements=(config.requirements as Record<string,string[]>)[type];
  assert(requirements.every(category=>kits.some(k=>itemType(k).category===category)),'EQUIPMENT_REQUIRED','Selecione o equipamento obrigatório: '+requirements.map(id=>config.categories.find(c=>c.id===id)!.name).join(', '));
- const load=missionLoad(kits),loadCapacity=transportLoadCapacity(vehicle?.catalog_id);
+ const load=missionLoad(kits),loadCapacity=transportLoadCapacity(vehicle?.catalog_id??clientVehicle?.id);
  assert(load<=loadCapacity,'MISSION_LOAD','Carga acima do limite logístico da formação.');
  return {kits,vehicle,load,loadCapacity,requiredEquipment:requirements};
 }

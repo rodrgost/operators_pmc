@@ -1,12 +1,13 @@
+import {createHash} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {it,expect,vi} from 'vitest';
 import {setupImmediate as setup,setup as setupQueued} from './online-helpers.ts';
-import {emptyOperations,operationsTurn,type Operations} from "../packages/engine/operations.ts";
+import {config as opsConfig,emptyOperations,operationsTurn,type Operations} from "../packages/engine/operations.ts";
 import {emptyPersonnel,shockTurnsRemaining,type Personnel} from "../packages/engine/personnel.ts";
-async function fixture(hook?:(sql:string,args:any[])=>void,type='security',db?:DatabaseSync){
+async function fixture(hook?:(sql:string,args:any[])=>void,type='security',db?:DatabaseSync,legacyExtraction=type==='extraction'){
  const s=setup(hook,db),g=(await s.call('/games',{requestId:'create',name:'Mission PMC',seed:'missions'})).data,path='/games/'+g.id;
  async function data(){return (await s.call(path+'/personnel')).data}
  for(let i=0;i<3;i++){const p=await data();expect((await s.call(path+'/recruitment/hire',{requestId:'hire-'+i,expectedVersion:p.stateVersion,candidateId:p.candidates[0].id,weeks:4})).status).toBe(201)}
@@ -14,6 +15,7 @@ async function fixture(hook?:(sql:string,args:any[])=>void,type='security',db?:D
  const squad=(await s.call(path+'/squads',{requestId:'squad',expectedVersion:p.stateVersion,name:'Alfa',memberIds:ids.slice(0,2),leaderId:ids[0],deputyId:ids[1]})).data.squadId;
  const view=(await s.call(path+'/operations')).data;
  const contract=view.contracts.find((c:any)=>c.type===type);
+ if(legacyExtraction)s.db.prepare("UPDATE online_contracts SET intel_json=json_remove(intel_json,'$.returnObjective') WHERE id=?").run(contract.id);
  s.db.prepare('UPDATE online_contracts SET difficulty=1,risk=1 WHERE game_id=? AND id=?').run(g.id,contract.id);
  async function action(url:string,requestId:string,extra:any={}){const state=(await s.call(path)).data;return s.call(path+url,{requestId,expectedVersion:state.stateVersion,...extra});}
  async function advance(turns:number,requestId='advance'){return action('/advance',requestId,{turns,stopOnImportant:false})}
@@ -377,4 +379,58 @@ it('operações: abalo gera decisão de retirada e expira nos turnos seguintes',
  expect(retiring.operations.missions[0].status).toBe('returning');
  const closed=await run(5,retiring.operations,retiring.personnel);
  expect(JSON.parse(closed.reports[0].summary_json)).toMatchObject({outcome:'withdrawn',shockWithdrawal:true});
+});
+
+it.each(['complete_partial','wait_transport',null])('extração com transporte do cliente conta chegadas na decisão %s',async choice=>{
+ const s=await fixture(undefined,'extraction',undefined,false);
+ try{
+  const route='/contracts/'+s.contract.id;
+  expect(s.contract.returnObjective).toMatchObject({people:3,clientVehicleCatalogId:'car-3'});
+  expect((await s.action(route+'/accept','accept')).status).toBe(200);
+  expect((await s.call(s.path+route+'/plan',s.plan)).data.code).toBe('CLIENT_TRANSPORT_ASSIGNED');
+  const plan={...s.plan,vehicleId:null};
+  const preview=await s.call(s.path+route+'/plan',plan);
+  expect(preview.data.returnPlan).toMatchObject({
+   vehicleId:null,transport:'car',capacity:{seats:{used:3,reserved:3,limit:6,free:0}},
+  });
+  const requestId=Array.from({length:100},(_,i)=>'client-delay-'+i).find(id=>{
+   const hash=createHash('sha256').update(JSON.stringify(['missions',opsConfig.version,'mission-'+id,'client-transport-delay'])).digest('hex');
+   return parseInt(hash.slice(0,8),16)/0x100000000<opsConfig.clientTransportDelayChance;
+  })!;
+  const started=await s.action(route+'/start',requestId,plan);
+  expect(started.status).toBe(201);
+  expect((await s.advance(8,'until-delay')).data).toMatchObject({currentTurn:4,reason:'critical_decision'});
+  const [decision]=(await s.call(s.path+'/decisions')).data;
+  expect(decision).toMatchObject({stageIndex:3,fallbackAction:'complete_partial',description:expect.stringContaining('1 de 3')});
+  if(choice)expect((await s.action('/decisions/'+decision.id+'/resolve','decision',{choice})).status).toBe(200);
+  expect((await s.advance(2,'return')).data.status).toBe('completed');
+  const missionRoute='/missions/'+started.data.missionId;
+  const ending=(await s.call(s.path+missionRoute+'/reports')).data.at(-1);
+  const full=choice==='wait_transport';
+  expect(ending).toMatchObject({outcome:'completed',earlyPartial:!full,returnObjective:{returned:full?3:1,delivered:full}});
+  if(!full)expect(ending.totalPaidCents).toBe(Math.round(s.contract.rewardCents/3));
+ }finally{s.db.close()}
+});
+
+it('extração com frota própria exige assentos para toda a equipe e os evacuados',async()=>{
+ const s=await fixture(undefined,'extraction',undefined,false);
+ try{
+  const route='/contracts/'+s.contract.id;
+  s.db.prepare("UPDATE online_contracts SET intel_json=json_set(intel_json,'$.returnObjective',json(?)) WHERE id=?")
+   .run(JSON.stringify({kind:'passengers',people:5,modes:['helicopter','airplane']}),s.contract.id);
+  s.db.prepare("INSERT INTO online_vehicles (game_id,id,catalog_id,condition,status) VALUES (?,?,'helicopter-2',100,'available'),(?,?,'airplane-3',100,'available')")
+   .run(s.g.id,'small',s.g.id,'large');
+  expect((await s.action(route+'/accept','accept')).status).toBe(200);
+  expect((await s.call(s.path+route+'/plan',s.plan)).data.code).toBe('VEHICLE_INCOMPATIBLE');
+  expect((await s.call(s.path+route+'/plan',{...s.plan,vehicleId:'small'})).data.code).toBe('RETURN_SEATS');
+  const plan={...s.plan,vehicleId:'large'};
+  const preview=await s.call(s.path+route+'/plan',plan);
+  expect(preview.data.returnPlan.capacity.seats).toEqual({used:3,reserved:5,limit:8,free:0});
+  const started=await s.action(route+'/start','own-transport',plan);
+  expect(started.status).toBe(201);
+  expect((await s.advance(4,'return')).data).toMatchObject({status:'completed',currentTurn:4});
+  expect((await s.call(s.path+'/decisions')).data).toHaveLength(0);
+  const ending=(await s.call(s.path+'/missions/'+started.data.missionId+'/reports')).data.at(-1);
+  expect(ending).toMatchObject({outcome:'completed',returnObjective:{returned:5,delivered:true}});
+ }finally{s.db.close()}
 });

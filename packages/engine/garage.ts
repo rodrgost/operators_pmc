@@ -69,6 +69,10 @@ export function vehicleType(catalogId:string){
  return vehicleCatalog.find(model=>model.id===catalogId)
 }
 
+export function clientReturnVehicle(objective?:ReturnObjective|null){
+ return objective?.kind==='passengers'&&objective.clientVehicleCatalogId?vehicleType(objective.clientVehicleCatalogId):undefined;
+}
+
 export function vehicleMaintenanceCost(vehicle:Vehicle){
  const price=vehicleType(vehicle.catalog_id)!.priceCents
  return Math.ceil(price*Math.max(0.02,(100-vehicle.condition)/200))

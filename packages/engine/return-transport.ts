@@ -3,7 +3,7 @@ import type {VehicleFamily} from './garage.ts';
 export type TransportMode = 'foot' | VehicleFamily;
 export type ReturnObjective =
  | {kind:'cargo'; name:string; units:number; modes:readonly TransportMode[]}
- | {kind:'passengers'; people:number; modes:readonly TransportMode[]};
+ | {kind:'passengers'; people:number; modes:readonly TransportMode[]; clientVehicleCatalogId?:string};
 
 interface ContractScope {
  objective:ReturnObjective;
@@ -23,15 +23,22 @@ const rescueScopes:ContractScope[]=[
  {objective:{kind:'passengers',people:5,modes:['helicopter','airplane']},difficulty:7,premiumCents:500000},
 ];
 
+const extractionScopes:ContractScope[]=[
+ {objective:{kind:'passengers',people:3,modes:['car'],clientVehicleCatalogId:'car-3'},difficulty:0,premiumCents:0},
+ {objective:{kind:'passengers',people:5,modes:['helicopter','airplane']},difficulty:6,premiumCents:500000},
+ {objective:{kind:'passengers',people:5,modes:['airplane'],clientVehicleCatalogId:'airplane-3'},difficulty:4,premiumCents:250000},
+ {objective:{kind:'passengers',people:4,modes:['car']},difficulty:3,premiumCents:250000},
+];
+
 export function contractReturnScope(type:string,variant:number):ContractScope|null {
- const scopes=type==='recovery'?recoveryScopes:type==='rescue'?rescueScopes:null;
+ const scopes=type==='recovery'?recoveryScopes:type==='rescue'?rescueScopes:type==='extraction'?extractionScopes:null;
  return scopes?.[variant%scopes.length]??null;
 }
 
-export function returnObjectiveText(objective:ReturnObjective) {
+export function returnObjectiveText(objective:ReturnObjective,type:string) {
  return objective.kind==='cargo'
   ? 'Recuperar e entregar o equipamento: '+objective.name+'.'
-  : 'Resgatar e trazer de volta '+objective.people+' pessoas.';
+  : (type==='extraction'?'Evacuar e entregar ao cliente ':'Resgatar e trazer de volta ')+objective.people+' pessoas.';
 }
 
 export const transportModeLabels:Record<TransportMode,string>={
@@ -54,4 +61,5 @@ export interface ReturnPlan {
  transport:TransportMode;
  capacity:ReturnType<typeof returnCapacity>;
  secured?:boolean;
+ passengersArrived?:number;
 }

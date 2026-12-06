@@ -38,7 +38,7 @@ export function contractContent(type:string,id:string,region:string,client:strin
  const entries=catalog.contracts[type as keyof typeof catalog.contracts];if(!entries)throw Error('Unknown contract content type');
  const chosen=pickText(entries,[id,type,'contract']);
  const title=returnObjective?.kind==='cargo'?'Recuperação · '+returnObjective.name:chosen.title;
- const objective=returnObjective?returnObjectiveText(returnObjective):chosen.objective;
+ const objective=returnObjective?returnObjectiveText(returnObjective,type):chosen.objective;
  return {catalogVersion:catalog.version,title,objective,briefing:`${client} solicita apoio em ${region}. ${objective}${returnObjective?'':'.'}`,context:source==='world_event'?'Demanda vinculada a uma ocorrência do país. Consulte a notícia de origem e as estimativas de inteligência.':'Oferta comercial periódica. Consulte as estimativas de inteligência e os requisitos antes de aceitar.'};
 }
 export function worldNarrative(type:string,key:unknown,region:string,hasOrigin:boolean){const pool=catalog.worldEvents[type as keyof typeof catalog.worldEvents];if(!pool)throw Error('Unknown world text type');return pickText(pool,key).replaceAll('{region}',region)+(hasOrigin?' Este registro integra uma sequência de acontecimentos do país.':' Uma nova ocorrência foi registrada no histórico do país.');}
