@@ -342,7 +342,7 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
    <WorldPanel :game="game" in-command @open-contracts="openCountryContracts" @changed="select(game.id)" @processing="personnelWorking=$event" />
   </FocusDialog>
  </div>
- <div class="content">
+ <div class="content" :class="{'content--personnel':tab==='operators'}">
   <h1 v-if="!areaTabs.length" class="sr-only">{{tab==='world'?'Mundo':areaItems.find(item=>item[0]===area)?.[2]}}</h1>
  <template v-if="game">
  <div v-if="tab==='overview'" class="command-overview">
@@ -519,9 +519,6 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
  .personnel-scroll-snap :deep(.personnel-directory .operator-dossier){
   scroll-snap-align:start;
   scroll-margin-block-start:var(--space-1);
- }
- .personnel-scroll-snap :deep(.operator-dossier:not(.squad-controls)){
-  min-block-size:calc(100cqh - var(--space-2));
  }
  /* Give the final centered card room to reach its snap position. */
  .contract-scroll-snap :deep(.compact-contracts:has(.contract-snap-item))::after,
