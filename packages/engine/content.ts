@@ -37,7 +37,7 @@ export function uniqueOperatorName(preferred:string,key:string,used:ReadonlySet<
 export function contractContent(type:string,id:string,region:string,client:string,source:'commercial'|'world_event',returnObjective?:ReturnObjective){
  const entries=catalog.contracts[type as keyof typeof catalog.contracts];if(!entries)throw Error('Unknown contract content type');
  const chosen=pickText(entries,[id,type,'contract']);
- const title=returnObjective?.kind==='cargo'?'Recuperação · '+returnObjective.name:chosen.title;
+ const title=returnObjective?.kind==='cargo'?(returnObjective.escortCarrier?'Escolta · ':'Recuperação · ')+returnObjective.name:chosen.title;
  const objective=returnObjective?returnObjectiveText(returnObjective,type):chosen.objective;
  return {catalogVersion:catalog.version,title,objective,briefing:`${client} solicita apoio em ${region}. ${objective}${returnObjective?'':'.'}`,context:source==='world_event'?'Demanda vinculada a uma ocorrência do país. Consulte a notícia de origem e as estimativas de inteligência.':'Oferta comercial periódica. Consulte as estimativas de inteligência e os requisitos antes de aceitar.'};
 }

@@ -2,7 +2,7 @@ import type {VehicleFamily} from './garage.ts';
 
 export type TransportMode = 'foot' | VehicleFamily;
 export type ReturnObjective =
- | {kind:'cargo'; name:string; units:number; modes:readonly TransportMode[]}
+ | {kind:'cargo'; name:string; units:number; modes:readonly TransportMode[]; escortCarrier?:'client'|'company'}
  | {kind:'passengers'; people:number; modes:readonly TransportMode[]; clientVehicleCatalogId?:string};
 
 interface ContractScope {
@@ -30,12 +30,23 @@ const extractionScopes:ContractScope[]=[
  {objective:{kind:'passengers',people:4,modes:['car']},difficulty:3,premiumCents:250000},
 ];
 
+const escortScopes:ContractScope[]=[
+ {objective:{kind:'cargo',name:'Suprimentos do comboio',units:8,modes:['foot','car'],escortCarrier:'client'},difficulty:0,premiumCents:0},
+ {objective:{kind:'cargo',name:'Material de campo',units:6,modes:['car'],escortCarrier:'company'},difficulty:2,premiumCents:150000},
+ {objective:{kind:'cargo',name:'Equipamento de infraestrutura',units:12,modes:['car'],escortCarrier:'company'},difficulty:5,premiumCents:350000},
+];
+
 export function contractReturnScope(type:string,variant:number):ContractScope|null {
- const scopes=type==='recovery'?recoveryScopes:type==='rescue'?rescueScopes:type==='extraction'?extractionScopes:null;
+ const scopes=type==='recovery'?recoveryScopes:type==='rescue'?rescueScopes:type==='extraction'?extractionScopes:type==='escort'?escortScopes:null;
  return scopes?.[variant%scopes.length]??null;
 }
 
 export function returnObjectiveText(objective:ReturnObjective,type:string) {
+ if(objective.kind==='cargo'&&objective.escortCarrier){
+  return objective.escortCarrier==='client'
+   ? 'Acompanhar o comboio do cliente e confirmar a entrega: '+objective.name+'.'
+   : 'Transportar e entregar a carga na frota da companhia: '+objective.name+'.';
+ }
  return objective.kind==='cargo'
   ? 'Recuperar e entregar o equipamento: '+objective.name+'.'
   : (type==='extraction'?'Evacuar e entregar ao cliente ':'Resgatar e trazer de volta ')+objective.people+' pessoas.';
@@ -47,7 +58,7 @@ export const transportModeLabels:Record<TransportMode,string>={
 
 export function returnCapacity(objective:ReturnObjective,mode:TransportMode,operators:number,kits:number,seatLimit:number,loadLimit:number) {
  const reservedSeats=objective.kind==='passengers'?objective.people:0;
- const reservedLoad=objective.kind==='cargo'?objective.units:0;
+ const reservedLoad=objective.kind==='cargo'&&objective.escortCarrier!=='client'?objective.units:0;
  return {
   compatible:objective.modes.includes(mode),
   seats:{used:operators,reserved:reservedSeats,limit:seatLimit,free:seatLimit-operators-reservedSeats},

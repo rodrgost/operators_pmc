@@ -174,6 +174,7 @@ const readyVehicles=computed(()=>(data.value.logistics?.garage?.fleet as Mission
  )
 )??[])
 const objective=computed<ReturnObjective|null>(()=>selectedContract.value?.returnObjective??null)
+const escortCarrier=computed(()=>objective.value?.kind==='cargo'?objective.value.escortCarrier:undefined)
 const clientVehicle=computed(()=>objective.value?clientReturnVehicle(objective.value):undefined)
 const availableVehicles=computed(()=>readyVehicles.value.filter(vehicle=>!clientVehicle.value&&vehicleSupportsMission(vehicle,selectedContract.value?.type??'',objective.value)))
 const incompatibleVehicles=computed(()=>readyVehicles.value.filter(vehicle=>!vehicleSupportsMission(vehicle,selectedContract.value?.type??'',objective.value)))
@@ -207,6 +208,10 @@ const returnReady=computed(()=>{
  return !capacity||!!data.value.logistics&&capacity.compatible&&capacity.load.free>=0&&capacity.seats.free>=0
 })
 function returnRequirement(objective:ReturnObjective,type?:string){
+ if(objective.kind==='cargo'&&objective.escortCarrier){
+  const carrier=objective.escortCarrier==='client'?'Comboio do cliente':'Carga na frota própria'
+  return objective.name+' · '+objective.units+' de carga · '+carrier
+ }
  const required=objective.kind==='cargo'
   ? objective.name+' · reserve '+objective.units+' de carga'
   : 'Reserve '+objective.people+' '+(objective.people===1?'lugar':'lugares')+(type==='extraction'?' para evacuação':' para resgatados')
@@ -504,12 +509,13 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
      <p v-if="data.logistics&&!objective" role="status">
       Carga {{kitForecast.load}} / {{kitForecast.limit}}<strong v-if="overloaded"> · Acima do limite</strong>
      </p>
-     <section v-if="objective&&plannedReturn" class="panel" aria-label="Capacidade de retorno">
-      <h3>Capacidade de retorno</h3>
+     <section v-if="objective&&plannedReturn" class="panel" :aria-label="escortCarrier?'Capacidade na partida':'Capacidade de retorno'">
+      <h3>{{escortCarrier?'Capacidade na partida':'Capacidade de retorno'}}</h3>
+      <p v-if="escortCarrier==='client'">O comboio do cliente leva a carga. Reserve espaço apenas para os kits da equipe.</p>
       <button v-if="!data.logistics" type="button" class="secondary" :disabled="locked" @click="leavePreparation('infrastructure','garage')">Abrir Garagem na Sede</button>
       <p v-else-if="!plannedReturn.compatible">Transporte necessário · {{objective.modes.map(mode=>transportModeLabels[mode]).join(' / ')}}</p>
       <template v-else>
-       <p role="status">Carga · {{plannedReturn.load.used}} dos kits<span v-if="plannedReturn.load.reserved"> + {{plannedReturn.load.reserved}} do objetivo</span> / {{plannedReturn.load.limit}}
+       <p role="status">Carga · {{plannedReturn.load.used}} dos kits<span v-if="plannedReturn.load.reserved"> + {{plannedReturn.load.reserved}} {{escortCarrier?'da carga contratada':'do objetivo'}}</span> / {{plannedReturn.load.limit}}
         <strong> · {{plannedReturn.load.free<0?'Faltam '+(-plannedReturn.load.free):plannedReturn.load.free+' livres'}}</strong>
        </p>
        <p v-if="objective.kind==='passengers'" role="status">Lugares · {{plannedReturn.seats.used}} operadores + {{plannedReturn.seats.reserved}} {{selectedContract.type==='extraction'?'para evacuação':'resgatados'}} / {{plannedReturn.seats.limit}}
@@ -563,7 +569,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     <p v-if="preview.intelligenceAdvice">{{preview.intelligenceAdvice}}</p>
     <p>{{preview.operatorIds.map(name).join(', ')}}</p>
     <p>{{selectedVehicle?.name??clientVehicle?.name??'A pé'}} · {{preview.operatorIds.length}} / {{preview.operatorCapacity}} operadores</p>
-    <p v-if="preview.returnPlan">Retorno · {{returnRequirement(preview.returnPlan.objective,selectedContract.type)}}. {{preview.returnPlan.capacity.load.free}} de carga livre<span v-if="preview.returnPlan.objective.kind==='passengers'"> · {{preview.returnPlan.capacity.seats.free}} lugares livres</span>.</p>
+    <p v-if="preview.returnPlan">{{escortCarrier?'Partida':'Retorno'}} · {{returnRequirement(preview.returnPlan.objective,selectedContract.type)}}. {{preview.returnPlan.capacity.load.free}} de carga livre<span v-if="preview.returnPlan.objective.kind==='passengers'"> · {{preview.returnPlan.capacity.seats.free}} lugares livres</span>.</p>
     <p>Mobilização: {{money(preview.mobilizationCents)}}<br>Adiantamento: {{money(preview.advanceCents)}}<br>Saldo previsto: {{money(preview.cashAfterCents)}}<br>Reserva máxima inicial: {{formatCampaignDuration(preview.maxTurns)}}<br>Carga dos kits: {{preview.load}} / {{preview.loadCapacity}}</p>
     <details class="card-details">
      <summary>Condições de mobilização</summary>
@@ -715,7 +721,10 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
  <strong>{{m.status==='active'?m.stageName+' · ':''}}{{dateAt(m.stageDueTurn)}}</strong>
 </p>
 <p v-if="m.status==='active'&&m.stageDescription">{{m.stageDescription}}</p>
-<p v-if="m.endedTurn==null&&m.returnPlan">
+<p v-if="m.endedTurn==null&&m.returnPlan?.objective.escortCarrier">
+ {{m.returnPlan.objective.name}} · {{m.returnPlan.objective.escortCarrier==='client'?'no comboio do cliente':m.returnPlan.capacity.load.reserved+' de carga na frota própria'}}.
+</p>
+<p v-else-if="m.endedTurn==null&&m.returnPlan">
  Retorno · {{m.returnPlan.objective.kind==='cargo'?m.returnPlan.capacity.load.reserved+' de carga reservada':m.returnPlan.capacity.seats.reserved+' lugares reservados'}} para o objetivo.
 </p>
 <OperationDecision :game="game" v-if="missionDecisions.has(m.id)" inline

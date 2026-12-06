@@ -120,8 +120,14 @@ export function validatePlan(g:Campaign,p:Personnel,o:Operations,c:any,command:a
   const vehicle=equipment.vehicle;
   const transport=vehicle?vehicleType(vehicle.catalog_id)!.type:clientVehicle?.type??'foot';
   const capacity=returnCapacity(objective,transport,ids.length,equipment.load,operatorCapacity,equipment.loadCapacity);
-  assert(capacity.compatible,'RETURN_TRANSPORT_REQUIRED','Use um meio de transporte admitido para o retorno: '+objective.modes.map(mode=>transportModeLabels[mode]).join(', ')+'.');
-  assert(capacity.load.free>=0,'RETURN_LOAD','O retorno exige '+(capacity.load.used+capacity.load.reserved)+' unidades de carga. O limite é '+capacity.load.limit+'.');
+  if(objective.kind==='cargo'&&objective.escortCarrier){
+   assert(capacity.compatible,'ESCORT_TRANSPORT_REQUIRED','A escolta exige um meio de transporte admitido: '+objective.modes.map(mode=>transportModeLabels[mode]).join(', ')+'.');
+   assert(capacity.load.free>=0,'DEPARTURE_LOAD','A partida exige '+(capacity.load.used+capacity.load.reserved)+' unidades de carga. O limite é '+capacity.load.limit+'.');
+  }
+  else{
+   assert(capacity.compatible,'RETURN_TRANSPORT_REQUIRED','Use um meio de transporte admitido para o retorno: '+objective.modes.map(mode=>transportModeLabels[mode]).join(', ')+'.');
+   assert(capacity.load.free>=0,'RETURN_LOAD','O retorno exige '+(capacity.load.used+capacity.load.reserved)+' unidades de carga. O limite é '+capacity.load.limit+'.');
+  }
   assert(capacity.seats.free>=0,'RETURN_SEATS','O retorno exige '+(capacity.seats.used+capacity.seats.reserved)+' lugares. O limite é '+capacity.seats.limit+'.');
   returnPlan={objective,vehicleId:vehicle?.id??null,transport,capacity};
  }

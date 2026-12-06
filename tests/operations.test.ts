@@ -434,3 +434,51 @@ it('extração com frota própria exige assentos para toda a equipe e os evacuad
   expect(ending).toMatchObject({outcome:'completed',returnObjective:{returned:5,delivered:true}});
  }finally{s.db.close()}
 });
+
+it('escolta de comboio confirma a entrega sem contar a carga do cliente nos kits da equipe',async()=>{
+ const s=await fixture(undefined,'escort');
+ try{
+  const route='/contracts/'+s.contract.id;
+  expect(s.contract.returnObjective).toMatchObject({escortCarrier:'client',units:8});
+  expect((await s.action(route+'/accept','accept')).status).toBe(200);
+  const plan={...s.plan,vehicleId:null};
+  const preview=await s.call(s.path+route+'/plan',plan);
+  expect(preview.status).toBe(200);
+  expect(preview.data.returnPlan).toMatchObject({
+   transport:'foot',capacity:{load:{used:3,reserved:0,limit:4,free:1}},
+  });
+  const started=await s.action(route+'/start','client-convoy',plan);
+  expect(started.status).toBe(201);
+  await s.advance(4,'delivery');
+  const reports=(await s.call(s.path+'/missions/'+started.data.missionId+'/reports')).data;
+  expect(reports.at(-1)).toMatchObject({outcome:'completed',returnObjective:{escortCarrier:'client',delivered:true}});
+ }finally{s.db.close()}
+});
+
+it.each([true,false])('escolta em frota própria exige carga na partida e registra a entrega (%s)',async delivered=>{
+ const s=await fixture(undefined,'escort');
+ try{
+  const route='/contracts/'+s.contract.id;
+  s.db.prepare("UPDATE online_contracts SET intel_json=json_set(intel_json,'$.returnObjective',json(?)) WHERE id=?")
+   .run(JSON.stringify({kind:'cargo',name:'Equipamento de infraestrutura',units:12,modes:['car'],escortCarrier:'company'}),s.contract.id);
+  s.db.prepare("INSERT INTO online_vehicles (game_id,id,catalog_id,condition,status) VALUES (?,?,'car-3',100,'available')")
+   .run(s.g.id,'escort-suv');
+  expect((await s.action(route+'/accept','accept')).status).toBe(200);
+  expect((await s.call(s.path+route+'/plan',{...s.plan,vehicleId:null})).data.code).toBe('ESCORT_TRANSPORT_REQUIRED');
+  expect((await s.call(s.path+route+'/plan',s.plan)).data).toMatchObject({code:'DEPARTURE_LOAD',message:expect.stringContaining('15 unidades')});
+  expect((await s.action(route+'/start','undersized',s.plan)).data.code).toBe('DEPARTURE_LOAD');
+  const plan={...s.plan,vehicleId:'escort-suv'};
+  const preview=await s.call(s.path+route+'/plan',plan);
+  expect(preview.data.returnPlan.capacity.load).toEqual({used:3,reserved:12,limit:18,free:3});
+  const started=await s.action(route+'/start','company-convoy',plan);
+  expect(started.status).toBe(201);
+  await s.advance(3,'journey');
+  if(!delivered)s.db.prepare("UPDATE online_vehicles SET condition=0 WHERE id='escort-suv'").run();
+  await s.advance(1,'delivery');
+  const reports=(await s.call(s.path+'/missions/'+started.data.missionId+'/reports')).data;
+  expect(reports.at(-1)).toMatchObject({
+   outcome:delivered?'completed':'failed',returnObjective:{escortCarrier:'company',delivered},
+  });
+  if(!delivered)expect(reports.at(-1).totalPaidCents).toBe(0);
+ }finally{s.db.close()}
+});

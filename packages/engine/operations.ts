@@ -279,8 +279,12 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
    let returnFailure:string|undefined;
    if(returnPlan){
     if(!returnPlan.secured)returnFailure='A equipe não conseguiu garantir o objetivo na etapa de execução.';
-    else if(!objectiveProgress)returnFailure='A equipe não conseguiu concluir o retorno com o objetivo.';
-    else if(returnPlan.vehicleId&&!transport)returnFailure='O transporte reservado ficou indisponível para a volta com o objetivo.';
+    else if(!objectiveProgress)returnFailure=objective?.kind==='cargo'&&objective.escortCarrier
+     ? 'O destinatário não confirmou a entrega da carga.'
+     : 'A equipe não conseguiu concluir o retorno com o objetivo.';
+    else if(returnPlan.vehicleId&&!transport)returnFailure=objective?.kind==='cargo'&&objective.escortCarrier
+     ? 'O veículo da companhia ficou indisponível antes de chegar ao destino.'
+     : 'O transporte reservado ficou indisponível para a volta com o objetivo.';
    }
    finish(m,!returnFailure&&m.success_points>=config.minimumSuccessPoints?'completed':'failed',false,returnFailure);
   }
