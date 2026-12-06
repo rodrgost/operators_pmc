@@ -65,6 +65,7 @@ async function campaign(chunk:number){const s=await fixture();let sequence=0;con
   const vehicleId=carStatus.ready&&carStatus.condition>=65?carStatus.id:null;
   p=(await s.call(s.path+'/personnel')).data;const free=p.operators.filter((o:any)=>ids.slice(0,2).includes(o.id)&&o.availability==='available'),kits=(await s.call(s.path+'/equipment/inventory')).data.filter((k:any)=>k.ready),offers=(await s.call(s.path+'/contracts')).data.filter((c:any)=>c.status==='available');
   const c=offers.find((c:any)=>{
+   if(free.length<c.minimumOperators)return false;
    const selected=c.requiredEquipment.map((category:string)=>kits.find((k:any)=>k.category===category));
    if(selected.some((kit:any)=>!kit))return false;
    const goal=c.returnObjective;

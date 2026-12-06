@@ -261,6 +261,10 @@ it('ofertas maiores publicam capacidade e pagam mais antes de escolher o transpo
  const fixed=async()=> '0'.repeat(64);
  const months=await Promise.all([0,1,2,3].map(month=>offers('return-capacity',month,fixed)));
  const recoveries=months.slice(0,3).map(month=>month.find(offer=>offer.type==='recovery')!);
+ const security=months.slice(0,2).map(month=>month.find(offer=>offer.type==='security')!);
+ expect(security.map(offer=>JSON.parse(offer.intel_json).securityCoverage.turns)).toEqual([2,5]);
+ expect(security.map(offer=>offer.minimum_operators)).toEqual([2,3]);
+ expect(security[1].reward_cents).toBeGreaterThan(security[0].reward_cents);
  const surveys=months.slice(0,3).map(month=>month.find(offer=>offer.type==='reconnaissance')!);
  expect(surveys.map(offer=>JSON.parse(offer.intel_json).returnObjective.sites)).toEqual([1,3,5]);
  expect(surveys[1].reward_cents).toBeGreaterThan(surveys[0].reward_cents);

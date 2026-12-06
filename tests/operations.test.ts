@@ -539,3 +539,37 @@ it('reconhecimento parcial registra os locais levantados e limita o pagamento à
   outcome:'completed',returnObjective:{sites:3,surveyedSites:2,delivered:false},totalPaidCents:600000,
  });
 });
+
+it.each([false,true])('segurança estendida reserva a equipe e registra toda a cobertura ou a retirada (%s)',async withdraw=>{
+ const s=await fixture();
+ try{
+  const route='/contracts/'+s.contract.id;
+  expect(s.contract.securityCoverage).toEqual({turns:2,minimumOperators:2});
+  s.db.prepare("UPDATE online_contracts SET minimum_operators=3,intel_json=json_set(intel_json,'$.securityCoverage',json(?)) WHERE id=?")
+   .run(JSON.stringify({turns:5,minimumOperators:3}),s.contract.id);
+  expect((await s.action(route+'/accept','accept')).status).toBe(200);
+  expect((await s.call(s.path+route+'/plan',{...s.plan,reinforcementIds:[]})).data.code).toBe('FORMATION_TOO_SMALL');
+  const preview=await s.call(s.path+route+'/plan',s.plan);
+  expect(preview.data).toMatchObject({securityCoverage:{turns:5,minimumOperators:3},maxTurns:opsConfig.maxMissionTurns+3});
+  const started=await s.action(route+'/start','long-guard',s.plan);
+  expect(started.status).toBe(201);
+  const missionId=started.data.missionId;
+  const missionRoute=s.path+'/missions/'+missionId;
+  await s.advance(4,'on-duty');
+  expect((await s.call(missionRoute)).data).toMatchObject({
+   status:'active',totalStages:7,completedStages:4,securityCoverage:{turns:5,completed:3},
+  });
+  const personnel=(await s.call(s.path+'/personnel')).data.operators;
+  expect(personnel.every((op:any)=>op.availability==='mission')).toBe(true);
+  if(withdraw)expect((await s.action('/missions/'+missionId+'/withdraw','withdraw')).status).toBe(200);
+  await s.advance(withdraw?1:3,'hand-over');
+  expect((await s.call(missionRoute)).data.status).toBe(withdraw?'withdrawn':'completed');
+  const reports=(await s.call(missionRoute+'/reports')).data;
+  expect(reports.at(-1)).toMatchObject({
+   coverage:{required:5,completed:withdraw?3:5},maximumSuccessPoints:14,
+   totalPaidCents:withdraw?0:s.contract.rewardCents,
+  });
+  const reservations=s.db.prepare('SELECT * FROM online_reservations WHERE source_id=?').all(missionId);
+  expect(reservations).toHaveLength(0);
+ }finally{s.db.close()}
+});

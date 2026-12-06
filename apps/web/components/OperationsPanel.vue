@@ -405,6 +405,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
   <p>{{acceptReview.contract.offerUpdate?.summary}}</p>
   <p v-if="acceptReview.contract.offerUpdate?.analysisOutdated||acceptReview.contract.operationalReport?.stale">Sua inteligência é anterior à mudança. Você pode confirmar com a informação atual ou consultar a inteligência.</p>
   <p>Pagamento máximo · {{money(acceptReview.contract.rewardCents)}}</p>
+  <p v-if="acceptReview.contract.securityCoverage">Cobertura · {{formatCampaignDuration(acceptReview.contract.securityCoverage.turns)}} · mínimo {{acceptReview.contract.minimumOperators}} operadores</p>
   <p v-if="acceptReview.contract.returnObjective">{{returnRequirement(acceptReview.contract.returnObjective,acceptReview.contract.type)}}</p>
   <p v-if="acceptReview.version!==data.stateVersion">A partida avançou. Atualize esta revisão antes de confirmar.</p>
   <IntelligencePanel v-if="reviewIntel" compact :game="game" target-type="contract" :target-id="acceptReview.contract.id" @changed="emit('changed')" @processing="emit('processing',$event)" />
@@ -443,6 +444,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     <summary>Análise operacional pré-contrato</summary>
     <IntelligencePanel compact operational-only :key="selectedContract.id" :game="game" target-type="contract" :target-id="selectedContract.id" @changed="emit('changed')" @processing="emit('processing',$event)" />
    </details>
+   <p v-if="selectedContract.securityCoverage">Cobertura do posto · {{formatCampaignDuration(selectedContract.securityCoverage.turns)}} · mínimo {{selectedContract.minimumOperators}} operadores</p>
    <p class="planner-deadline">{{selectedContract.status==='accepted'?'Mobilizar até ':'Aceitar até '}}{{dateAt(selectedContract.mobilizationDueTurn??selectedContract.expiresTurn)}}</p>
    <nav class="preparation-nav" aria-label="Etapas da missão">
     <button v-for="(step,index) in preparationSteps" :key="step[0]" type="button" :class="{active:preparationStep===step[0]}" :aria-current="preparationStep===step[0]?'step':undefined" :disabled="locked" @click="preparationStep=step[0]">
@@ -590,6 +592,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     <p v-if="preview.intelligenceAdvice">{{preview.intelligenceAdvice}}</p>
     <p>{{preview.operatorIds.map(name).join(', ')}}</p>
     <p>{{selectedVehicle?.name??clientVehicle?.name??'A pé'}} · {{preview.operatorIds.length}} / {{preview.operatorCapacity}} operadores</p>
+    <p v-if="preview.securityCoverage">Cobertura · {{formatCampaignDuration(preview.securityCoverage.turns)}} no posto, além da mobilização e entrega.</p>
     <p v-if="preview.returnPlan">{{surveyObjective?'Levantamento':escortCarrier?'Partida':'Retorno'}} · {{returnRequirement(preview.returnPlan.objective,selectedContract.type)}}. {{preview.returnPlan.capacity.load.free}} de carga livre<span v-if="preview.returnPlan.objective.kind==='passengers'"> · {{preview.returnPlan.capacity.seats.free}} lugares livres</span>.</p>
     <p>Mobilização: {{money(preview.mobilizationCents)}}<br>Adiantamento: {{money(preview.advanceCents)}}<br>Saldo previsto: {{money(preview.cashAfterCents)}}<br>Reserva máxima inicial: {{formatCampaignDuration(preview.maxTurns)}}<br>Carga dos kits: {{preview.load}} / {{preview.loadCapacity}}</p>
     <details class="card-details">
@@ -688,6 +691,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
        <div class="contract-key-facts">
         <span><small>Pagamento máximo</small><strong>{{money(c.rewardCents)}}</strong></span>
         <span><small>Equipe mínima</small><strong>{{c.minimumOperators}} operadores</strong></span>
+        <span v-if="c.securityCoverage"><small>Cobertura</small><strong>{{formatCampaignDuration(c.securityCoverage.turns)}}</strong></span>
        </div>
        <p v-if="c.requiredEquipment.length" class="contract-equipment">Kits · <KitList :categories="c.requiredEquipment" /></p>
        <button v-if="(c.status==='accepted'||(c.status==='available'&&scheduled(c.id,'accept').length))&&!scheduled(c.id,'start').length&&!scheduled(c.id,'cancel').length" type="button" class="primary contract-prepare" :disabled="locked" @click="openContract(c)">Planejar missão</button>
@@ -743,6 +747,9 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
  <strong>{{m.status==='active'?m.stageName+' · ':''}}{{dateAt(m.stageDueTurn)}}</strong>
 </p>
 <p v-if="m.status==='active'&&m.stageDescription">{{m.stageDescription}}</p>
+<p v-if="m.endedTurn==null&&m.securityCoverage">
+ Cobertura do posto · {{m.securityCoverage.completed}} de {{m.securityCoverage.turns}} dias cumpridos.
+</p>
 <p v-if="m.endedTurn==null&&m.returnPlan?.objective.escortCarrier">
  {{m.returnPlan.objective.name}} · {{m.returnPlan.objective.escortCarrier==='client'?'no comboio do cliente':m.returnPlan.capacity.load.reserved+' de carga na frota própria'}}.
 </p>
@@ -774,6 +781,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
   <h3>{{closingReport.title}}</h3>
   <p class="report-meta">{{m.contractTitle}} · {{dateAt(closingReport.turn,true)}}</p>
   <p><strong>Por que deu esse resultado?</strong> {{closingReason}}</p>
+  <p v-if="closingReport.coverage">Cobertura do posto · {{closingReport.coverage.completed}} de {{closingReport.coverage.required}} dias cumpridos.</p>
   <p v-if="closingReport.returnObjective">
    <template v-if="closingReport.returnObjective.kind==='cargo'">{{closingReport.returnObjective.name}} · {{closingReport.returnObjective.delivered?'entregue':'sem entrega'}}</template>
    <template v-else-if="closingReport.returnObjective.kind==='survey'">Levantamento {{closingReport.returnObjective.detail}} · {{closingReport.returnObjective.surveyedSites}} de {{closingReport.returnObjective.sites}} locais no relatório entregue</template>
