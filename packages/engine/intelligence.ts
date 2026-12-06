@@ -1,4 +1,10 @@
 import config from '../rules/intelligence.json' with {type:'json'};
+import operationsRules from '../rules/operations.json' with {type:'json'};
+import logisticsRules from '../rules/logistics.json' with {type:'json'};
+import {clientReturnVehicle,supportsMission,vehicleCatalog} from './garage.ts';
+import {missionLoad,transportLoadCapacity,transportOperatorCapacity} from './logistics.ts';
+import {returnCapacity,type ReturnObjective,type TransportMode} from './return-transport.ts';
+import {extraSecurityTurns,securityCoverageFromIntel} from './security-coverage.ts';
 import type {Digest} from './personnel.ts';
 import type {Operations} from './operations.ts';
 import type {World} from './world.ts';
@@ -32,15 +38,75 @@ export function operationalReport(contract:any){
  return report?{...report,stale:report.offerRevision!==offerRevision(contract,intel)}:null;
 }
 
-export function completeOperationalAnalysis(contract:any,turn:number,contact=false){
+async function completeOperationalAnalysis(i:Intelligence,contract:any,turn:number,seed:string,job:any,digest:Digest){
  const intel=JSON.parse(contract.intel_json);
- const concern=contract.risk>=60?'high':contract.risk>=35?'moderate':'low';
- intel.operationalReport={collectedTurn:turn,offerRevision:offerRevision(contract,intel),concern,
-  funding:contact?'contact':'cash',complication:'injury',kitCategory:'medical',specialist:'medic'};
+ const firstRecord=i.newRecords.length;
+ for(const topic of topicsFor('contract')){
+  await observation(i,'contract',contract.id,topic,contract[topic],'analysis',turn,seed,job.id,digest);
+ }
+ const estimates=Object.fromEntries(i.newRecords.slice(firstRecord).map(record=>[
+  record.topic,{estimate:JSON.parse(record.estimate_json),confidence:record.confidence,validUntilTurn:record.valid_until_turn},
+ ]));
+ const risk=estimates.risk.estimate;
+ const estimatedRisk=(risk.min+risk.max)/2;
+ const concern=estimatedRisk>=60?'high':estimatedRisk>=35?'moderate':'low';
+ const requirements:Record<string,string[]>=logisticsRules.requirements;
+ const requiredEquipment=requirements[contract.type]??[];
+ const returnObjective:ReturnObjective|null=intel.returnObjective??null;
+ const minimumKitLoad=missionLoad(requiredEquipment.map(category=>({
+  catalog_id:category+'-'+(category==='recon'&&returnObjective?.kind==='survey'?returnObjective.minimumKitQuality:1),
+ })));
+ const clientVehicle=clientReturnVehicle(returnObjective);
+ const fitsTransport=(mode:TransportMode,catalogId?:string)=>{
+  const seats=transportOperatorCapacity(catalogId),load=transportLoadCapacity(catalogId);
+  if(!returnObjective)return seats>=contract.minimum_operators&&load>=minimumKitLoad;
+  const capacity=returnCapacity(returnObjective,mode,contract.minimum_operators,minimumKitLoad,seats,load);
+  return capacity.compatible&&capacity.seats.free>=0&&capacity.load.free>=0;
+ };
+ const specialistWeights=operationsRules.templates.find(template=>template.type===contract.type)?.weights??{};
+ intel.operationalReport={
+  collectedTurn:turn,offerRevision:offerRevision(contract,intel),concern,estimates,
+  funding:isContactAnalysis(job.id)?'contact':job.cost_cents>0?'cash':'free',
+  complication:'injury',kitCategory:'medical',specialist:'medic',
+  preparation:{
+   minimumOperators:contract.minimum_operators,
+   requiredEquipment,minimumKitLoad,
+   rewardCents:contract.reward_cents,
+   advanceCents:Math.round(contract.reward_cents*operationsRules.advanceRate),
+   mobilizationPerOperatorCents:operationsRules.mobilizationPerOperatorCents,
+   baseTurns:operationsRules.stages.length+extraSecurityTurns(securityCoverageFromIntel(contract.intel_json)),
+   expiresTurn:contract.expires_turn,
+   returnObjective,
+   clientVehicleName:clientVehicle?.name??null,
+   footLoadCapacity:!clientVehicle&&fitsTransport('foot')?transportLoadCapacity():null,
+   compatibleVehicleFamilies:clientVehicle?[]:[...new Set(vehicleCatalog
+    .filter(vehicle=>supportsMission(vehicle,contract.type,returnObjective)&&fitsTransport(vehicle.type,vehicle.id))
+    .map(vehicle=>vehicle.typeName))],
+   skills:Object.entries(specialistWeights).sort(([,a],[,b])=>Number(b)-Number(a)).map(([skill])=>skill),
+  },
+ };
  contract.intel_json=JSON.stringify(intel);
 }
 
-export async function resolveAnalyses(i:Intelligence,w:World,o:Operations,turn:number,seed:string,digest:Digest){const events:any[]=[];for(const job of i.jobs.filter(j=>j.status==='pending'&&j.due_turn<=turn)){const target=job.target_type==='region'?w.regions.find(r=>r.id===job.target_id):o.contracts.find(c=>c.id===job.target_id);if(!target)throw Error('Missing intelligence analysis target');if(isOperationalAnalysis(job.id))completeOperationalAnalysis(target,turn,isContactAnalysis(job.id));else await observation(i,job.target_type,job.target_id,job.topic,target[job.topic],'analysis',turn,seed,job.id,digest);job.status='completed';job.completed_turn=turn;events.push({type:'intelligence_analysis_completed',title:isOperationalAnalysis(job.id)?'Relatório operacional pronto':'Análise de inteligência concluída',description:isOperationalAnalysis(job.id)?target.title+' · Consulte a complicação e o preparo indicado no contrato.':'Novo registro disponível. Consulte fontes, confiança e validade no dossiê.',important:false});}return events;}
+export async function resolveAnalyses(i:Intelligence,w:World,o:Operations,turn:number,seed:string,digest:Digest){
+ const events:any[]=[];
+ for(const job of i.jobs.filter(j=>j.status==='pending'&&j.due_turn<=turn)){
+  const target=job.target_type==='region'?w.regions.find(r=>r.id===job.target_id):o.contracts.find(c=>c.id===job.target_id);
+  if(!target)throw Error('Missing intelligence analysis target');
+  const operational=isOperationalAnalysis(job.id);
+  if(operational)await completeOperationalAnalysis(i,target,turn,seed,job,digest);
+  else await observation(i,job.target_type,job.target_id,job.topic,target[job.topic],'analysis',turn,seed,job.id,digest);
+  job.status='completed';
+  job.completed_turn=turn;
+  events.push({
+   type:'intelligence_analysis_completed',
+   title:operational?'Relatório operacional pronto':'Análise de inteligência concluída',
+   description:operational?target.title+' · Consulte as estimativas e os requisitos no contrato.':'Novo registro disponível. Consulte fontes, confiança e validade no dossiê.',
+   important:false,
+  });
+ }
+ return events;
+}
 export async function collectReconnaissance(i:Intelligence,w:World,o:Operations,reports:any[],turn:number,seed:string,digest:Digest){const events:any[]=[];
  for(const report of reports){const data=JSON.parse(report.summary_json),m=o.missions.find(m=>m.id===report.mission_id),c=o.contracts.find(c=>c.id===m?.contract_id);if(!m||!c||!i.snapshots.some(s=>s.mission_id===m.id))continue;
   if(data.stageIndex===1&&['success','partial','complication'].includes(data.outcome)){for(const topic of topicsFor('contract'))await observation(i,'contract',c.id,topic,c[topic],'in_mission',turn,seed,m.id,digest,data.outcome==='partial');events.push({type:'intelligence_field_collected',title:'Reconhecimento reportado',description:c.title+' · estimativas do contrato atualizadas.',important:false});}

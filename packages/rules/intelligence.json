@@ -2,7 +2,7 @@
   "version": "intelligence-0.1",
   "analysisTurns": 2,
   "analysisCostCents": 25000,
-  "analysisCapacity": 2,
+  "operationalAnalysisCostCents": 50000,
   "topics": {
     "stability": {
       "ttl": 16,

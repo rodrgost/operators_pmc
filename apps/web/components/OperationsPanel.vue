@@ -440,8 +440,8 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
    <h2><GameLabel kind="mission" :code="selectedContract.type" :label="selectedContract.title" /></h2>
    <p v-if="selectedContract.diplomacy">{{diplomaticSummary(selectedContract)}}</p>
    <p v-if="selectedContract.status==='available'&&selectedContract.offerUpdate">{{selectedContract.offerUpdate.summary}}<span v-if="selectedContract.offerUpdate.analysisOutdated"> Sua análise de risco é anterior à mudança.</span></p>
-   <details v-if="selectedContract.status==='available'" class="card-details">
-    <summary>Análise operacional pré-contrato</summary>
+   <details v-if="selectedContract.status==='available'||selectedContract.operationalReport" class="card-details">
+    <summary>Análise operacional</summary>
     <IntelligencePanel compact operational-only :key="selectedContract.id" :game="game" target-type="contract" :target-id="selectedContract.id" @changed="emit('changed')" @processing="emit('processing',$event)" />
    </details>
    <p v-if="selectedContract.securityCoverage">Cobertura do posto · {{formatCampaignDuration(selectedContract.securityCoverage.turns)}} · mínimo {{selectedContract.minimumOperators}} operadores</p>

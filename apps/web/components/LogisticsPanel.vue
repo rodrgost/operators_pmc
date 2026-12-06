@@ -15,7 +15,7 @@ const facilities={
  operations:{icon:'command',capacityLabel:'Operações simultâneas'},
  depot:{icon:'kit-logistics',capacityLabel:'Armazenagem'},
  training:{icon:'kit-combat',capacityLabel:'Vagas de treinamento'},
- intelligence:{icon:'command',capacityLabel:'Contatos por mês'},
+ intelligence:{icon:'command',capacityLabel:'Vagas mensais de análise'},
  infirmary:{icon:'kit-medical',capacityLabel:'Vagas de tratamento'},
  garage:{icon:'kit-technical',capacityLabel:'Vagas de conserto'},
 }
@@ -184,7 +184,7 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
     <p v-if="notice" role="status">{{notice}}</p>
     <dl class="facility-facts">
      <div><dt>Nível atual</dt><dd>{{facilityDetail.level}} / 5</dd></div>
-     <div v-if="facilityDetail.type==='intelligence'"><dt>Renovação dos contatos</dt><dd>{{dateAt(data.intelligenceContacts.renewalTurn)}}</dd></div>
+     <div v-if="facilityDetail.type==='intelligence'"><dt>Renovação das vagas</dt><dd>{{dateAt(data.intelligenceContacts.renewalTurn)}}</dd></div>
      <div>
       <dt>{{facilityDetail.type==='depot'?'Armazenagem comprometida':facilities[facilityDetail.type].capacityLabel}}</dt>
       <dd>{{capacityUsage(facilityDetail)}}</dd>

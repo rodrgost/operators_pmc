@@ -4,7 +4,7 @@ import {ApiError,getGame,mutate,projection,type Database,type Campaign,type Stat
 import {readPersonnel,personnelAction,ensurePersonnel,hireSchema,renewSchema,activitySchema,commandSchema,memberSchema,squadSchema} from './personnel.ts';
 import {readLogistics,logisticsAction,ensureLogistics,purchaseSchema,vehiclePurchaseSchema} from './logistics.ts';
 import {readOperations,operationAction,ensureOperations,startSchema,decisionSchema} from './operations.ts';
-import {readIntelligence,analysisAction,ensureIntelligence,analysisSchema} from './intelligence.ts';
+import {readIntelligence,analysisAction,ensureIntelligence,analysisSchema,normalizeAnalysis} from './intelligence.ts';
 import {catalog,isEquipmentService,trainingEstimate,config as logisticsConfig} from '../packages/engine/logistics.ts';
 import type {Digest} from '../packages/engine/personnel.ts';
 import {analysisTitle} from '../packages/rules/intelligence-labels.ts';
@@ -34,7 +34,7 @@ export async function orders(db:Database,id:string):Promise<Order[]>{
   WHERE p.game_id=? AND p.status='pending' ORDER BY p.rowid`).bind(id).all();
  return rows.results.map(r=>{
   const command=JSON.parse(r.command_json),result=JSON.parse(r.result_json);
-  const title=r.kind==='analysis'?(command.operational?'Análise operacional · '+(r.contract_title??command.targetId):analysisTitle(command.topic,command.targetType,command.targetId,r.contract_title)):r.title;
+  const title=r.kind==='analysis'?analysisTitle(command.operational?'operational':command.topic,command.targetType,command.targetId,r.contract_title):r.title;
   const kit=r.kind==='purchase'?catalog.find(item=>item.id===command.catalogId):undefined;
   const labelIcon=kit?{kind:'kit' as const,code:kit.category}:r.contract_type?{kind:'mission' as const,code:r.contract_type}:undefined;
   return {id:r.id,scope:r.scope,kind:r.kind,target:r.target??'',command,title,costCents:r.cost_cents,previewText:normalizeSavedClock(result.previewText),dueTurn:result.dueTurn,...(labelIcon?{labelIcon}:{})};
@@ -76,7 +76,7 @@ export async function applyOrder(context:any,order:Order,digest:Digest,replaying
  if(order.scope==='logistics')return logisticsAction(db,g.id,g.owner,order.kind,order.target,command,digest,replayingOrder);
  if(order.scope==='personnel')return personnelAction(db,g.id,g.owner,order.kind,order.target||undefined,command,digest);
  if(order.scope==='operations')return operationAction(db,g.id,g.owner,order.kind,order.target,command,digest);
- return analysisAction(db,g.id,g.owner,command,digest);
+ return analysisAction(db,g.id,g.owner,command,digest,replayingOrder?order.costCents:undefined);
 }
 export async function prepareOrders(db:Database,g:Campaign,digest:Digest,pending?:Order[]){const list=pending??await orders(db,g.id),context=await planContext(db,g);for(const order of list){try{await applyOrder(context,order,digest,true);order.dueTurn=dueTurn(order,context);order.previewText=preview(order,context);}catch(e){if(e instanceof ApiError)throw new ApiError(422,'PENDING_ORDER_INVALID',order.title+': '+e.message);throw e;}}return {context,list};}
 function label(order:Order,context:any){const names:any={hire:'Contratar operador',renew:'Renovar vínculo',squad_create:'Criar equipe',squad_update:'Editar equipe',squad_member_add:'Adicionar integrante',squad_member_remove:'Remover integrante',activity:'Iniciar atividade',activity_cancel:'Interromper atividade',squad_training:'Treinar equipe',purchase:'Comprar kits',upgrade:'Melhorar módulo',maintenance:'Reparar kit',resupply:'Repor suprimentos',refurbish:'Reparar e repor kit',accept:'Aceitar contrato',cancel:'Cancelar contrato',start:'Iniciar missão',withdraw:'Retirar equipe',decision:'Responder decisão'};
@@ -101,15 +101,18 @@ export async function enqueue(db:Database,id:string,owner:string,route:any,comma
  if(await db.prepare('SELECT request_id FROM online_actions WHERE game_id=? AND request_id=? UNION ALL SELECT request_id FROM online_commands WHERE game_id=? AND request_id=?').bind(id,command.requestId,id,command.requestId).first())throw new ApiError(409,'REQUEST_REUSED','Identificador utilizado em outro comando.');
  if(g.activeRequest)throw new ApiError(409,'LOCKED','Conclua o lote antes de alterar o planejamento.');if(g.stateVersion!==command.expectedVersion)throw new ApiError(409,'VERSION_CONFLICT','A partida mudou. Atualize os dados.');
  const pending=await orders(db,id);
- const duplicate=pending.some(o=>o.kind===route.kind&&o.target===route.target&&(route.kind==='hire'?o.command.candidateId===command.candidateId:route.kind==='analysis'?o.command.targetType===command.targetType&&o.command.targetId===command.targetId&&o.command.topic===command.topic&&!!o.command.operational===!!command.operational:true));
+ if(route.kind==='analysis'&&command.targetType==='contract'&&!['operational','risk','difficulty'].includes(command.topic))
+  throw new ApiError(422,'INVALID_TOPIC','Assunto não se aplica a este alvo.');
+ const analysis=route.kind==='analysis'?normalizeAnalysis(command):command;
+ const duplicate=pending.some(o=>o.kind===route.kind&&o.target===route.target&&(route.kind==='hire'?o.command.candidateId===command.candidateId:route.kind==='analysis'?o.command.targetType===command.targetType&&o.command.targetId===command.targetId&&(analysis.operational?!!o.command.operational:o.command.topic===analysis.topic):true));
  if(!['purchase','vehicle_purchase','squad_create'].includes(route.kind)&&duplicate)throw new ApiError(422,'ORDER_ALREADY_PENDING','Esta ação já está agendada. Remova a ordem existente para alterá-la.');
  if(pending.length>=20)throw new ApiError(422,'ORDER_LIMIT','O plano comporta até 20 ordens. Confirme ou remova uma ordem para liberar espaço.');
- const {context}=await prepareOrders(db,g,digest,pending);const order:Order={id:command.requestId,scope:route.scope,kind:route.kind,target:route.target,command,title:'',costCents:0};if(order.kind==='analysis'){
+ const {context}=await prepareOrders(db,g,digest,pending);const order:Order={id:command.requestId,scope:route.scope,kind:route.kind,target:route.target,command:analysis,title:'',costCents:0};if(order.kind==='analysis'){
   const contract=command.targetType==='contract'?await db.prepare('SELECT title FROM online_contracts WHERE game_id=? AND id=?').bind(id,command.targetId).first():null;
-  order.title=command.operational?'Análise operacional · '+(contract?.title??command.targetId):analysisTitle(command.topic,command.targetType,command.targetId,contract?.title);
+  order.title=analysisTitle(order.command.topic,command.targetType,command.targetId,contract?.title);
  }else order.title=label(order,context);const cash=context.g.state.cashCents;const details=await applyOrder(context,order,digest);order.costCents=cash-context.g.state.cashCents;
  const next={...g,stateVersion:g.stateVersion+1};const response={...details,...projection(next),queued:true,orderId:order.id,title:order.title,costCents:order.costCents,dueTurn:dueTurn(order,context),previewText:preview(order,context),message:'Ordem planejada. O primeiro avanço já conta para a execução.'};
- if(await mutate(db,g,next,(guard,args)=>[db.prepare(`INSERT INTO online_pending_orders SELECT ?,?,?,?,?,?,?,?,?,?,'pending',NULL,? WHERE ${guard}`).bind(id,order.id,order.scope,order.kind,order.target,JSON.stringify(command),payload,order.title,order.costCents,g.state.turn,JSON.stringify(response),...args)]))return response;
+ if(await mutate(db,g,next,(guard,args)=>[db.prepare(`INSERT INTO online_pending_orders SELECT ?,?,?,?,?,?,?,?,?,?,'pending',NULL,? WHERE ${guard}`).bind(id,order.id,order.scope,order.kind,order.target,JSON.stringify(order.command),payload,order.title,order.costCents,g.state.turn,JSON.stringify(response),...args)]))return response;
  }throw new ApiError(409,'BUSY','Tente novamente com a mesma ordem.');
 }
 export async function cancelOrder(db:Database,id:string,owner:string,orderId:string,body:any){const command=commandSchema.parse(body),payload=JSON.stringify({kind:'cancel_pending_order',orderId,command});for(let n=0;n<30;n++){

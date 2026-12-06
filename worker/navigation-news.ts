@@ -25,6 +25,8 @@ export async function navigationNews(db:Database,id:string){
    FROM online_intel_current c JOIN campaign g ON g.id=c.game_id
    JOIN online_intel_records r ON r.game_id=c.game_id AND r.id=c.record_id
    WHERE r.source='analysis'
+   AND COALESCE(r.origin_id,'') NOT GLOB 'analysis-operational/*'
+   AND COALESCE(r.origin_id,'') NOT GLOB 'analysis-contact/*'
    AND (r.target_type='region' OR r.target_id IN (SELECT id FROM contracts))
    GROUP BY r.target_type,r.target_id,r.topic
   UNION ALL

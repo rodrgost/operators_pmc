@@ -30,32 +30,45 @@ it('planejamento: reserva integrantes para uma equipe e confirma transferências
  }finally{s.db.close()}
 });
 async function fixture(hook?:(sql:string,args:any[])=>void){const s=setup(hook),g=(await s.call('/games',{requestId:'create',name:'Planning PMC',seed:'planning'})).data,path='/games/'+g.id;await s.call(path+'/logistics');await s.call(path+'/intelligence');async function action(url:string,id:string,body:any={}){const current=(await s.call(path)).data;return s.call(path+url,{requestId:id,expectedVersion:current.stateVersion,...body});}const pass=(id='turn',turns=1)=>action('/advance',id,{turns,stopOnImportant:false});return {...s,path,g,action,pass};}
-it('planejamento: dossiê distingue análise agendada, em andamento, cancelada e concluída',async()=>{
+it('planejamento: análise única pode ser cancelada antes do avanço e entrega no primeiro dia',async()=>{
  const s=await fixture();
  try{
   const [contract,other]=(await s.call(s.path+'/contracts')).data;
   const view=async(id=contract.id)=>(await s.call(s.path+'/intelligence?targetType=contract&targetId='+id)).data.analyses;
-  const schedule=(id:string,topic:string)=>s.action('/intelligence/analyses',id,{targetType:'contract',targetId:contract.id,topic});
-
-  const queued=await schedule('study-risk','risk');
+  const schedule=(id:string,topic='operational')=>s.action('/intelligence/analyses',id,{targetType:'contract',targetId:contract.id,topic});
+  const initialCash=(await s.call(s.path)).data.cashCents;
+  const queued=await schedule('study-first');
   expect(queued.status).toBe(201);
-  const title='Análise de risco · '+contract.title;
-  expect(queued.data.title).toBe(title);
-  s.db.prepare("UPDATE online_pending_orders SET title='Solicitar análise' WHERE game_id=? AND id='study-risk'").run(s.g.id);
-  expect((await s.call(s.path+'/command-center')).data.pendingOrders).toContainEqual(expect.objectContaining({id:'study-risk',title}));
-  expect(await view()).toEqual([expect.objectContaining({topic:'risk',status:'scheduled',dueTurn:2})]);
+  const title='Análise operacional · '+contract.title;
+  expect(queued.data).toMatchObject({title,costCents:50000,dueTurn:1});
+  expect((await s.call(s.path+'/command-center')).data.pendingOrders).toContainEqual(expect.objectContaining({id:'study-first',title}));
+  expect(await view()).toEqual([expect.objectContaining({topic:'operational',status:'scheduled',dueTurn:1})]);
   expect(await view(other.id)).toEqual([]);
-  expect((await schedule('study-difficulty','difficulty')).status).toBe(201);
-  expect((await s.action('/orders/study-difficulty/cancel','cancel-study')).status).toBe(200);
-  expect(await view()).toEqual([expect.objectContaining({topic:'risk',status:'scheduled'})]);
-  expect((await s.pass('start-study')).data.status).toBe('completed');
-  expect(await view()).toEqual([expect.objectContaining({topic:'risk',status:'pending',dueTurn:2})]);
-  expect((await s.call(s.path+'/command-center')).data.agenda).toContainEqual(expect.objectContaining({id:'analysis-study-risk',title,tab:'contracts'}));
+  expect((await schedule('study-duplicate','difficulty')).data.code).toBe('ORDER_ALREADY_PENDING');
+  expect((await s.action('/orders/study-first/cancel','cancel-study')).status).toBe(200);
+  expect(await view()).toEqual([]);
+  expect((await s.call(s.path)).data.cashCents).toBe(initialCash);
+  expect((await schedule('study-final')).status).toBe(201);
   expect((await s.pass('finish-study')).data.status).toBe('completed');
-  expect(await view()).toEqual([expect.objectContaining({topic:'risk',status:'completed',completedTurn:2})]);
+  expect(await view()).toEqual([expect.objectContaining({topic:'operational',status:'completed',completedTurn:1})]);
+  expect((await s.call(s.path+'/finances/ledger')).data.filter((entry:any)=>entry.entryType==='intelligence_analysis'))
+   .toEqual([expect.objectContaining({turn:1,amountCents:-50000})]);
   expect((await s.call(s.path+'/command-center')).data.latestAdvance.events).toContainEqual(expect.objectContaining({type:'intelligence_analysis_completed',count:1}));
-  expect((await schedule('study-risk-again','risk')).status).toBe(201);
+  expect((await schedule('study-again')).data.code).toBe('ANALYSIS_CURRENT');
  }finally{s.db.close()}
+});
+it('planejamento: preserva o preço de uma análise agendada antes do reajuste',async()=>{
+ const s=await fixture();
+ try{
+  const [contract]=(await s.call(s.path+'/contracts')).data;
+  const result=await s.action('/intelligence/analyses','quoted',{targetType:'contract',targetId:contract.id,topic:'operational'});
+  expect(result.status).toBe(201);
+  s.db.prepare('UPDATE online_pending_orders SET cost_cents=25000 WHERE id=?').run('quoted');
+  expect((await s.pass('confirm-quoted')).data.status).toBe('completed');
+  const ledger=(await s.call(s.path+'/finances/ledger')).data;
+  expect(ledger.filter((entry:any)=>entry.entryType==='intelligence_analysis'))
+   .toEqual([expect.objectContaining({amountCents:-25000})]);
+ }finally{s.db.close();}
 });
 it('planejamento: reparo e reposição juntos exigem duas vagas e cobram uma vez',async()=>{
  const s=await fixture();
