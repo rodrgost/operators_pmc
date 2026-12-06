@@ -110,10 +110,6 @@ function operatorOptions(operator:any){
  if(operator.reservation&&operator.reservation.kind!=='mission')options.push('cancel')
  return [...new Set(options)]
 }
-function recommendedActivityDuration(operator:any){
- const action=rosterActions.value.get(operator.id)
- if(action==='recovery'||action==='rest')return formatCampaignDuration(action==='rest'?operator.restTurns:recoveryDuration(operator))
-}
 function candidateStatus(candidate:any){
  if(candidate.scheduledOrderId)return {tone:'planned',label:'Contratação agendada'}
  if(data.value.employed>=data.value.capacity)return {tone:'unready',label:'Limite de vínculos atingido'}
@@ -297,24 +293,19 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
      @keydown.esc="closeOperatorHistory(o.id)">
      <div class="dossier-front" :inert="historyOperatorId===o.id">
       <div class="dossier-identity">
-       <OperatorCardIdentity :person="o" :specialty="specs[o.specialization]" show-xp />
-       <p class="dossier-team">{{group.name}}</p>
+       <OperatorCardIdentity :person="o" :specialty="[specs[o.specialization],group.name].filter(Boolean).join(' · ')" show-xp />
       </div>
       <div class="roster-state">
        <StateBadge :status="o.availability" :label="availabilityLabel(o)" />
-       <span v-if="o.shakenTurns>0">Abalado · {{formatCampaignDuration(o.shakenTurns)}}</span>
+       <span v-if="currentOperatorActivity(o)">
+        <span class="sr-only">Atividade atual: </span>{{currentOperatorActivity(o)}}
+       </span>
+       <span v-if="o.shakenTurns>0">Abalado</span>
       </div>
-      <section class="dossier-block">
-       <h4>Condição atual</h4>
-       <dl class="dossier-fields">
-        <div><dt>Saúde</dt><dd>{{o.health}}/100<span v-if="o.injurySeverity"> · {{o.injurySeverity==='serious'?'Ferimento grave':'Ferimento leve'}}</span></dd></div>
-        <div><dt>Fadiga</dt><dd>{{o.fatigue}}/100</dd></div>
-        <div v-if="o.fatigue>0&&!o.reservation&&o.employment"><dt>Descanso completo</dt><dd>{{formatCampaignDuration(o.restTurns)}}</dd></div>
-        <div v-if="currentOperatorActivity(o)"><dt>Atividade atual</dt><dd>{{currentOperatorActivity(o)}}</dd></div>
-        <div v-if="o.reservation?.kind!=='mission'&&o.reservation?.end_turn!=null"><dt>Conclusão prevista</dt><dd>{{dateAt(o.reservation.end_turn)}}</dd></div>
-        <div v-else-if="!currentOperatorActivity(o)&&recommendedActivityDuration(o)"><dt>Duração prevista</dt><dd>{{recommendedActivityDuration(o)}}</dd></div>
-       </dl>
-      </section>
+      <dl class="dossier-fields" aria-label="Condição atual">
+       <div><dt>Saúde</dt><dd>{{o.health}}/100<span v-if="o.injurySeverity"> · {{o.injurySeverity==='serious'?'Ferimento grave':'Ferimento leve'}}</span></dd></div>
+       <div><dt>Fadiga</dt><dd>{{o.fatigue}}/100</dd></div>
+      </dl>
       <p v-if="o.arrearsCents" class="dossier-arrears">Salário em atraso · {{money(o.arrearsCents)}}</p>
       <PersonnelDossierProfile :labels="labels" :attributes="o.attributes" :traits="traitNames(o.traits)" />
       <section v-if="o.employment" class="dossier-block">
@@ -488,7 +479,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
  cursor:pointer;
  font-weight:650;
 }
-.squad-member-files .operator-dossier{margin-block-start:var(--space-3)}
+.squad-member-files .operator-dossier{margin-block-start:var(--space-2)}
 .squad-issues{
  margin:0;
  padding:var(--space-2) var(--space-2) var(--space-2) var(--space-5);
@@ -498,25 +489,23 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .squad-issues li{color:#594021}
 .recruitment-meta{justify-content:space-between;margin:var(--space-1) 0 var(--space-2);color:var(--command-info)}
 .recruitment-meta .secondary{margin-left:auto}
-.personnel-directory .operator-card{gap:var(--space-2)}
 .roster-group-name{margin:0}
 .roster-state{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2)}
 .roster-state>span:not(.state-badge){font-size:var(--text-caption)}
 .operator-sheet{display:grid;gap:var(--space-3)}
-.dossier-list{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-3);width:min(100%,760px);margin-inline:auto}
+.dossier-list{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-2);width:min(100%,760px);margin-inline:auto}
 .operator-dossier{
  --dossier-rule:#b3a389;
  --dossier-muted:#5d5142;
  min-width:0;
- padding:clamp(10px,3vw,24px);
- border:clamp(5px,1.8vw,10px) solid #ae8a55;
+ gap:var(--space-1);
+ padding:clamp(8px,2.25vw,18px);
+ border:clamp(4px,1.35vw,8px) solid #ae8a55;
  background:linear-gradient(130deg,#fbf4e3,#ecdfc5);
  color:#29251d;
 }
 .operator-dossier p,.operator-dossier :deep(.dossier-block :is(p,h4)){margin:0;color:inherit}
 .operator-dossier:focus-visible{outline:2px solid #43582f;outline-offset:-8px}
-.operator-dossier .dossier-team{color:var(--dossier-muted)}
-.dossier-team{padding-top:var(--space-1);font-size:var(--text-caption)}
 .operator-dossier :deep(.scheduled-orders){margin:0}
 .dossier-actions{margin-block-start:auto}
 .dossier-actions button{min-height:44px}
@@ -525,22 +514,24 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .dossier-actions .secondary{background:#e9dcbf;border-color:#9a8567;color:#34291c}
 .dossier-actions .secondary:hover{background:#dfceaa}
 .dossier-actions button:focus-visible{outline-color:#3d4d31}
-.dossier-identity{border-bottom:1px solid var(--dossier-rule);padding-block:6px var(--space-3)}
-.dossier-identity :deep(.operator-identity){position:relative;align-items:center}
+.dossier-identity{border-bottom:1px solid var(--dossier-rule);padding-block:4px var(--space-2)}
+.dossier-identity :deep(.operator-identity){position:relative;align-items:center;gap:var(--space-3)}
 .operator-dossier[data-operator-level="1"]{--dossier-rank-ink:#4c5864}
 .operator-dossier[data-operator-level="2"]{--dossier-rank-ink:#14538c}
 .operator-dossier[data-operator-level="3"]{--dossier-rank-ink:#602f8e}
 .operator-dossier[data-operator-level="4"]{--dossier-rank-ink:#805000}
-.dossier-identity :deep(.operator-portrait){width:76px;height:90px;border:5px solid var(--dossier-rank-ink);box-shadow:1px 2px 5px #342b1955;transform:rotate(-2deg)}
-.dossier-identity :deep(.operator-identity)::before{content:'';position:absolute;top:-6px;left:55px;width:7px;height:22px;border:2px solid #68716d;border-radius:8px;transform:rotate(12deg);z-index:1;pointer-events:none}
+.dossier-identity :deep(.operator-portrait){width:64px;height:76px;border:4px solid var(--dossier-rank-ink);box-shadow:1px 2px 5px #342b1955;transform:rotate(-2deg)}
+.dossier-identity :deep(.operator-identity)::before{content:'';position:absolute;top:calc(50% - 43px);left:45px;width:7px;height:18px;border:2px solid #68716d;border-radius:8px;transform:rotate(12deg);z-index:1;pointer-events:none}
 .dossier-identity :deep(.operator-identity p),.dossier-identity :deep(.operator-callsign),.dossier-identity :deep(.callsign-prefix),.dossier-identity :deep(.rank-progress){color:var(--dossier-muted)}
 .dossier-identity :deep(.rank-badge){color:var(--dossier-rank-ink)}
 .operator-dossier .roster-state>span:not(.state-badge){color:var(--dossier-muted)}
+.operator-dossier .roster-state :deep(.state-badge){padding:3px 7px}
 .operator-dossier .roster-state :deep(.state-badge.ready){background:transparent;color:#3e5631;border:2px solid currentColor;text-transform:uppercase}
 .operator-dossier :deep(.dossier-block){display:grid;gap:var(--space-1);min-width:0}
 .operator-dossier :deep(.dossier-block h4){font-size:var(--text-subtitle)}
 .operator-dossier :deep(.dossier-fields){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:0;border-top:1px solid var(--dossier-rule)}
-.operator-dossier :deep(.dossier-fields>div){padding:var(--space-1) var(--space-2);border-bottom:1px solid var(--dossier-rule);overflow-wrap:anywhere}
+.operator-dossier :deep(.dossier-fields>div){padding:3px var(--space-2);border-bottom:1px solid var(--dossier-rule);overflow-wrap:anywhere}
+.operator-dossier :deep(.dossier-fields :is(dt,dd)){line-height:1.25}
 .operator-dossier :deep(.dossier-fields>div:nth-child(odd)){border-right:1px solid var(--dossier-rule)}
 .operator-dossier :deep(.dossier-fields dt),.dossier-history span{color:var(--dossier-muted);font-size:var(--text-caption)}
 .operator-dossier :deep(.dossier-fields dd){margin:0;font-weight:650;font-variant-numeric:tabular-nums}

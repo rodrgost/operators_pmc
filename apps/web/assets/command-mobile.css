@@ -36,8 +36,8 @@
   }
 
   .planned-shell.pmc-mobile .account-bar {
-    min-height: 60px;
-    padding: calc(4px + env(safe-area-inset-top)) var(--mobile-gutter) 4px;
+    min-height: 0;
+    padding: calc(2px + env(safe-area-inset-top)) var(--mobile-gutter) 2px;
     gap: 4px 8px;
     color: var(--mobile-text);
     background: linear-gradient(105deg, #19211a, #101410);
@@ -52,7 +52,7 @@
   }
 
   .pmc-mobile .company-details summary {
-    min-height: 48px;
+    min-height: 44px;
   }
 
   .pmc-mobile .company-details summary .mobile-company {
@@ -68,8 +68,8 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     place-items: center;
-    width: 38px;
-    height: 36px;
+    width: 32px;
+    height: 30px;
     padding-inline-end: 4px;
     border-right: 1px solid var(--command-line);
   }
@@ -79,14 +79,14 @@
   }
 
   .pmc-mobile .mobile-company-crest .game-icon {
-    width: 34px;
-    height: 34px;
+    width: 28px;
+    height: 28px;
     color: #b6b587;
   }
 
   .pmc-mobile .company-details summary .mobile-company-crest > span {
     color: var(--mobile-gold);
-    font: 700 12px/1 var(--ui-numeric-font);
+    font: 700 11px/1 var(--ui-numeric-font);
     letter-spacing: .03em;
   }
 
@@ -96,7 +96,7 @@
     overflow: hidden;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
-    font: 700 clamp(1rem, 5.4vw, 1.55rem)/1.05 var(--ui-font);
+    font: 700 clamp(1rem, 5vw, 1.4rem)/1.05 var(--ui-font);
     white-space: normal;
     overflow-wrap: anywhere;
   }
@@ -110,9 +110,9 @@
     display: grid;
     justify-items: end;
     align-content: center;
-    gap: 3px;
+    gap: 2px;
     min-width: 0;
-    min-height: 48px;
+    min-height: 44px;
     padding: 0 0 0 8px;
     border: 0;
     border-radius: 0;
@@ -123,16 +123,16 @@
   .pmc-mobile .mobile-turn-number {
     display: block;
     color: var(--mobile-text);
-    font: 700 1rem/1 var(--ui-numeric-font);
+    font: 700 .875rem/1 var(--ui-numeric-font);
     letter-spacing: .07em;
     text-transform: uppercase;
   }
 
   .pmc-mobile .account-balance > strong {
-    padding: 3px 9px;
+    padding: 2px 6px;
     color: var(--mobile-gold);
     background: linear-gradient(100deg, #4d4c32, #303323);
-    font: 700 clamp(1rem, 4.4vw, 1.35rem)/1 var(--ui-numeric-font);
+    font: 700 clamp(1rem, 4.2vw, 1.25rem)/1 var(--ui-numeric-font);
     overflow-wrap: anywhere;
   }
 
@@ -213,8 +213,21 @@
     justify-content: center;
   }
 
+  .pmc-mobile .personnel > .section-title-nav {
+    margin-bottom: 2px;
+  }
+
+  .pmc-mobile .personnel > .section-title-nav button {
+    min-height: 44px;
+    padding-block: 2px;
+  }
+
   .planned-shell.pmc-mobile > .campaign-scroll > .content {
     padding: 6px var(--mobile-gutter) 12px;
+  }
+
+  .planned-shell.pmc-mobile > .campaign-scroll > .content--personnel {
+    padding-top: 2px;
   }
 
   .pmc-mobile .mobile-bottom-nav button[aria-current="page"] {
