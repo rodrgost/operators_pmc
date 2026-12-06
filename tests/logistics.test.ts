@@ -261,6 +261,10 @@ it('ofertas maiores publicam capacidade e pagam mais antes de escolher o transpo
  const fixed=async()=> '0'.repeat(64);
  const months=await Promise.all([0,1,2,3].map(month=>offers('return-capacity',month,fixed)));
  const recoveries=months.slice(0,3).map(month=>month.find(offer=>offer.type==='recovery')!);
+ const surveys=months.slice(0,3).map(month=>month.find(offer=>offer.type==='reconnaissance')!);
+ expect(surveys.map(offer=>JSON.parse(offer.intel_json).returnObjective.sites)).toEqual([1,3,5]);
+ expect(surveys[1].reward_cents).toBeGreaterThan(surveys[0].reward_cents);
+ expect(surveys[2].reward_cents).toBeGreaterThan(surveys[1].reward_cents);
  const escorts=months.slice(0,3).map(month=>month.find(offer=>offer.type==='escort')!);
  expect(escorts.map(offer=>JSON.parse(offer.intel_json).returnObjective.escortCarrier)).toEqual(['client','company','company']);
  expect(escorts[1].reward_cents).toBeGreaterThan(escorts[0].reward_cents);

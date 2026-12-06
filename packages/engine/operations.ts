@@ -61,7 +61,10 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
    const factor=passengersReturned!==undefined&&returnPlan?.objective.kind==='passengers'
     ? Math.min(score,passengersReturned/returnPlan.objective.people)
     : Math.max(config.minimumCompletionFactor,Math.min(earlyPartial?config.evacuationPartialMaximum:1,score));
-   const total=Math.round(c.reward_cents*factor);payment=total-m.advance_cents;m.paid_cents=total;delta=config.successReputation;
+   const surveyFactor=returnPlan?.objective.kind==='survey'
+    ? (returnPlan.surveyedSites??0)/returnPlan.objective.sites
+    : 1;
+   const total=Math.round(c.reward_cents*Math.min(factor,surveyFactor));payment=total-m.advance_cents;m.paid_cents=total;delta=config.successReputation;
    ledger.push({sourceId:'mission:'+m.id+':completion',entryType:'mission_completion',turn,amountCents:payment});
   }else {payment=-m.advance_cents;m.paid_cents=0;if(payment)ledger.push({sourceId:'mission:'+m.id+':refund',entryType:'advance_refund',turn,amountCents:payment});}
   cash+=payment;
@@ -99,7 +102,9 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
   }));
   const objective=returnPlan?.objective;
   const returned=objective?.kind==='passengers'?passengersReturned??(status==='completed'?objective.people:returnPlan?.passengersArrived??0):undefined;
-  const returnObjective=objective?{...objective,delivered:status==='completed'&&!earlyPartial,returned}:undefined;
+  const surveyedSites=objective?.kind==='survey'?(status==='completed'?returnPlan?.surveyedSites??0:0):undefined;
+  const delivered=status==='completed'&&!earlyPartial&&(objective?.kind!=='survey'||surveyedSites===objective.sites);
+  const returnObjective=objective?{...objective,delivered,returned,surveyedSites}:undefined;
   const shockWithdrawal=o.decisions.some(d=>d.mission_id===m.id&&isShockDecision(d)&&d.chosen_action==='withdraw'&&d.status==='resolved');
   report(m,status,earlyPartial?'Missão encerrada com sucesso parcial':status==='completed'?'Missão concluída':status==='withdrawn'?'Retirada concluída':'Missão fracassada',earlyPartial?'A equipe encerrou a evacuação com parte do objetivo cumprida.':reportNarrative(status,[m.id,turn,'final']),{}, {earlyPartial,successPoints:m.success_points,requiredSuccessPoints:config.minimumSuccessPoints,maximumSuccessPoints:config.stages.length*2,rewardCents:c.reward_cents,paymentCents:payment,reputationDelta:reputation-previousReputation,reputationAfter:reputation,totalPaidCents:m.paid_cents,advanceCents:m.advance_cents,crewAtReturn,evacuationChoice,shockWithdrawal,returnObjective,returnFailure,promotions:promotions.length?promotions:undefined});
   event('mission_'+status,status==='completed'?'Missão concluída':status==='withdrawn'?'Equipe retornou':'Missão fracassada',c.title+' · consulte o relatório.',true);
@@ -272,16 +277,21 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
   m.success_points+=outcome==='success'||outcome==='complication'?2:outcome==='partial'?1:0;m.completed_stages++;m.stage_index++;m.stage_due_turn=turn+1;
   const objectiveProgress=outcome!=='failure';
   if(returnPlan&&config.stages[resolvedStage]==='Execução'){
+   if(objective?.kind==='survey'){
+    returnPlan.surveyedSites=outcome==='failure'?0:outcome==='partial'?Math.ceil(objective.sites/2):objective.sites;
+   }
    returnPlan.secured=objectiveProgress;
    m.return_plan_json=JSON.stringify(returnPlan);
   }
   if(m.stage_index>=config.stages.length){
    let returnFailure:string|undefined;
    if(returnPlan){
-    if(!returnPlan.secured)returnFailure='A equipe não conseguiu garantir o objetivo na etapa de execução.';
+    if(!returnPlan.secured)returnFailure=objective?.kind==='survey'
+     ? 'A equipe não conseguiu coletar dados de nenhum local.'
+     : 'A equipe não conseguiu garantir o objetivo na etapa de execução.';
     else if(!objectiveProgress)returnFailure=objective?.kind==='cargo'&&objective.escortCarrier
      ? 'O destinatário não confirmou a entrega da carga.'
-     : 'A equipe não conseguiu concluir o retorno com o objetivo.';
+     : objective?.kind==='survey'?'O relatório do levantamento não foi entregue.':'A equipe não conseguiu concluir o retorno com o objetivo.';
     else if(returnPlan.vehicleId&&!transport)returnFailure=objective?.kind==='cargo'&&objective.escortCarrier
      ? 'O veículo da companhia ficou indisponível antes de chegar ao destino.'
      : 'O transporte reservado ficou indisponível para a volta com o objetivo.';

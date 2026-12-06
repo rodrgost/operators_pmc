@@ -1,10 +1,10 @@
-import {returnCapacity,transportModeLabels,type ReturnObjective,type ReturnPlan} from '../packages/engine/return-transport.ts';
+import {returnCapacity,surveySpecialistReady,transportModeLabels,type ReturnObjective,type ReturnPlan} from '../packages/engine/return-transport.ts';
 import {clientReturnVehicle,vehicleType} from '../packages/engine/garage.ts';
 import {operationStage} from '../packages/engine/operation-stages.ts';
 import {readIntelligence,intelligenceWrites} from './intelligence.ts';
 import {dossier,operationalReport,type Intelligence} from '../packages/engine/intelligence.ts';
 import {readLogistics,logisticsWrites,equipmentPlan,logisticsView} from './logistics.ts';
-import {moduleCapacity,transportOperatorCapacity,config as logisticsConfig,type Logistics} from '../packages/engine/logistics.ts';
+import {itemType,moduleCapacity,transportOperatorCapacity,config as logisticsConfig,type Logistics} from '../packages/engine/logistics.ts';
 import {z} from 'zod';
 import {countries,organizations,rules} from '../packages/rules/index.ts';
 import {type Database,type Statement,type Campaign,ApiError,mutate,getGame,projection} from './persistence.ts';
@@ -125,8 +125,15 @@ export function validatePlan(g:Campaign,p:Personnel,o:Operations,c:any,command:a
    assert(capacity.load.free>=0,'DEPARTURE_LOAD','A partida exige '+(capacity.load.used+capacity.load.reserved)+' unidades de carga. O limite é '+capacity.load.limit+'.');
   }
   else{
-   assert(capacity.compatible,'RETURN_TRANSPORT_REQUIRED','Use um meio de transporte admitido para o retorno: '+objective.modes.map(mode=>transportModeLabels[mode]).join(', ')+'.');
+   const access=objective.kind==='survey'?'O levantamento exige acesso por: ':'Use um meio de transporte admitido para o retorno: ';
+   assert(capacity.compatible,objective.kind==='survey'?'SURVEY_ACCESS_REQUIRED':'RETURN_TRANSPORT_REQUIRED',access+objective.modes.map(mode=>transportModeLabels[mode]).join(', ')+'.');
    assert(capacity.load.free>=0,'RETURN_LOAD','O retorno exige '+(capacity.load.used+capacity.load.reserved)+' unidades de carga. O limite é '+capacity.load.limit+'.');
+  }
+  if(objective.kind==='survey'){
+   assert(surveySpecialistReady(objective,crew.map(op=>JSON.parse(op.profile_json))),'SURVEY_SPECIALIST_REQUIRED',
+    'Inclua um especialista em Reconhecimento com Percepção '+objective.minimumPerception+' ou superior.');
+   assert(equipment.kits.some(kit=>itemType(kit).category==='recon'&&itemType(kit).quality>=objective.minimumKitQuality),'SURVEY_KIT_REQUIRED',
+    'Selecione um kit de Reconhecimento '+['I','II','III'][objective.minimumKitQuality-1]+' ou superior.');
   }
   assert(capacity.seats.free>=0,'RETURN_SEATS','O retorno exige '+(capacity.seats.used+capacity.seats.reserved)+' lugares. O limite é '+capacity.seats.limit+'.');
   returnPlan={objective,vehicleId:vehicle?.id??null,transport,capacity};

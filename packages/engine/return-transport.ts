@@ -1,9 +1,18 @@
 import type {VehicleFamily} from './garage.ts';
 
 export type TransportMode = 'foot' | VehicleFamily;
+export interface SurveyObjective {
+ kind:'survey';
+ sites:number;
+ detail:'básico'|'detalhado'|'especializado';
+ minimumKitQuality:1|2|3;
+ minimumPerception:number;
+ modes:readonly TransportMode[];
+}
 export type ReturnObjective =
  | {kind:'cargo'; name:string; units:number; modes:readonly TransportMode[]; escortCarrier?:'client'|'company'}
- | {kind:'passengers'; people:number; modes:readonly TransportMode[]; clientVehicleCatalogId?:string};
+ | {kind:'passengers'; people:number; modes:readonly TransportMode[]; clientVehicleCatalogId?:string}
+ | SurveyObjective;
 
 interface ContractScope {
  objective:ReturnObjective;
@@ -36,12 +45,23 @@ const escortScopes:ContractScope[]=[
  {objective:{kind:'cargo',name:'Equipamento de infraestrutura',units:12,modes:['car'],escortCarrier:'company'},difficulty:5,premiumCents:350000},
 ];
 
+const surveyScopes:ContractScope[]=[
+ {objective:{kind:'survey',sites:1,detail:'básico',minimumKitQuality:1,minimumPerception:0,modes:['foot','car','helicopter']},difficulty:0,premiumCents:0},
+ {objective:{kind:'survey',sites:3,detail:'detalhado',minimumKitQuality:2,minimumPerception:55,modes:['foot','car','helicopter']},difficulty:5,premiumCents:250000},
+ {objective:{kind:'survey',sites:5,detail:'especializado',minimumKitQuality:3,minimumPerception:65,modes:['helicopter']},difficulty:9,premiumCents:600000},
+];
+
 export function contractReturnScope(type:string,variant:number):ContractScope|null {
- const scopes=type==='recovery'?recoveryScopes:type==='rescue'?rescueScopes:type==='extraction'?extractionScopes:type==='escort'?escortScopes:null;
+ const scopes=type==='recovery'?recoveryScopes:type==='rescue'?rescueScopes:type==='extraction'?extractionScopes:type==='escort'?escortScopes:type==='reconnaissance'?surveyScopes:null;
  return scopes?.[variant%scopes.length]??null;
 }
 
 export function returnObjectiveText(objective:ReturnObjective,type:string) {
+ if(objective.kind==='survey'){
+  const location=objective.sites===1?' local.':' locais.';
+  const access=objective.modes.length===1&&objective.modes[0]==='helicopter'?' Os locais só têm acesso por helicóptero.':'';
+  return 'Entregar um levantamento '+objective.detail+' de '+objective.sites+location+access;
+ }
  if(objective.kind==='cargo'&&objective.escortCarrier){
   return objective.escortCarrier==='client'
    ? 'Acompanhar o comboio do cliente e confirmar a entrega: '+objective.name+'.'
@@ -73,4 +93,10 @@ export interface ReturnPlan {
  capacity:ReturnType<typeof returnCapacity>;
  secured?:boolean;
  passengersArrived?:number;
+ surveyedSites?:number;
+}
+
+export function surveySpecialistReady(objective:SurveyObjective,crew:readonly {specialization?:string;attributes?:{perception?:number}}[]){
+ return objective.minimumPerception===0||crew.some(operator=>operator.specialization==='recon'
+  &&(operator.attributes?.perception??0)>=objective.minimumPerception);
 }

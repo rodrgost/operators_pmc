@@ -1,6 +1,6 @@
 import {supportsMission} from '../packages/engine/garage.ts';
 import {transportLoadCapacity,transportOperatorCapacity} from '../packages/engine/logistics.ts';
-import {returnCapacity} from '../packages/engine/return-transport.ts';
+import {returnCapacity,surveySpecialistReady} from '../packages/engine/return-transport.ts';
 import {it,expect} from 'vitest';
 import {setupImmediate as setup} from './online-helpers.ts';
 async function fixture(seed='quality-336'){
@@ -68,6 +68,8 @@ async function campaign(chunk:number){const s=await fixture();let sequence=0;con
    const selected=c.requiredEquipment.map((category:string)=>kits.find((k:any)=>k.category===category));
    if(selected.some((kit:any)=>!kit))return false;
    const goal=c.returnObjective;
+   if(goal?.kind==='survey'&&(!surveySpecialistReady(goal,free)
+    ||!selected.some((kit:any)=>kit.category==='recon'&&kit.quality>=goal.minimumKitQuality)))return false;
    const vehicle=vehicleId?carStatus:null;
    if(vehicle&&!supportsMission(vehicle,c.type,goal))return false;
    const load=selected.reduce((total:number,kit:any)=>total+kit.missionWeight,0);

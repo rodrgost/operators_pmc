@@ -482,3 +482,60 @@ it.each([true,false])('escolta em frota própria exige carga na partida e regist
   if(!delivered)expect(reports.at(-1).totalPaidCents).toBe(0);
  }finally{s.db.close()}
 });
+
+it('reconhecimento especializado valida acesso, Percepção e nível do kit antes de mobilizar',async()=>{
+ const s=await fixture(undefined,'reconnaissance');
+ try{
+  const route='/contracts/'+s.contract.id;
+  expect(s.contract.returnObjective).toMatchObject({kind:'survey',sites:1,minimumKitQuality:1});
+  const objective={kind:'survey',sites:5,detail:'especializado',minimumKitQuality:3,minimumPerception:65,modes:['helicopter']};
+  s.db.prepare("UPDATE online_contracts SET intel_json=json_set(intel_json,'$.returnObjective',json(?)) WHERE id=?")
+   .run(JSON.stringify(objective),s.contract.id);
+  s.db.prepare("UPDATE online_equipment SET catalog_id='recon-1' WHERE id='test-kit'").run();
+  s.db.prepare("INSERT INTO online_equipment (game_id,id,catalog_id,condition,supplies,status) VALUES (?,'recon-advanced','recon-3',100,100,'available')").run(s.g.id);
+  s.db.prepare("INSERT INTO online_vehicles (game_id,id,catalog_id,condition,status) VALUES (?,'survey-aircraft','helicopter-1',100,'available')").run(s.g.id);
+  s.db.prepare("UPDATE online_operators SET profile_json=json_set(profile_json,'$.specialization','recon','$.attributes.perception',64)").run();
+  expect((await s.action(route+'/accept','accept')).status).toBe(200);
+  expect((await s.call(s.path+route+'/plan',s.plan)).data.code).toBe('VEHICLE_INCOMPATIBLE');
+  const air={...s.plan,vehicleId:'survey-aircraft'};
+  expect((await s.call(s.path+route+'/plan',air)).data.code).toBe('SURVEY_SPECIALIST_REQUIRED');
+  s.db.prepare("UPDATE online_operators SET profile_json=json_set(profile_json,'$.attributes.perception',65) WHERE id=?").run(s.ids[2]);
+  expect((await s.action(route+'/start','basic-kit',air)).data.code).toBe('SURVEY_KIT_REQUIRED');
+  const plan={...air,equipmentIds:['recon-advanced']};
+  const preview=await s.call(s.path+route+'/plan',plan);
+  expect(preview.data.returnPlan).toMatchObject({objective,capacity:{load:{used:4,reserved:0}}});
+  const started=await s.action(route+'/start','survey',plan);
+  expect(started.status).toBe(201);
+  await s.advance(4,'survey-report');
+  const reports=(await s.call(s.path+'/missions/'+started.data.missionId+'/reports')).data;
+  expect(reports.at(-1)).toMatchObject({outcome:'completed',returnObjective:{sites:5,surveyedSites:5,delivered:true}});
+ }finally{s.db.close()}
+});
+
+it('reconhecimento parcial registra os locais levantados e limita o pagamento à cobertura',async()=>{
+ const p=emptyPersonnel(),o=emptyOperations();
+ const profile={name:'Operador',level:1,xp:0,specialization:'recon',traits:[],
+  attributes:{combat:70,stealth:70,technical:70,perception:70,endurance:70,leadership:70}};
+ for(const id of ['a','b']){
+  p.operators.push({id,profile_json:JSON.stringify(profile),health:100,fatigue:0,morale:100});
+  p.contracts.push({operator_id:id,status:'active',start_turn:0,end_turn:100});
+  o.assignments.push({mission_id:'m',operator_id:id,snapshot_json:JSON.stringify(profile)});
+ }
+ const c={id:'c',type:'reconnaissance',title:'Levantamento',difficulty:1,risk:1,status:'active',reward_cents:900000};
+ o.contracts.push(c);
+ o.missions.push({id:'m',contract_id:'c',leader_id:'a',status:'active',stage_index:2,stage_due_turn:3,
+  delays:0,success_points:4,completed_stages:2,advance_cents:180000,
+  directives_json:JSON.stringify({posture:'balanced',priority:'objective',riskTolerance:'high',withdrawalPolicy:'normal'}),
+  return_plan_json:JSON.stringify({objective:{kind:'survey',sites:3,detail:'detalhado',minimumKitQuality:2,minimumPerception:55,modes:['foot']},vehicleId:null}),
+ });
+ const digest=async()=> '80000000ffffffff'+'0'.repeat(48);
+ const measure=await operationsTurn(o,p,3,0,0,'survey',digest);
+ c.difficulty=Math.ceil(JSON.parse(measure.reports[0].audit_json).capacity+1);
+ const partial=await operationsTurn(o,p,3,0,0,'survey',digest);
+ expect(JSON.parse(partial.reports[0].summary_json).outcome).toBe('partial');
+ partial.operations.contracts[0].difficulty=1;
+ const closed=await operationsTurn(partial.operations,partial.personnel,4,partial.cash,0,'survey',digest);
+ expect(JSON.parse(closed.reports.at(-1)!.summary_json)).toMatchObject({
+  outcome:'completed',returnObjective:{sites:3,surveyedSites:2,delivered:false},totalPaidCents:600000,
+ });
+});
