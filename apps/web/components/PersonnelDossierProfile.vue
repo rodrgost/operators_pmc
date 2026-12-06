@@ -16,7 +16,7 @@ const highlights=computed(()=>{
 <template>
  <section class="dossier-block">
   <h4>Atributos e perfil</h4>
-  <dl class="dossier-fields">
+  <dl class="dossier-fields dossier-attributes">
    <div v-for="(label,key) in labels" :key="key" :class="{'dossier-highlight':highlights.has(key)}">
     <dt>{{label}}</dt><dd>{{attributes?.[key] ?? '—'}}</dd>
    </div>

@@ -205,6 +205,7 @@ function finishDossierSwipe(event:PointerEvent){
  if(dx>0&&swipe.historyOpen)closeOperatorHistory(swipe.operatorId)
 }
 watch(()=>[props.game.id,props.game.stateVersion,personnelSection.value],()=>{
+ selected.value=null
  historyRequest++
  historyOperatorId.value=null
  dossierSwipe=null
@@ -272,7 +273,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
    </ul>
   </section>
  </details>
- <section v-if="!onlyCandidates" class="personnel-directory" :class="{'team-desk':showingSquads}" aria-labelledby="personnel-roster">
+ <section v-if="!onlyCandidates" class="personnel-directory" aria-labelledby="personnel-roster">
   <div class="directory-heading">
    <h2 id="personnel-roster">{{showingSquads?'Equipes permanentes':'Efetivo'}}</h2>
    <button v-if="showingSquads" type="button" class="secondary" :disabled="locked" @click="edit()">Nova equipe</button>
@@ -285,36 +286,35 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     <span class="roster-group-status">{{group.total}} {{group.total===1?'operador':'operadores'}}</span>
    </div>
    <template v-for="s in showingSquads&&group.squad?[group.squad]:[]" :key="s.id">
-    <article class="panel operator-card squad-controls squad-folder" data-action-card :id="'personnel-s-'+s.id">
-     <header class="roster-group-heading squad-folder-heading">
-      <h3 :id="'roster-group-'+group.key" class="roster-group-name squad-folder-tab">{{group.name}}</h3>
-      <span class="roster-group-status">
-       <span>{{group.total}} {{group.total===1?'operador':'operadores'}}</span>
-       <StateBadge :status="s.ready?'ready':'unready'" :label="s.ready?'Pronta':'Pendente'" />
-      </span>
+    <article class="operator-card operator-dossier squad-controls" data-action-card :id="'personnel-s-'+s.id">
+     <header class="dossier-identity roster-group-heading">
+      <h3 :id="'roster-group-'+group.key">{{group.name}}</h3>
+      <span class="squad-count">{{group.total}} {{group.total===1?'operador':'operadores'}}</span>
      </header>
-     <div class="squad-controls-body">
-      <dl class="personnel-attributes">
+     <div class="roster-state">
+      <StateBadge :status="s.ready?'ready':'unready'" :label="s.ready?'Pronta':'Pendente'" />
+     </div>
+     <section class="dossier-block">
+      <h4>Formação</h4>
+      <dl class="dossier-fields">
        <div><dt>Disponíveis</dt><dd>{{squadView(s).available}} / {{squadView(s).total}}</dd></div>
        <div><dt>Familiaridade</dt><dd>{{s.familiarity}} / 100</dd></div>
-      </dl>
-      <dl class="squad-leadership">
        <div><dt>Líder</dt><dd>{{operatorName(s.leaderId)}}</dd></div>
        <div><dt>Substituto</dt><dd>{{operatorName(s.deputyId)}}</dd></div>
        <div><dt>Líder apto</dt><dd>{{operatorName(s.effectiveLeaderId)}}</dd></div>
       </dl>
-      <p v-if="group.operators.length" class="squad-composition"><strong>Composição</strong> · {{group.operators.map(operator=>operator.name).join(', ')}}</p>
-      <ul v-if="squadView(s).issues.length" class="squad-issues"><li v-for="issue in squadView(s).issues" :key="issue">{{issue}}</li></ul>
-      <div class="personnel-actions personnel-card-actions">
-       <button type="button" class="primary" :disabled="locked" @click="edit(s)">Editar formação</button>
-       <button v-if="undoTrainingMember(s)" type="button" class="secondary" :disabled="locked" @click="run('/operators/'+undoTrainingMember(s)+'/activities/cancel',{})">Desfazer treino conjunto</button>
-       <button type="button" class="secondary" :disabled="locked" @click="run('/squads/'+s.id,{},'DELETE')">Desfazer equipe</button>
-      </div>
-      <PendingOrderNotice :orders="scheduled(s.id)" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
+     </section>
+     <ul v-if="squadView(s).issues.length" class="squad-issues"><li v-for="issue in squadView(s).issues" :key="issue">{{issue}}</li></ul>
+     <div class="dossier-actions action-row">
+      <button type="button" class="primary" :disabled="locked" @click="edit(s)">Editar formação</button>
+      <button v-if="undoTrainingMember(s)" type="button" class="secondary" :disabled="locked" @click="run('/operators/'+undoTrainingMember(s)+'/activities/cancel',{})">Desfazer treino conjunto</button>
+      <button type="button" class="secondary" :disabled="locked" @click="run('/squads/'+s.id,{},'DELETE')">Desfazer equipe</button>
      </div>
+     <PendingOrderNotice :orders="scheduled(s.id)" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
     </article>
    </template>
-   <div v-if="!showingSquads" class="dossier-list">
+   <component :is="showingSquads?'details':'div'" v-if="group.operators.length" :class="showingSquads?'squad-member-files':'dossier-list'">
+    <summary v-if="showingSquads">Fichas dos integrantes</summary>
     <article v-for="o in group.operators" :key="o.id" data-action-card :id="'personnel-o-'+o.id" :aria-label="o.name" tabindex="-1"
      class="operator-card operator-dossier roster-dossier" :class="{'is-history-open':historyOperatorId===o.id}"
      :data-operator-level="Math.min(o.level,maximumOperatorLevel)"
@@ -345,10 +345,8 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
       <PersonnelDossierProfile :labels="labels" :attributes="o.attributes" :traits="traitNames(o.traits)" />
       <section v-if="o.employment" class="dossier-block">
        <h4>Vínculo</h4>
-       <dl class="dossier-fields">
+       <dl class="dossier-fields dossier-salary">
         <div><dt>Salário mensal</dt><dd>{{money(o.employment.salary_cents)}}</dd></div>
-        <div><dt>Próximo salário</dt><dd>{{dateAt(o.employment.next_pay_turn)}}</dd></div>
-        <div v-if="o.hiredTurn!=null"><dt>Admissão</dt><dd>{{dateAt(o.hiredTurn)}}</dd></div>
        </dl>
       </section>
       <PendingOrderNotice :orders="scheduled(o.id)" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
@@ -382,10 +380,10 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
       </section>
      </div>
     </article>
-   </div>
+   </component>
   </section>
  </section>
- <FocusDialog v-if="selected&&personnelSection==='roster'" :title="actionLabels[operatorView]" :busy="busy" :error="error"
+ <FocusDialog v-if="selected&&!onlyCandidates" :title="actionLabels[operatorView]" :busy="busy" :error="error"
   @close="selected=null" @click.capture="feedbackTarget='#personnel-o-'+selected.id">
   <section class="operator-sheet">
    <OperatorCardIdentity :person="selected" :specialty="specs[selected.specialization]" show-xp />
@@ -444,7 +442,6 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
       <div><dt>Salário mensal</dt><dd>{{money(c.salaryCents)}}</dd></div>
       <div><dt>Bônus inicial</dt><dd>{{money(c.signingBonusCents)}}</dd></div>
       <div v-if="fitWeights.length"><dt>Adequação à missão</dt><dd>{{missionFitScore(fitWeights,c.attributes)}}/100</dd></div>
-      <div v-if="(c.expiresTurn??data.nextMarketTurn)!=null"><dt>Oferta até</dt><dd>{{dateAt(c.expiresTurn??data.nextMarketTurn)}}</dd></div>
      </dl>
     </section>
     <PersonnelDossierProfile :labels="labels" :attributes="c.attributes" :traits="traitNames(c.traits)">
@@ -501,101 +498,33 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .directory-heading{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
 .directory-heading h2{color:#edf2f3}
 .directory-empty{color:#b6c9d1}
-.team-desk{
- --folder-kraft:#ae8a55;
- --folder-paper:linear-gradient(130deg,#fbf4e3,#ecdfc5);
- --folder-ink:#29251d;
- --folder-muted:#5d5142;
- --folder-rule:#b3a389;
- width:min(100%,880px);
- margin-inline:auto;
- padding:clamp(6px,2vw,24px);
- border:1px solid #544438;
- border-radius:4px;
- background:
-  repeating-linear-gradient(0deg,transparent 0 4px,#ffffff07 4px 5px),
-  linear-gradient(126deg,#403125,#2c221c 65%,#382a21);
-}
-.team-desk .directory-heading{justify-content:space-between;padding:var(--space-1)}
-.team-desk .directory-heading h2,.team-desk .directory-empty{color:#f4e9d4;margin:0}
-.team-desk .directory-empty{padding:var(--space-2)}
-.team-desk .roster-group+.roster-group{margin-top:0}
-.team-desk .squad-folder{
- gap:0;
- margin:0;
- padding:0;
- border:0;
- border-radius:8px 8px 3px 3px;
- background:var(--folder-kraft);
- color:var(--folder-ink);
- box-shadow:0 5px 12px #160e0a70;
-}
-.squad-folder .squad-folder-heading{
- align-items:center;
- min-width:0;
- padding:var(--space-1) var(--space-2) 0 0;
- color:var(--folder-ink);
-}
-.squad-folder .squad-folder-tab{
- flex:1 1 40%;
- max-width:68%;
+.directory-heading:has(>button){justify-content:space-between}
+.squad-controls,.squad-member-files{width:min(100%,760px);margin-inline:auto}
+.squad-controls .roster-group-heading{flex-wrap:wrap}
+.squad-controls .roster-group-heading h3{margin:0;overflow-wrap:anywhere}
+.squad-count{color:var(--dossier-muted);font-size:var(--text-caption)}
+.squad-member-files{margin-block-start:var(--space-2)}
+.squad-member-files summary{
+ min-height:44px;
  padding:var(--space-2) var(--space-3);
- border-radius:7px 7px 0 0;
- background:#e1c396;
- color:inherit;
+ border:1px solid #9a8567;
+ background:#e9dcbf;
+ color:#34291c;
+ cursor:pointer;
+ font-weight:650;
 }
-.squad-folder .roster-group-status{color:#2f2619;justify-content:flex-end}
-.squad-folder :deep(.state-badge.ready){background:#e0e6cb;border-color:#50623a;color:#394a2a}
-.squad-folder :deep(.state-badge.attention){background:#f4d4a5;border-color:#776037;color:#674716}
-.squad-folder .squad-controls-body{
- display:grid;
- min-width:0;
- gap:var(--space-3);
- margin:0 clamp(4px,1vw,8px) clamp(4px,1vw,8px);
- padding:clamp(10px,3.5vw,26px);
- background:var(--folder-paper);
-}
-.squad-folder .personnel-attributes{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-2)}
-.squad-folder .personnel-attributes>div{
- display:grid;
- gap:2px;
- min-width:0;
- border-color:var(--folder-rule);
-}
-.squad-folder .personnel-attributes dt,.squad-leadership dt{color:var(--folder-muted);font-size:var(--text-caption)}
-.squad-folder .personnel-attributes dd{color:inherit;font-size:var(--text-subtitle)}
-.squad-leadership{display:grid;gap:var(--space-1)}
-.squad-leadership>div{display:grid;grid-template-columns:minmax(74px,28%) minmax(0,1fr);gap:var(--space-2)}
-.squad-leadership dd{margin:0;font-weight:650;overflow-wrap:anywhere}
-.squad-folder .squad-composition{margin:0;color:var(--folder-ink);padding-top:var(--space-2);border-top:1px solid var(--folder-rule);overflow-wrap:anywhere}
-.squad-folder .squad-issues{
+.squad-member-files .operator-dossier{margin-block-start:var(--space-3)}
+.squad-issues{
  margin:0;
  padding:var(--space-2) var(--space-2) var(--space-2) var(--space-5);
  border-inline-start:3px solid #9a672c;
  background:#efddbd;
 }
-.squad-folder .squad-issues li{color:#594021}
-.squad-folder .personnel-actions{flex-wrap:wrap;margin:0;gap:var(--space-2)}
-.squad-folder .personnel-actions button{min-height:44px;min-width:min(100%,140px)}
-.squad-folder .personnel-actions .primary{background:#3d4d31;border-color:#3d4d31;color:#fff8e9}
-.squad-folder .personnel-actions .primary:hover{background:#2e3b25}
-.squad-folder .personnel-actions .secondary{background:#e9dcbf;border-color:#9a8567;color:#34291c}
-.squad-folder .personnel-actions .secondary:hover{background:#dfceaa}
-.squad-folder .personnel-actions button:focus-visible{outline-color:#3d4d31}
-.squad-folder :deep(.scheduled-orders){min-width:0;margin:0}
-@media(max-width:430px){
- .squad-folder .squad-folder-tab{flex-basis:100%;max-width:none}
- .squad-folder .roster-group-status{margin:0 0 var(--space-1) var(--space-2);justify-content:flex-start}
- .squad-folder .personnel-actions{display:grid;grid-template-columns:minmax(0,1fr)}
-}
+.squad-issues li{color:#594021}
 .recruitment-meta{justify-content:space-between;margin:var(--space-1) 0 var(--space-2);color:var(--command-info)}
 .recruitment-meta .secondary{margin-left:auto}
 .personnel-directory .operator-card{gap:var(--space-2)}
-.roster-group-name,.squad-controls dl{margin:0}
-.squad-controls dt{min-width:0;overflow-wrap:anywhere}
-.personnel-card-actions{margin-top:var(--space-1);flex-wrap:wrap}
-.squad-controls .roster-group-heading,.squad-controls .roster-group-status{flex-wrap:wrap}
-.squad-controls .roster-group-status{flex-shrink:1;white-space:normal}
+.roster-group-name{margin:0}
 .roster-state{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2)}
 .roster-state>span:not(.state-badge){font-size:var(--text-caption)}
 .operator-sheet{display:grid;gap:var(--space-3)}
@@ -628,10 +557,14 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .dossier-actions button:focus-visible{outline-color:#3d4d31}
 .dossier-identity{border-bottom:1px solid var(--dossier-rule);padding-block:6px var(--space-3)}
 .dossier-identity :deep(.operator-identity){position:relative;align-items:center}
-.dossier-identity :deep(.operator-portrait){width:76px;height:90px;border:5px solid #fbf4e3;box-shadow:1px 2px 5px #342b1955;transform:rotate(-2deg)}
+.operator-dossier[data-operator-level="1"]{--dossier-rank-ink:#4c5864}
+.operator-dossier[data-operator-level="2"]{--dossier-rank-ink:#14538c}
+.operator-dossier[data-operator-level="3"]{--dossier-rank-ink:#602f8e}
+.operator-dossier[data-operator-level="4"]{--dossier-rank-ink:#805000}
+.dossier-identity :deep(.operator-portrait){width:76px;height:90px;border:5px solid var(--dossier-rank-ink);box-shadow:1px 2px 5px #342b1955;transform:rotate(-2deg)}
 .dossier-identity :deep(.operator-identity)::before{content:'';position:absolute;top:-6px;left:55px;width:7px;height:22px;border:2px solid #68716d;border-radius:8px;transform:rotate(12deg);z-index:1;pointer-events:none}
 .dossier-identity :deep(.operator-identity p),.dossier-identity :deep(.operator-callsign),.dossier-identity :deep(.callsign-prefix),.dossier-identity :deep(.rank-progress){color:var(--dossier-muted)}
-.dossier-identity :deep(.rank-badge){color:#43582f}
+.dossier-identity :deep(.rank-badge){color:var(--dossier-rank-ink)}
 .operator-dossier .roster-state>span:not(.state-badge){color:var(--dossier-muted)}
 .operator-dossier .roster-state :deep(.state-badge.ready){background:transparent;color:#3e5631;border:2px solid currentColor;text-transform:uppercase}
 .operator-dossier :deep(.dossier-block){display:grid;gap:var(--space-1);min-width:0}
@@ -641,7 +574,11 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .operator-dossier :deep(.dossier-fields>div:nth-child(odd)){border-right:1px solid var(--dossier-rule)}
 .operator-dossier :deep(.dossier-fields dt),.dossier-history span{color:var(--dossier-muted);font-size:var(--text-caption)}
 .operator-dossier :deep(.dossier-fields dd){margin:0;font-weight:650;font-variant-numeric:tabular-nums}
-.operator-dossier :deep(.dossier-highlight dd){color:#43582f}
+.operator-dossier .dossier-salary{grid-template-columns:minmax(0,1fr)}
+.operator-dossier .dossier-salary>div:nth-child(odd){border-inline-end:0}
+.operator-dossier :deep(.dossier-attributes dd){font-size:var(--text-subtitle);font-weight:750}
+.operator-dossier :deep(.dossier-highlight){background:#e1e9d2;box-shadow:inset 3px 0 #365523}
+.operator-dossier :deep(.dossier-highlight :is(dt,dd)){color:#274018;font-weight:750}
 .dossier-arrears{color:#8a3425;font-weight:650}
 .roster-dossier{position:relative;overflow:clip;touch-action:pan-y pinch-zoom}
 .dossier-front,.dossier-back{transition:translate 180ms ease,visibility 0s}
