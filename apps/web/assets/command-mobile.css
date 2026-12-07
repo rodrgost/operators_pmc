@@ -475,3 +475,29 @@
     height: 20px;
   }
 }
+
+/* Page titles and section tabs share the same compact heading scale. */
+.campaign-scroll .section-page-title,
+.campaign-scroll .section-title-nav button {
+  font-family: var(--ui-font);
+  font-size: var(--text-subtitle);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -.01em;
+}
+.campaign-scroll .section-page-title {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 0 0 var(--space-3);
+  padding: 4px 2px;
+  border-bottom: 1px solid var(--command-line);
+  color: #edf2f3;
+}
+.campaign-scroll .section-title-nav button {
+  color: #9aabb3;
+}
+.campaign-scroll .section-title-nav button.active,
+.campaign-scroll .section-title-nav button:hover {
+  color: #edf2f3;
+}
