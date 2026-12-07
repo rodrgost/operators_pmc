@@ -7,6 +7,7 @@ const dateAt=(turn:number|null|undefined,includeYear=false)=>formatCampaignTurn(
 const navigationNews=useNavigationNews()
 const data=ref<any>({contracts:[],missions:[],decisions:[]}),people=ref<any>({operators:[],squads:[]}),busy=ref(false),error=ref(''),notice=ref(''),filter=ref(''),selectedContract=ref<any>(null),selectedMission=ref<any>(null),reports=ref<any[]>([]),preview=ref<any>(null),withdrawal=ref<any>(null)
 const panelElement=ref<HTMLElement|null>(null)
+const dossierId=ref<string|null>(null)
 const briefingPages=ref(new Set<string>())
 let contractScrollport:HTMLElement|null=null
 let contractScrollTimer:ReturnType<typeof setTimeout>|undefined
@@ -17,7 +18,6 @@ function updateBriefingPage(event:Event,id:string){
  if(briefingVisible===briefingPages.value.has(id))return
  if(briefingVisible){
   briefingPages.value.add(id)
-  if(props.mode==='contracts')navigationNews.markRead(props.game.id,'contracts.'+id+'.offer:new')
  }else{
   briefingPages.value.delete(id)
   track.querySelector('.contract-briefing-page')?.scrollTo({top:0,behavior:'instant'})
@@ -29,7 +29,6 @@ function showBriefing(event:Event,id:string,open:boolean){
  track.scrollTo({left:open?track.clientWidth:0,behavior:'instant'})
  if(open){
   briefingPages.value.add(id)
-  if(props.mode==='contracts')navigationNews.markRead(props.game.id,'contracts.'+id+'.offer:new')
  }else{
   briefingPages.value.delete(id)
   track.querySelector('.contract-briefing-page')?.scrollTo({top:0,behavior:'instant'})
@@ -58,9 +57,8 @@ function scheduleBriefingReset(){
  contractScrollTimer=setTimeout(resetInactiveBriefings,180)
 }
 onMounted(()=>{
- if(props.mode!=='contracts'&&props.mode!=='operations')return
  contractScrollport=panelElement.value?.closest('.campaign-scroll')??null
- contractScrollport?.addEventListener('scroll',scheduleBriefingReset,{passive:true})
+ if(props.mode==='operations')contractScrollport?.addEventListener('scroll',scheduleBriefingReset,{passive:true})
 })
 onBeforeUnmount(()=>{
  clearTimeout(contractScrollTimer)
@@ -103,7 +101,7 @@ async function backToContracts(){
  const card=document.getElementById('operations-c-'+id)
  if(scrollTop!==undefined)contractScrollport?.scrollTo({top:scrollTop,behavior:'instant'})
  else scrollCampaignElement(card)
- card?.querySelector<HTMLElement>('.contract-prepare')?.focus({preventScroll:true})
+ card?.querySelector<HTMLElement>('.contract-card-open')?.focus({preventScroll:true})
 }
 function stepReady(step:string){return step==='team'?readiness.value.teamIssues.length===0&&surveyTeamReady.value:step==='kits'?readiness.value.missingEquipment.length===0&&surveyKitReady.value&&!overloaded.value&&!transportFull.value&&returnReady.value:step==='plan'?!!preview.value:false}
 const acceptReview=ref<any>(null)
@@ -291,12 +289,32 @@ function contractRank(c:any){return c.status==='accepted'?0:(data.value.pendingO
 const agendaContract=computed(()=>props.agendaContractId?data.value.contracts.find((contract:any)=>contract.id===props.agendaContractId):null)
 const visibleContracts=computed(()=>agendaContract.value?[agendaContract.value]:contracts.value)
 const contractsById=computed(()=>new Map<string,any>(data.value.contracts.map((contract:any)=>[contract.id,contract])))
-watch(visibleContracts,items=>{
- const ids=new Set(items.map((contract:any)=>contract.id))
- for(const id of briefingPages.value){
-  if(!ids.has(id))briefingPages.value.delete(id)
- }
-})
+const dossier=computed(()=>dossierId.value?contractsById.value.get(dossierId.value):null)
+function showDossier(id:string){
+ dossierId.value=id
+ navigationNews.markRead(props.game.id,'contracts.'+id+'.offer:new')
+}
+function closeDossier(){
+ intelContract.value=null
+ dossierId.value=null
+}
+function contractAction(contract:any){
+ const orders=scheduled(contract.id)
+ if((contract.status==='accepted'||(contract.status==='available'&&orders.some((order:any)=>order.kind==='accept')))
+  &&!orders.some((order:any)=>['start','cancel'].includes(order.kind)))return 'Planejar missão'
+ if(contract.status==='available'&&!contract.diplomacy?.restricted&&!orders.length)return 'Preparar missão'
+ if(activeMissionsByContract.value.has(contract.id))return 'Acompanhar operação'
+}
+function actOnContract(contract:any){
+ closeDossier()
+ const mission=activeMissionsByContract.value.get(contract.id)
+ if(contractAction(contract)==='Acompanhar operação'&&mission)emit('follow-operation',mission.id)
+ else openContract(contract)
+}
+function contractDeadline(contract:any){
+ if(contract.status==='accepted')return 'Mobilizar até '+dateAt(contract.mobilizationDueTurn??contract.expiresTurn)
+ if(contract.status==='available')return 'Aceitar até '+dateAt(contract.expiresTurn)
+}
 function openContract(contract:any){
  navigationNews.markRead(props.game.id,'contracts.'+contract.id+'.offer:new')
  emit('clear-agenda-contract')
@@ -393,8 +411,9 @@ watch(()=>[props.cardTarget,data.value,operationSection.value,props.active],()=>
 },{flush:'post'})
 
 watch(operationSection,()=>{selectedMission.value=null;withdrawal.value=null;briefingPages.value.clear()})
-watch(()=>props.game.id,()=>{if(props.mode==='contracts'){launchContract.value='';closePreparation()}})
+watch(()=>props.game.id,()=>{if(props.mode==='contracts'){launchContract.value='';closePreparation();closeDossier()}})
 watch(()=>[props.game.id,props.game.stateVersion],async()=>{if(preview.value?.stateVersion!==props.game.stateVersion)preview.value=null;selectedMission.value=null;await refresh()})
+watch(()=>[props.active,props.agendaContractId],()=>closeDossier())
 onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 
 </script>
@@ -424,7 +443,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
  </section>
  <section v-if="mode==='operations'&&!viewingHistory&&(data.pendingOrders??[]).some((o:any)=>o.kind==='start')" class="panel mission-handoff"><h2>Mobilização aguardando confirmação</h2><p>Avance o tempo para confirmar o início. A equipe e os kits ainda não estão reservados.</p><button class="secondary action-block" :disabled="locked" @click="emit('navigate','contracts')">Revisar contratos →</button></section>
  <h1 v-if="viewingHistory" class="operations-history-title">Histórico de operações</h1>
- <div v-else class="personnel-summary"><span>{{data.missions.filter((m:any)=>ongoingMissionStatuses.includes(m.status)).length}} / {{data.capacity||1}} operações simultâneas</span><span>{{data.decisions.length}} decisões pendentes</span></div>
+ <div v-else-if="mode==='operations'" class="personnel-summary"><span>{{data.missions.filter((m:any)=>ongoingMissionStatuses.includes(m.status)).length}} / {{data.capacity||1}} operações simultâneas</span><span>{{data.decisions.length}} decisões pendentes</span></div>
  <SectionNav :game-id="game.id" scope="operations" v-if="mode==='operations'&&!viewingHistory" v-model="operationSection" label="Seções de operações" :disabled="locked" :items="[['missions','Em andamento'],['decisions','Decisões ('+data.decisions.length+')'],['history','Histórico']]" />
  <p v-if="mode==='contracts'&&data.decisions.length" class="batch-result">{{data.decisions.length}} decisão(ões) pendente(s). Consulte Operações → Decisões.</p>
  <template v-if="mode==='operations'&&operationSection==='decisions'">
@@ -648,7 +667,12 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     <span>{{regionName||data.contracts.find((c:any)=>c.regionId===regionId)?.regionName||'País selecionado'}}</span>
     <button type="button" class="secondary action-block" @click="emit('clear-region')">Ver todos os países</button>
    </div>
-   <details class="card-list-options">
+   <h1 class="contract-list-title">Contratos</h1>
+   <label class="personnel-label contract-type">
+    <span class="contract-type-label">Tipo de contrato</span>
+    <GameLabelSelect v-model="filter" kind="mission" all="Todos os tipos" />
+   </label>
+   <details class="card-list-options contract-list-options">
     <summary>Busca e filtros{{activeFilters?' ('+activeFilters+')':''}}</summary>
    <div class="contract-toolbar">
     <input v-model="search" type="search" aria-label="Buscar contratos" placeholder="Buscar contratos">
@@ -659,70 +683,87 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
       <option value="board">Disponíveis, aceitos e com rivais</option><option value="all">Todas as situações</option><option value="available">Disponíveis</option><option value="accepted">Aceitos</option><option value="active">Missões da companhia</option><option value="rival_active">Em execução por rival</option>
      </select>
     </label>
-    <label class="personnel-label">Tipo<GameLabelSelect v-model="filter" kind="mission" all="Todos os tipos" /></label>
    </div>
    </details>
    </template>
 
   <section v-if="!visibleContracts.length" class="empty action-empty"><h3>Nenhum contrato encontrado</h3><template v-if="search||filter||regionId||statusFilter!=='board'"><p>Tente ampliar os filtros para consultar outras ofertas.</p><button class="secondary" :disabled="locked" @click="search='';filter='';statusFilter='board';emit('clear-region')">Limpar filtros →</button></template><template v-else><p>Novas ofertas chegam em {{dateAt(nextCampaignMonth(game.currentTurn))}}. Enquanto isso, prepare os operadores, a equipe e os kits.</p><button class="secondary" :disabled="locked" @click="emit('navigate','overview')">Preparar companhia →</button></template></section>
-   <div class="personnel-grid compact-contracts">
-    <article v-for="c in visibleContracts" :key="c.id" data-action-card :id="'operations-c-'+c.id" class="contract-snap-item">
-     <div class="contract-track" @scroll="updateBriefingPage($event,c.id)">
-      <section class="panel operator-card contract-summary-page" :class="{'contract-rival-active':c.status==='rival_active'}" :inert="briefingPages.has(c.id)">
-       <div class="mission-card-heading">
-        <MissionThumbnail :region-id="c.regionId" :type="c.type" />
-        <div>
-         <div class="card-status-line">
-          <span class="eyebrow"><GameLabel kind="mission" :code="c.type" /></span>
-          <StateBadge :status="scheduled(c.id).length?'planned':c.status" :label="scheduled(c.id).length?'Ação agendada':statusNames[c.status]||c.status" />
-         </div>
-         <h3>{{c.title}}<CardNews :game-id="game.id" :news-key="'contracts.'+c.id+'.offer:new'" :label="c.title" /></h3>
-         <p class="contract-location">
-          {{c.countryName}}<template v-if="c.status==='accepted'||c.status==='available'"> · {{c.status==='accepted'?'Mobilizar até':'Aceitar até'}} {{dateAt(c.mobilizationDueTurn??c.expiresTurn)}}</template>
-         </p>
-        </div>
-       </div>
-       <p v-if="c.diplomacy">{{diplomaticSummary(c)}}</p>
-       <p v-if="c.returnObjective">{{returnRequirement(c.returnObjective,c.type)}}</p>
-       <p v-else-if="c.objective">{{c.objective}}</p>
-       <button v-if="c.operationalReport" type="button" class="secondary action-block" @click="intelContract=c">{{c.operationalReport.stale?'Ver relatório operacional anterior':'Ver relatório operacional'}}</button>
-       <p v-if="c.rival" class="contract-rival-company"><OrganizationEmblem :id="c.rival.id" /><strong>{{c.rival.name}}</strong></p>
-       <p v-if="c.status==='available'&&c.previousRewardCents!=null" class="contract-reopened">Reaberto após falha de rival · antes {{money(c.previousRewardCents)}}</p>
-       <div class="contract-key-facts">
-        <span><small>Pagamento máximo</small><strong>{{money(c.rewardCents)}}</strong></span>
-        <span><small>Equipe mínima</small><strong>{{c.minimumOperators}} operadores</strong></span>
-        <span v-if="c.securityCoverage"><small>Cobertura</small><strong>{{formatCampaignDuration(c.securityCoverage.turns)}}</strong></span>
-       </div>
-       <p v-if="c.requiredEquipment.length" class="contract-equipment">Kits · <KitList :categories="c.requiredEquipment" /></p>
-       <button v-if="(c.status==='accepted'||(c.status==='available'&&scheduled(c.id,'accept').length))&&!scheduled(c.id,'start').length&&!scheduled(c.id,'cancel').length" type="button" class="primary contract-prepare" :disabled="locked" @click="openContract(c)">Planejar missão</button>
-       <button v-else-if="c.status==='available'&&!c.diplomacy?.restricted&&!scheduled(c.id).length" type="button" class="primary contract-prepare" :disabled="locked" @click="openContract(c)">Preparar missão</button>
-       <button v-else-if="activeMissionsByContract.has(c.id)" type="button" class="primary action-block" :disabled="locked" @click="emit('follow-operation',activeMissionsByContract.get(c.id).id)">Acompanhar operação →</button>
-       <button type="button" class="secondary action-block briefing-open" @click="showBriefing($event,c.id,true)">Briefing e estimativas → <NavigationBadge :status="navigationNews.status(game.id,'contracts.'+c.id+'.intelligence')" /></button>
-     <PendingOrderNotice :orders="scheduled(c.id)" label-kind="mission" :label-code="c.type" :disabled="locked" @remove="run('/orders/'+$event+'/cancel')" />
-      </section>
-      <section class="panel operator-card contract-briefing-page" :inert="!briefingPages.has(c.id)" :aria-label="'Briefing e estimativas · '+c.title">
-       <button type="button" class="secondary briefing-back" @click="showBriefing($event,c.id,false)">← Resumo da missão</button>
-       <h3>Briefing e estimativas</h3>
-       <ContractEstimates :contract="c" />
-       <p v-if="c.briefing">{{c.briefing}}</p>
-       <p v-if="c.context">{{c.context}}</p>
-       <p><OrganizationEmblem :id="c.clientId" />{{c.source==='commercial'?'Oferta comercial':'Demanda emergente'}} · {{c.clientName}}</p>
-       <p>Fonte da estimativa de risco: {{c.intelSource}}<br>Adiantamento: {{money(c.advanceCents)}}</p>
-       <div class="personnel-actions contract-actions">
-        <button type="button" class="secondary" @click="intelContract=c">Inteligência e análises <NavigationBadge :status="navigationNews.status(game.id,'contracts.'+c.id+'.intelligence')" /></button>
-        <button v-if="c.originEventId" type="button" class="secondary" @click="emit('open-world',{regionId:c.regionId,eventId:c.originEventId})">Consultar notícia de origem</button>
-        <button v-if="c.status==='accepted'&&!scheduled(c.id,'start').length&&!scheduled(c.id,'cancel').length" type="button" class="secondary" :disabled="locked" @click="run('/contracts/'+c.id+'/cancel')">Cancelar aceite · sem custo</button>
-       </div>
-      </section>
+   <div class="contract-list">
+    <article v-for="c in visibleContracts" :key="c.id" :id="'operations-c-'+c.id" data-action-card tabindex="-1"
+     class="contract-list-card" :class="{'contract-rival-active':c.status==='rival_active'}">
+     <MissionThumbnail :region-id="c.regionId" :type="c.type" />
+     <div class="contract-list-copy">
+      <div class="contract-list-heading">
+       <h2><button type="button" class="contract-card-open" @click="showDossier(c.id)">{{c.title}}</button></h2>
+       <CardNews :game-id="game.id" :news-key="'contracts.'+c.id+'.offer:new'" :label="c.title" />
+      </div>
+      <p><GameLabel kind="mission" :code="c.type" /><template v-if="c.countryName"> · {{c.countryName}}</template></p>
+      <strong class="contract-list-pay">Até {{money(c.rewardCents)}}</strong>
+      <p>{{c.minimumOperators}} {{c.minimumOperators===1?'operador':'operadores'}}<template v-if="contractDeadline(c)"> · {{contractDeadline(c)}}</template></p>
+      <p v-if="c.rival" class="contract-rival-company">{{c.rival.name}}</p>
+      <StateBadge v-if="c.status!=='available'||scheduled(c.id).length" :status="scheduled(c.id).length?'planned':c.status" :label="scheduled(c.id).length?'Ação agendada':statusNames[c.status]||c.status" />
+      <NavigationBadge :status="navigationNews.status(game.id,'contracts.'+c.id+'.intelligence')" />
      </div>
-     <FocusDialog v-if="intelContract?.id===c.id" title="Inteligência e análises" :busy="busy" :error="error" @close="intelContract=null">
-      <section class="inline-action">
-       <h2><GameLabel kind="mission" :code="intelContract.type" :label="intelContract.title" /></h2>
-       <IntelligencePanel :key="game.id+':'+intelContract.id" :game="game" target-type="contract" :target-id="intelContract.id" @changed="emit('changed')" @processing="emit('processing',$event)" />
-      </section>
-     </FocusDialog>
+     <span class="contract-card-chevron" aria-hidden="true">›</span>
     </article>
    </div>
+   <FocusDialog v-if="dossier" :key="dossier.id" title="Contratos" fullscreen :busy="busy" :error="error" @close="closeDossier">
+    <MissionThumbnail class="contract-dossier-photo" :region-id="dossier.regionId" :type="dossier.type" />
+    <article class="contract-dossier">
+     <div class="contract-dossier-heading">
+      <div class="contract-dossier-status">
+       <GameLabel kind="mission" :code="dossier.type" />
+       <StateBadge :status="scheduled(dossier.id).length?'planned':dossier.status" :label="scheduled(dossier.id).length?'Ação agendada':statusNames[dossier.status]||dossier.status" />
+      </div>
+      <h2>{{dossier.title}}</h2>
+      <p>{{dossier.countryName}}</p>
+     </div>
+     <dl class="contract-dossier-terms">
+      <div><dt>Pagamento máximo</dt><dd>{{money(dossier.rewardCents)}}</dd></div>
+      <div v-if="contractDeadline(dossier)">
+       <dt>{{dossier.status==='accepted'?'Mobilizar até':'Aceitar até'}}</dt>
+       <dd>{{dateAt(dossier.status==='accepted'?(dossier.mobilizationDueTurn??dossier.expiresTurn):dossier.expiresTurn)}}</dd>
+      </div>
+     </dl>
+     <section>
+      <h3>Requisitos</h3>
+      <p>{{dossier.minimumOperators}} {{dossier.minimumOperators===1?'operador':'operadores'}}<template v-if="dossier.requiredEquipment.length"> · <KitList :categories="dossier.requiredEquipment" /></template></p>
+      <p v-if="dossier.securityCoverage">Cobertura · {{formatCampaignDuration(dossier.securityCoverage.turns)}}</p>
+      <p v-if="dossier.returnObjective">{{returnRequirement(dossier.returnObjective,dossier.type)}}</p>
+     </section>
+     <section>
+      <h3>Briefing e estimativas</h3>
+      <p v-if="dossier.objective">{{dossier.objective}}</p>
+      <p v-if="dossier.briefing&&dossier.briefing!==dossier.objective">{{dossier.briefing}}</p>
+      <p v-if="dossier.context">{{dossier.context}}</p>
+      <p v-if="dossier.diplomacy">{{diplomaticSummary(dossier)}}</p>
+      <p v-if="dossier.rival" class="contract-rival-company"><OrganizationEmblem :id="dossier.rival.id" /><strong>{{dossier.rival.name}}</strong></p>
+      <p v-if="dossier.status==='available'&&dossier.previousRewardCents!=null" class="contract-reopened">Reaberto após falha de rival · antes {{money(dossier.previousRewardCents)}}</p>
+      <ContractEstimates :contract="dossier" />
+      <p><OrganizationEmblem :id="dossier.clientId" />{{dossier.source==='commercial'?'Oferta comercial':'Demanda emergente'}} · {{dossier.clientName}}</p>
+      <p>Fonte da estimativa de risco · {{dossier.intelSource}}<br>Adiantamento · {{money(dossier.advanceCents)}}</p>
+     </section>
+     <div class="contract-dossier-actions">
+      <button type="button" class="secondary" @click="intelContract=dossier">Consultar inteligência <NavigationBadge :status="navigationNews.status(game.id,'contracts.'+dossier.id+'.intelligence')" /></button>
+      <button v-if="dossier.operationalReport" type="button" class="secondary" @click="intelContract=dossier">{{dossier.operationalReport.stale?'Ver relatório operacional anterior':'Ver relatório operacional'}}</button>
+      <button v-if="dossier.originEventId" type="button" class="secondary" @click="emit('open-world',{regionId:dossier.regionId,eventId:dossier.originEventId})">Consultar notícia de origem</button>
+      <button v-if="dossier.status==='accepted'&&!scheduled(dossier.id,'start').length&&!scheduled(dossier.id,'cancel').length" type="button" class="secondary" :disabled="locked" @click="run('/contracts/'+dossier.id+'/cancel')">Cancelar aceite · sem custo</button>
+     </div>
+     <PendingOrderNotice :orders="scheduled(dossier.id)" label-kind="mission" :label-code="dossier.type" :disabled="locked" @remove="run('/orders/'+$event+'/cancel')" />
+     <p v-if="notice" class="personnel-notice" role="status">{{notice}}</p>
+     <button v-if="pending&&!busy" type="button" class="primary" @click="run(pending.path,pending.body)">Repetir comando</button>
+    </article>
+    <template v-if="contractAction(dossier)" #footer>
+     <button type="button" class="primary contract-prepare" :disabled="locked" @click="actOnContract(dossier)">{{contractAction(dossier)}}</button>
+    </template>
+    <FocusDialog v-if="intelContract?.id===dossier.id" title="Inteligência e análises" :busy="busy" :error="error" @close="intelContract=null">
+     <section class="inline-action">
+      <h2><GameLabel kind="mission" :code="intelContract.type" :label="intelContract.title" /></h2>
+      <IntelligencePanel :key="game.id+':'+intelContract.id" :game="game" target-type="contract" :target-id="intelContract.id" @changed="emit('changed')"
+       @processing="emit('processing',$event)" />
+     </section>
+    </FocusDialog>
+   </FocusDialog>
  </template>
  </template>
  <template v-else-if="operationSection!=='decisions'">
@@ -885,10 +926,38 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .contract-region,.planner-heading,.planner-deadline{font-size:var(--text-caption)}
 .contract-filters{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-2)}
 .contract-filters .personnel-label{margin-bottom:0}
-.compact-contracts .operator-card{gap:var(--space-2)}
-.compact-contracts .contract-key-facts{margin:0}
-.contract-prepare{align-self:stretch;margin-top:var(--space-1)}
-.contract-snap-item,.contract-track,.operation-card{min-width:0}
+.contract-list-title{margin:0 0 var(--space-2)}
+.contract-type{margin:0 0 var(--space-2)}
+.contract-type-label{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
+.contract-list-options{margin-bottom:var(--space-2)}
+.contract-list{display:grid;gap:var(--space-2)}
+.contract-list-card{
+ position:relative;display:grid;grid-template-columns:clamp(76px,25%,132px) minmax(0,1fr) auto;align-items:center;
+ gap:var(--space-2);min-width:0;padding:var(--space-2);border:1px solid var(--command-line);background:var(--command-surface)
+}
+.contract-list-card:is(:hover,:focus-within){border-color:var(--command-warning);background:var(--command-raised)}
+.contract-list-card>.mission-thumbnail{align-self:stretch;min-height:82px}
+.contract-list-copy{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+.contract-list-copy p{margin:0;color:var(--mobile-text,#c4ced0);font-size:var(--text-caption);line-height:1.22}
+.contract-list-copy>.state-badge{justify-self:start}
+.contract-list-heading{display:flex;align-items:start;gap:4px}
+.contract-list-heading h2{margin:0;font-size:var(--text-subtitle);line-height:1.05}
+.contract-card-open{padding:0;min-height:0;min-width:0;border:0;background:none;color:inherit;font:inherit;text-align:start}
+.contract-card-open::after{content:"";position:absolute;inset:0}
+.contract-list-heading :deep(.card-news){position:relative;z-index:1}
+.contract-list-pay{color:var(--command-warning);font-size:var(--text-body)}
+.contract-card-chevron{color:var(--mobile-text,#c4ced0);font-size:1.55rem;line-height:1}
+.contract-dossier-photo{height:clamp(112px,23dvh,240px)}
+.contract-dossier{display:grid;gap:var(--space-3);padding:var(--space-4);background:var(--command-surface)}
+.contract-dossier :is(h2,h3,p,dl,dd){margin:0;overflow-wrap:anywhere}
+.contract-dossier-heading h2{margin:var(--space-2) 0 var(--space-1);font-size:var(--text-title);line-height:1.05}
+.contract-dossier-status{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
+.contract-dossier section,.contract-dossier-terms{display:grid;gap:var(--space-2);padding-block-start:var(--space-3);border-top:1px solid var(--command-line)}
+.contract-dossier-terms{grid-template-columns:repeat(2,minmax(0,1fr))}
+.contract-dossier-terms dd{font-weight:700;color:var(--command-warning)}
+.contract-dossier-actions{display:grid;gap:var(--space-2)}
+.contract-prepare.primary{width:100%;border-color:#efb449;background:linear-gradient(100deg,#ffb631,#f7a317);color:#211907}
+.contract-track,.operation-card{min-width:0}
 .operations-history-title{margin:0 0 var(--space-3)}
 .mission-card-heading{display:grid;grid-template-columns:34% minmax(0,1fr);gap:var(--space-2);align-items:center;overflow-wrap:anywhere}
 .mission-card-heading>.mission-thumbnail{align-self:stretch;min-height:80px;border-inline-end:1px solid var(--command-line)}
@@ -936,9 +1005,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 }
 @media(max-width:420px){
  .contract-filters{grid-template-columns:1fr}
- .compact-contracts .operator-card{padding:var(--space-3)}
 }
-@media(min-width:641px){.contract-actions>button{flex:1 1 130px;text-align:center;white-space:normal}}
 .mission-closing { display:grid; gap:.55rem; margin-bottom:1.25rem; }
 .mission-closing > :is(h3,p) { margin:0; }
 .mission-closing > button { justify-self:start; }

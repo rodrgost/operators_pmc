@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const props=withDefaults(defineProps<{title:string;busy?:boolean;error?:string}>(),{busy:false,error:''})
+const props=withDefaults(defineProps<{title:string;busy?:boolean;error?:string;fullscreen?:boolean}>(),{busy:false,error:''})
 const emit=defineEmits(['close'])
 const dialog=ref<HTMLDialogElement|null>(null)
 let observer:MutationObserver|undefined
@@ -37,8 +37,8 @@ onBeforeUnmount(()=>{
 })
 </script>
 <template>
- <dialog ref="dialog" class="focus-dialog" :aria-label="title" @cancel="requestClose">
-  <header class="focus-dialog-heading"><h2>{{title}}</h2><button type="button" class="secondary" :disabled="busy" :aria-label="'Fechar '+title" autofocus @click="requestClose()">Fechar ✕</button></header>
+ <dialog ref="dialog" class="focus-dialog" :class="{'focus-dialog-fullscreen':fullscreen}" :aria-label="title" @cancel="requestClose">
+  <header class="focus-dialog-heading"><button v-if="fullscreen" type="button" class="secondary" :disabled="busy" autofocus @click="requestClose()">← {{title}}</button><h2 v-else>{{title}}</h2><button v-if="!fullscreen" type="button" class="secondary" :disabled="busy" :aria-label="'Fechar '+title" autofocus @click="requestClose()">Fechar ✕</button></header>
   <div class="focus-dialog-content"><p v-if="error" class="error" role="alert">{{error}}</p><slot /></div>
   <footer v-if="$slots.footer" class="focus-dialog-footer"><slot name="footer" /></footer>
  </dialog>
@@ -68,6 +68,13 @@ dialog.focus-dialog::backdrop{background:rgb(0 0 0 / 60%)}
 .focus-dialog-heading h2{margin:0;font-size:var(--text-section);overflow-wrap:anywhere}
 .focus-dialog-heading button{flex-shrink:0}
 .focus-dialog-content{flex:1 1 auto;min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain}
+.focus-dialog-fullscreen>.focus-dialog-content{padding:0}
+.focus-dialog-fullscreen>.focus-dialog-footer{background:var(--command-surface)}
+.focus-dialog-fullscreen>.focus-dialog-heading{padding:0 var(--space-3);background:var(--command-surface)}
+.focus-dialog-fullscreen>.focus-dialog-heading button{border:0;background:transparent}
+@media(max-width:759px){
+ dialog.focus-dialog-fullscreen{width:auto;height:auto;max-height:none;margin:0;border:0}
+}
 .focus-dialog-content .inline-action{margin:0;border:0;padding:0}
 .focus-dialog-content .candidate-comparison{overflow-x:auto}
 @media(max-width:999px){

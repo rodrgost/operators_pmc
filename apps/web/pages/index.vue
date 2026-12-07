@@ -328,7 +328,7 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
   </button>
  </nav>
  <nav v-if="showAreaTabs" class="title-nav campaign-area-nav" aria-label="Áreas da seção"><div v-for="item in areaTabs" :key="item[0]" class="title-nav-item" :role="tab===item[0]?'heading':undefined" :aria-level="tab===item[0]?1:undefined"><button type="button" :class="{active:tab===item[0]}" :aria-current="tab===item[0]?'page':undefined" :disabled="busy||personnelWorking" @click="navigate(item[0])">{{item[1]}}<NavigationBadge v-if="game" :status="navigationNews.status(game.id,item[0])" /></button></div></nav>
- <main ref="scrollContainer" class="campaign-scroll" :class="{'personnel-scroll-snap':tab==='operators'&&!agendaOpen,'contract-scroll-snap':tab==='contracts'&&!agendaOpen,'operations-scroll-snap':tab==='operations'&&!agendaOpen,'world-scroll-snap':tab==='world'&&!agendaOpen}" tabindex="0" aria-label="Área da campanha">
+ <main ref="scrollContainer" class="campaign-scroll" :class="{'personnel-scroll-snap':tab==='operators'&&!agendaOpen,'operations-scroll-snap':tab==='operations'&&!agendaOpen,'world-scroll-snap':tab==='world'&&!agendaOpen}" tabindex="0" aria-label="Área da campanha">
  <div v-if="tab==='overview'&&world.length" class="command-map">
   <OperationsMap :countries="world" :selected-country-id="commandCountry?.id" :disabled="busy||personnelWorking" @select="selectCommandCountry" />
   <div v-if="commandCountry" class="command-map-actions">
@@ -497,21 +497,18 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
  .planned-shell>.campaign-area-nav{padding-inline:38px}
 }
 @media(max-width:759px){
- .personnel-scroll-snap,.contract-scroll-snap,
+ .personnel-scroll-snap,
  .operations-scroll-snap,.world-scroll-snap{
   container-type:size;
   scroll-snap-type:y proximity;
  }
- :global(.contract-scroll-snap:has(.mission-planner, .card-list-options[open])),
  :global(.personnel-scroll-snap:has(.card-list-options[open])){
   scroll-snap-type:none;
  }
- .personnel-scroll-snap>.content,
- .contract-scroll-snap>.content{
+ .personnel-scroll-snap>.content{
   scroll-snap-align:start;
  }
  .personnel-scroll-snap :deep(.personnel-directory .operator-card[data-action-card]),
- .contract-scroll-snap :deep(.contract-snap-item),
  .operations-scroll-snap :deep(.active-operation-cards>.operation-card),
  .world-scroll-snap :deep(.world-region-snap){
   scroll-snap-align:center;
@@ -521,7 +518,6 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
   scroll-margin-block-start:var(--space-1);
  }
  /* Give the final centered card room to reach its snap position. */
- .contract-scroll-snap :deep(.compact-contracts:has(.contract-snap-item))::after,
  .operations-scroll-snap :deep(.active-operation-cards:has(.operation-card))::after,
  .world-scroll-snap :deep(.country-view:has(.world-region-snap))::after{
   content:"";
