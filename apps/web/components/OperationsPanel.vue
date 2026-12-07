@@ -449,7 +449,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
   <button v-else type="button" class="primary action-block" :disabled="locked" @click="emit('follow-operation',launchedMission.id)">Acompanhar operação →</button>
  </section>
  <section v-if="mode==='operations'&&!viewingHistory&&(data.pendingOrders??[]).some((o:any)=>o.kind==='start')" class="panel mission-handoff"><h2>Mobilização aguardando confirmação</h2><p>Avance o tempo para confirmar o início. A equipe e os kits ainda não estão reservados.</p><button class="secondary action-block" :disabled="locked" @click="emit('navigate','contracts')">Revisar contratos →</button></section>
- <h1 v-if="viewingHistory" class="operations-history-title">Histórico de operações</h1>
+ <h1 v-if="viewingHistory" class="operations-history-title section-page-title">Histórico de operações</h1>
  <div v-else-if="mode==='operations'" class="personnel-summary"><span>{{data.missions.filter((m:any)=>ongoingMissionStatuses.includes(m.status)).length}} / {{data.capacity||1}} operações simultâneas</span><span>{{data.decisions.length}} decisões pendentes</span></div>
  <SectionNav :game-id="game.id" scope="operations" v-if="mode==='operations'&&!viewingHistory" v-model="operationSection" label="Seções de operações" :disabled="locked" :items="[['missions','Em andamento'],['decisions','Decisões ('+data.decisions.length+')'],['history','Histórico']]" />
  <p v-if="mode==='contracts'&&data.decisions.length" class="batch-result">{{data.decisions.length}} decisão(ões) pendente(s). Consulte Operações → Decisões.</p>
@@ -670,7 +670,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     <span>{{regionName||data.contracts.find((c:any)=>c.regionId===regionId)?.regionName||'País selecionado'}}</span>
     <button type="button" class="secondary action-block" @click="emit('clear-region')">Ver todos os países</button>
    </div>
-   <h1 class="contract-list-title">Contratos</h1>
+   <h1 class="contract-list-title section-page-title">Contratos</h1>
    <label class="personnel-label contract-type">
     <span class="contract-type-label">Tipo de contrato</span>
     <GameLabelSelect v-model="filter" kind="mission" all="Todos os tipos" />

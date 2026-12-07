@@ -45,3 +45,16 @@ it('o link direto do extrato abre sobre o comando e fecha para a rota da campanh
  h.financeOpen.value=false;await h.move()
  expect(h.window.location.hash).toBe('#/campaign/g/command');expect(h.pushes).toHaveLength(0)
 })
+it('sede: ficha usa histórico e restaura a posição da lista ao voltar',async()=>{
+ const h=fixture('#/campaign/g/company/logistics/headquarters')
+ await h.restore()
+ h.scrollContainer.value.scrollTop=560
+ h.sections.value.infrastructure='facilityinfirmary'
+ await h.move()
+ expect(h.window.location.hash).toBe('#/campaign/g/company/logistics/facilityinfirmary')
+ expect(h.scrollContainer.value.scrollTop).toBe(0)
+ h.window.location.hash='#/campaign/g/company/logistics/headquarters'
+ await h.pop()
+ expect(h.sections.value.infrastructure).toBe('headquarters')
+ expect(h.scrollContainer.value.scrollTop).toBe(560)
+})
