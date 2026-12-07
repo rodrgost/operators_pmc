@@ -4,10 +4,6 @@ import {intelligenceTopicLabels as labels} from '../../../packages/rules/intelli
 const {feedbackTarget,captureAction}=useActionFeedback()
 const props=defineProps<{game:any;targetType:string;targetId:string;compact?:boolean;operationalOnly?:boolean}>(),emit=defineEmits(['changed','processing'])
 const data=ref<any>(null),error=ref(''),busy=ref(false),history=ref<any[]>([]),offset=ref(0),expanded=ref(false)
-const skillNames:Record<string,string>={
- combat:'Combate',endurance:'Resistência',leadership:'Liderança',medical:'Medicina',
- perception:'Percepção',stealth:'Furtividade',technical:'Técnica',
-}
 const levels=['Desconhecido','Preliminar','Verificado','Detalhado']
 const commandStore=useState<Record<string,any>>('intelligence-commands',()=>({})),pending=computed({get:()=>commandStore.value[props.game.id]??null,set:(v:any)=>commandStore.value={...commandStore.value,[props.game.id]:v}}),locked=computed(()=>busy.value||!!pending.value)
 const base=()=>'/api/v1/games/'+props.game.id+'/intelligence',query=()=>'?targetType='+props.targetType+'&targetId='+encodeURIComponent(props.targetId)
@@ -17,7 +13,6 @@ function activeAnalysis(topic:string){
 const paymentChoice=ref<'cash'|'contact'>('cash')
 const contactsRemaining=computed(()=>data.value?.operational?.contacts?.remaining??0)
 const operationalPayment=computed(()=>contactsRemaining.value>0?paymentChoice.value:'cash')
-const returnObjective=computed(()=>data.value?.operational?.report?.preparation?.returnObjective)
 const newsScope=computed(()=>props.targetType==='region'?'world.regions.'+props.targetId:'contracts.'+props.targetId)
 const topics=computed(()=>Object.values(data.value?.topics??{}).map((topic:any)=>{
  const report=topic.sources?.find((source:any)=>source.source==='analysis')
@@ -75,60 +70,10 @@ watch(()=>[props.game.id,props.targetType,props.targetId],()=>{paymentChoice.val
 watch(()=>[props.game.id,props.game.stateVersion,props.targetType,props.targetId],async()=>{data.value=null;await refresh()})
 onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 </script>
-<template><section class="intel-panel" :class="{'intel-integrated':compact}" @click.capture="captureAction($event);error=''"><div v-if="!compact&&!operationalOnly" class="panel-heading"><h3>Inteligência da companhia</h3><span class="tag">ESTIMATIVAS</span></div><p v-if="!compact">Uma análise busca uma estimativa mais precisa para ajudar no planejamento. Ela não altera as condições do país nem torna a missão mais segura. Fontes podem divergir, e a informação perde confiança com o tempo.</p><details v-if="!operationalOnly" class="intel-guide"><summary>Como ler as estimativas e quando analisar?</summary><p>A faixa listrada indica a avaliação disponível, de 0 a 100. Quanto mais estreita, mais precisa é a estimativa; ela ainda pode divergir da situação real.</p><p>Confiança mede a qualidade da informação, não a chance de sucesso da missão. O nível descreve o detalhamento: preliminar, verificado ou detalhado. Mesmo uma fonte verificada pode estar desatualizada.</p><p>Considere uma análise quando a informação estiver antiga, as fontes divergirem ou a incerteza pesar na sua decisão. O relatório pode trazer uma faixa diferente da anterior.<template v-if="data"> Prazo estimado: {{formatCampaignDuration(data.analysis.turns)}}.</template></p></details><ActionFeedback :target="feedbackTarget" :section="targetType + ':' + targetId" :turn="game.currentTurn" v-model:error="error" />
+<template><section class="intel-panel" :class="{'intel-integrated':compact,'operational-only':operationalOnly}" @click.capture="captureAction($event);error=''"><div v-if="!compact&&!operationalOnly" class="panel-heading"><h3>Inteligência da companhia</h3><span class="tag">ESTIMATIVAS</span></div><p v-if="!compact">Uma análise busca uma estimativa mais precisa para ajudar no planejamento. Ela não altera as condições do país nem torna a missão mais segura. Fontes podem divergir, e a informação perde confiança com o tempo.</p><details v-if="!operationalOnly" class="intel-guide"><summary>Como ler as estimativas e quando analisar?</summary><p>A faixa listrada indica a avaliação disponível, de 0 a 100. Quanto mais estreita, mais precisa é a estimativa; ela ainda pode divergir da situação real.</p><p>Confiança mede a qualidade da informação, não a chance de sucesso da missão. O nível descreve o detalhamento: preliminar, verificado ou detalhado. Mesmo uma fonte verificada pode estar desatualizada.</p><p>Considere uma análise quando a informação estiver antiga, as fontes divergirem ou a incerteza pesar na sua decisão. O relatório pode trazer uma faixa diferente da anterior.<template v-if="data"> Prazo estimado: {{formatCampaignDuration(data.analysis.turns)}}.</template></p></details><ActionFeedback :target="feedbackTarget" :section="targetType + ':' + targetId" :turn="game.currentTurn" v-model:error="error" />
  <div v-if="pending&&!busy" class="panel intel-retry"><p>Análise aguardando confirmação. Repetir recupera o mesmo pedido.</p><button class="primary action-block" @click="run()">Repetir solicitação</button></div>
  <template v-if="data">
-  <section v-if="data.operational" class="intel-topic">
-   <h3 v-if="!operationalOnly||data.operational.report">Análise operacional<CardNews v-if="data.operational.report" :game-id="game.id" :news-key="newsScope+'.intelligence:operational'" label="Análise operacional" /></h3>
-   <template v-if="data.operational.report">
-    <p v-if="data.operational.report.stale">A oferta mudou após a coleta. Confira as condições atuais no contrato.</p>
-    <div v-if="data.operational.report.estimates" class="operational-estimates">
-     <div v-for="topic in ['risk','difficulty']" :key="topic">
-      <IntelligenceEstimate :label="labels[topic]" :estimate="data.operational.report.estimates[topic].estimate"
-       :confidence="data.operational.report.estimates[topic].confidence" inverse />
-      <p v-if="game.currentTurn>data.operational.report.estimates[topic].validUntilTurn">Estimativa desatualizada.</p>
-     </div>
-    </div>
-    <div v-if="data.operational.report.preparation">
-     <dl class="operational-facts">
-      <div><dt>Equipe mínima</dt><dd>{{data.operational.report.preparation.minimumOperators}} operadores</dd></div>
-      <div><dt>Duração sem atrasos</dt><dd>{{formatCampaignDuration(data.operational.report.preparation.baseTurns)}}</dd></div>
-      <div><dt>Pagamento máximo</dt><dd>{{money(data.operational.report.preparation.rewardCents)}}</dd></div>
-      <div><dt>Adiantamento</dt><dd>{{money(data.operational.report.preparation.advanceCents)}}</dd></div>
-      <div><dt>Mobilização por operador</dt><dd>{{money(data.operational.report.preparation.mobilizationPerOperatorCents)}}</dd></div>
-      <div><dt>Prazo de aceite na coleta</dt><dd>{{formatCampaignTurn(game,data.operational.report.preparation.expiresTurn)}}</dd></div>
-     </dl>
-     <p v-if="returnObjective?.kind==='passengers'">Lugares reservados para o objetivo · {{returnObjective.people}}</p>
-     <p v-else-if="returnObjective?.kind==='cargo'">
-      {{returnObjective.name}} · {{returnObjective.units}} de carga{{returnObjective.escortCarrier==='client'?' no comboio do cliente':''}}
-     </p>
-     <p v-else-if="returnObjective?.kind==='survey'">
-      Levantamento {{returnObjective.detail}} · {{returnObjective.sites}} locais · Kit Reconhecimento nível {{returnObjective.minimumKitQuality}}
-      <template v-if="returnObjective.minimumPerception"> · Especialista em Reconhecimento com Percepção {{returnObjective.minimumPerception}}+</template>
-     </p>
-     <p v-if="data.operational.report.preparation.clientVehicleName">
-      Transporte fornecido pelo cliente · {{data.operational.report.preparation.clientVehicleName}}
-     </p>
-     <p v-else-if="data.operational.logisticsEnabled">
-      <template v-if="data.operational.report.preparation.footLoadCapacity!=null">
-       A pé · carga até {{data.operational.report.preparation.footLoadCapacity}}.
-      </template>
-      <template v-if="data.operational.report.preparation.compatibleVehicleFamilies.length">
-       Veículos compatíveis com o preparo mínimo · {{data.operational.report.preparation.compatibleVehicleFamilies.join(', ')}}.
-      </template>
-     </p>
-     <p v-if="data.operational.report.preparation.skills.length">
-      Competências prioritárias · {{data.operational.report.preparation.skills.map((skill:string)=>skillNames[skill]??skill).join(', ')}}
-     </p>
-     <p v-if="data.operational.logisticsEnabled&&data.operational.report.preparation.requiredEquipment.length">
-      Kits exigidos · <KitList :categories="data.operational.report.preparation.requiredEquipment" />
-      · Carga mínima {{data.operational.report.preparation.minimumKitLoad}}
-     </p>
-    </div>
-    <p v-if="data.operational.report.concern==='low'">A análise indica baixo risco de ferimentos. Se faltar espaço, priorize os kits exigidos.</p>
-    <p v-else>A análise indica risco {{data.operational.report.concern==='high'?'elevado':'moderado'}} de ferimentos. Considere levar um kit médico em boas condições e um operador médico.</p>
-    <p>Relatório de {{formatCampaignTurn(game,data.operational.report.collectedTurn,true)}}.</p>
-   </template>
+  <section v-if="data.operational && !data.operational.report" class="operational-request">
    <p v-if="activeAnalysis('operational')" role="status">Relatório previsto para {{formatCampaignTurn(game,activeAnalysis('operational').dueTurn)}}{{activeAnalysis('operational').status==='scheduled'?' após confirmar o avanço.':'.'}}</p>
    <template v-else-if="data.operational.available&&!data.operational.report">
     <p>O relatório reúne risco, dificuldade, requisitos da missão e condições do contrato. Fica pronto em 1 dia.</p>
@@ -168,10 +113,9 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .intel-integrated .intel-topics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:24px 0}.intel-integrated .intel-topic{min-width:0;padding:16px;border:1px solid #30363c;background:#161a1e}.intel-integrated .intel-topic>.panel-heading{padding-bottom:12px;margin-bottom:16px;flex-wrap:wrap}.intel-integrated .intel-topic p{font-size:var(--text-caption)}@media(max-width:600px){.intel-integrated .intel-topics{grid-template-columns:1fr}}
 .indicator-help{font-size:var(--text-body);margin:14px 0}.intel-topic>details{margin:16px 0}.intel-topic>button,.intel-retry>button,.intel-panel>.intel-history,.intel-history-content>button{display:block;width:100%;margin-top:var(--space-4);text-align:center;white-space:normal}
 
+.intel-panel.operational-only{margin:0}
+.operational-request>p{margin:var(--space-3) 0}
 .operational-payment{display:grid;gap:var(--space-2);margin-block:var(--space-3)}
-.operational-estimates,.operational-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:var(--space-3);margin:var(--space-3) 0}
-.operational-facts dt{font-size:var(--text-caption)}
-.operational-facts dd{margin:0;font-weight:600}
 .intel-panel,.intel-panel.intel-integrated{margin:var(--space-4) 0;padding:var(--space-4)}
 .intel-panel.intel-integrated{padding:0}
 .intel-topic{padding:var(--space-4) 0}

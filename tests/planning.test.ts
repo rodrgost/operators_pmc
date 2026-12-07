@@ -50,7 +50,14 @@ it('planejamento: análise única pode ser cancelada antes do avanço e entrega 
   expect((await s.call(s.path)).data.cashCents).toBe(initialCash);
   expect((await schedule('study-final')).status).toBe(201);
   expect((await s.pass('finish-study')).data.status).toBe('completed');
-  expect(await view()).toEqual([expect.objectContaining({topic:'operational',status:'completed',completedTurn:1})]);
+  expect(await view()).toEqual([]);
+  expect(s.db.prepare("SELECT id FROM online_intel_analyses WHERE target_id=?").all(contract.id)).toEqual([]);
+  const current=(await s.call(s.path+'/operations')).data.contracts.find((offer:any)=>offer.id===contract.id);
+  expect(current.operationalReport.collectedTurn).toBe(1);
+  expect(current.intelligence.topics.risk).toMatchObject({source:'analysis',estimate:current.operationalReport.estimates.risk.estimate});
+  expect(current.intelligence.topics.difficulty).toMatchObject({source:'analysis',estimate:current.operationalReport.estimates.difficulty.estimate});
+  const intel=(await s.call(s.path+'/intelligence?targetType=contract&targetId='+contract.id)).data;
+  expect(intel.history.every((entry:any)=>entry.source!=='analysis')).toBe(true);
   expect((await s.call(s.path+'/finances/ledger')).data.filter((entry:any)=>entry.entryType==='intelligence_analysis'))
    .toEqual([expect.objectContaining({turn:1,amountCents:-50000})]);
   expect((await s.call(s.path+'/command-center')).data.latestAdvance.events).toContainEqual(expect.objectContaining({type:'intelligence_analysis_completed',count:1}));
