@@ -7,7 +7,7 @@ const dateAt=(turn:number|null|undefined,includeYear=false)=>formatCampaignTurn(
 const navigationNews=useNavigationNews()
 const data=ref<any>({contracts:[],missions:[],decisions:[]}),people=ref<any>({operators:[],squads:[]}),busy=ref(false),error=ref(''),notice=ref(''),filter=ref(''),selectedContract=ref<any>(null),selectedMission=ref<any>(null),reports=ref<any[]>([]),preview=ref<any>(null),withdrawal=ref<any>(null)
 const panelElement=ref<HTMLElement|null>(null)
-const dossierId=ref<string|null>(null)
+const dossierId=ref<string|null>(null),dossierIntelProcessing=ref(false)
 const briefingPages=ref(new Set<string>())
 let contractScrollport:HTMLElement|null=null
 let contractScrollTimer:ReturnType<typeof setTimeout>|undefined
@@ -139,7 +139,7 @@ const visibleMissions=computed(()=>data.value.missions.filter((mission:any)=>{
 const boardStatuses=['available','accepted','rival_active']
 const statusFilter=ref('board'),search=ref('')
 const activeFilters=computed(()=>Number(!!filter.value)+Number(statusFilter.value!=='board'))
-const intelContract=ref<any>(null),departure=ref<any>(null)
+const departure=ref<any>(null)
 const equipmentIds=ref<string[]>([])
 const preselectedKitCategories=new Set<string>()
 watch([preparationStep,readyKits,selectedContract,()=>props.active],([step,kits,contract,active])=>{
@@ -282,7 +282,7 @@ function missionCrew(mission:any){
 function contractMatchesStatus(contract:any){
  if(statusFilter.value==='all')return true
  if(statusFilter.value!=='board')return contract.status===statusFilter.value
- return boardStatuses.includes(contract.status)||navigationNews.status(props.game.id,'contracts.'+contract.id+'.intelligence')==='new'||intelContract.value?.id===contract.id
+ return boardStatuses.includes(contract.status)||navigationNews.status(props.game.id,'contracts.'+contract.id+'.intelligence')==='new'||dossierId.value===contract.id
 }
 const contracts=computed(()=>data.value.contracts.filter((c:any)=>(!filter.value||c.type===filter.value)&&(!props.regionId||c.regionId===props.regionId)&&contractMatchesStatus(c)&&(!search.value||[c.title,c.regionName,c.countryName,c.clientName,c.rival?.name].join(' ').toLocaleLowerCase('pt-BR').includes(search.value.toLocaleLowerCase('pt-BR')))).sort((a:any,b:any)=>contractRank(a)-contractRank(b)||(a.mobilizationDueTurn??a.expiresTurn??Infinity)-(b.mobilizationDueTurn??b.expiresTurn??Infinity)))
 function contractRank(c:any){return c.status==='accepted'?0:(data.value.pendingOrders??[]).some((o:any)=>o.target===c.id&&o.kind==='accept')?1:c.status==='available'?2:3}
@@ -295,8 +295,8 @@ function showDossier(id:string){
  navigationNews.markRead(props.game.id,'contracts.'+id+'.offer:new')
 }
 function closeDossier(){
- intelContract.value=null
  dossierId.value=null
+ dossierIntelProcessing.value=false
 }
 function contractAction(contract:any){
  const orders=scheduled(contract.id)
@@ -743,26 +743,19 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
       <p><OrganizationEmblem :id="dossier.clientId" />{{dossier.source==='commercial'?'Oferta comercial':'Demanda emergente'}} · {{dossier.clientName}}</p>
       <p>Fonte da estimativa de risco · {{dossier.intelSource}}<br>Adiantamento · {{money(dossier.advanceCents)}}</p>
      </section>
-     <div class="contract-dossier-actions">
-      <button type="button" class="secondary" @click="intelContract=dossier">Consultar inteligência <NavigationBadge :status="navigationNews.status(game.id,'contracts.'+dossier.id+'.intelligence')" /></button>
-      <button v-if="dossier.operationalReport" type="button" class="secondary" @click="intelContract=dossier">{{dossier.operationalReport.stale?'Ver relatório operacional anterior':'Ver relatório operacional'}}</button>
+     <IntelligencePanel compact operational-only :game="game" target-type="contract" :target-id="dossier.id"
+      @changed="emit('changed')" @processing="dossierIntelProcessing=$event;emit('processing',$event)" />
+     <div class="contract-dossier-actions" v-if="dossier.originEventId||dossier.status==='accepted'">
       <button v-if="dossier.originEventId" type="button" class="secondary" @click="emit('open-world',{regionId:dossier.regionId,eventId:dossier.originEventId})">Consultar notícia de origem</button>
-      <button v-if="dossier.status==='accepted'&&!scheduled(dossier.id,'start').length&&!scheduled(dossier.id,'cancel').length" type="button" class="secondary" :disabled="locked" @click="run('/contracts/'+dossier.id+'/cancel')">Cancelar aceite · sem custo</button>
+      <button v-if="dossier.status==='accepted'&&!scheduled(dossier.id,'start').length&&!scheduled(dossier.id,'cancel').length" type="button" class="secondary" :disabled="locked||dossierIntelProcessing" @click="run('/contracts/'+dossier.id+'/cancel')">Cancelar aceite · sem custo</button>
      </div>
-     <PendingOrderNotice :orders="scheduled(dossier.id)" label-kind="mission" :label-code="dossier.type" :disabled="locked" @remove="run('/orders/'+$event+'/cancel')" />
+     <PendingOrderNotice :orders="scheduled(dossier.id)" label-kind="mission" :label-code="dossier.type" :disabled="locked||dossierIntelProcessing" @remove="run('/orders/'+$event+'/cancel')" />
      <p v-if="notice" class="personnel-notice" role="status">{{notice}}</p>
      <button v-if="pending&&!busy" type="button" class="primary" @click="run(pending.path,pending.body)">Repetir comando</button>
     </article>
     <template v-if="contractAction(dossier)" #footer>
-     <button type="button" class="primary contract-prepare" :disabled="locked" @click="actOnContract(dossier)">{{contractAction(dossier)}}</button>
+     <button type="button" class="primary contract-prepare" :disabled="locked||dossierIntelProcessing" @click="actOnContract(dossier)">{{contractAction(dossier)}}</button>
     </template>
-    <FocusDialog v-if="intelContract?.id===dossier.id" title="Inteligência e análises" :busy="busy" :error="error" @close="intelContract=null">
-     <section class="inline-action">
-      <h2><GameLabel kind="mission" :code="intelContract.type" :label="intelContract.title" /></h2>
-      <IntelligencePanel :key="game.id+':'+intelContract.id" :game="game" target-type="contract" :target-id="intelContract.id" @changed="emit('changed')"
-       @processing="emit('processing',$event)" />
-     </section>
-    </FocusDialog>
    </FocusDialog>
  </template>
  </template>
@@ -952,9 +945,10 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .contract-dossier :is(h2,h3,p,dl,dd){margin:0;overflow-wrap:anywhere}
 .contract-dossier-heading h2{margin:var(--space-2) 0 var(--space-1);font-size:var(--text-title);line-height:1.05}
 .contract-dossier-status{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
-.contract-dossier section,.contract-dossier-terms{display:grid;gap:var(--space-2);padding-block-start:var(--space-3);border-top:1px solid var(--command-line)}
+.contract-dossier>section:not(.intel-panel),.contract-dossier-terms{display:grid;gap:var(--space-2);padding-block-start:var(--space-3);border-top:1px solid var(--command-line)}
 .contract-dossier-terms{grid-template-columns:repeat(2,minmax(0,1fr))}
 .contract-dossier-terms dd{font-weight:700;color:var(--command-warning)}
+.contract-dossier>.intel-panel{padding-block-start:var(--space-3);border-top:1px solid var(--command-line)}
 .contract-dossier-actions{display:grid;gap:var(--space-2)}
 .contract-prepare.primary{width:100%;border-color:#efb449;background:linear-gradient(100deg,#ffb631,#f7a317);color:#211907}
 .contract-track,.operation-card{min-width:0}
