@@ -61,6 +61,7 @@ export const contractViewSelect=`SELECT c.*,
 export const contractBoardFilter=`AND (
  c.expires_turn>(SELECT current_turn FROM online_games WHERE id=c.game_id)
  OR c.status IN ('accepted','active','rival_active')
+ OR json_extract(c.intel_json,'$.operationalReport.collectedTurn') IS NOT NULL
  OR EXISTS(
   SELECT 1 FROM online_intel_analyses a
   WHERE a.game_id=c.game_id AND a.target_type='contract' AND a.target_id=c.id AND a.status='completed'
@@ -203,6 +204,6 @@ export async function operationsView(db:Database,g:Campaign){
   updatesByMission.set(row.mission_id,updates);
  }
  const missions=rows[1].results.map(m=>({...missionProjection(m,rows[3].results),recentReports:updatesByMission.get(m.id)??[]}));
- const logistics=g.logisticsInitialized?await readLogistics(db,g.id):undefined,intelligence=g.intelligenceInitialized?await readIntelligence(db,g):undefined;const logisticsData=logistics?logisticsView(g,logistics):null;
+ const logistics=g.logisticsInitialized?await readLogistics(db,g.id):undefined,intelligence=g.intelligenceInitialized?await readIntelligence(db,g,rows[0].results.map(c=>c.id)):undefined;const logisticsData=logistics?logisticsView(g,logistics):null;
  return {logistics:logisticsData,stateVersion:g.stateVersion,currentTurn:g.state.turn,capacity:logistics?moduleCapacity(logistics,'operations'):config.capacity,contracts:rows[0].results.map(c=>contractProjection(c,!!logistics,intelligence?dossier(intelligence,'contract',c.id,g.state.turn):undefined)),missions,decisions:rows[2].results.map(d=>decisionProjection(d,missions.find(m=>m.id===d.mission_id)?.returnPlan)),logisticsNote:logistics?'Selecione kits obrigatórios, em condição e suprimentos suficientes. Reserva somente ao iniciar.':'Abra Sede e logística para ativar equipamentos e infraestrutura nesta campanha.'};
 }

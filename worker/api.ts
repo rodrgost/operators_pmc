@@ -2,7 +2,7 @@ import {isImportantMissionEvent} from '../packages/domain/index.ts';
 import {difficultyChoices} from '../packages/engine/difficulty.ts';
 import {orderRoute,enqueue,orders,cancelOrder,prepareOrders,plannedFacts,orderCommitWrites} from './planning.ts';
 import {commandCenter,advanceSummary} from './command-center.ts';
-import {ensureIntelligence,readIntelligence,intelligenceWrites,intelligenceView,analysisAction,analysisSchema,intelligenceContacts} from './intelligence.ts';
+import {ensureIntelligence,readIntelligence,intelligenceWrites,intelligenceView,analysisAction,analysisSchema,intelligenceContacts,visibleAnalysesFilter} from './intelligence.ts';
 import {collectSources,resolveAnalyses,collectReconnaissance,intelligenceCanonical,dossier,config as intelligenceConfig} from '../packages/engine/intelligence.ts';
 import {ensureLogistics,readLogistics,logisticsWrites,logisticsView,facilityOccupancy,logisticsAction,purchaseSchema,vehiclePurchaseSchema} from './logistics.ts';
 import {isEquipmentService,logisticsStart,facilityTurn,facilitiesFinance,automaticLogisticsServices,logisticsCanonical,retireLogisticsKits,config as logisticsConfig} from '../packages/engine/logistics.ts';
@@ -195,7 +195,7 @@ export async function handleApi(request:Request,env:{DB:Database},execution:'que
      return json({...view,operational,analyses:[...view.analyses,...scheduledAnalyses]});
     }
     if(type||target||topic)throw new ApiError(400,'INVALID_TARGET','Informe tipo e identificador do alvo.');
-    const rows=await db.prepare('SELECT id,target_type AS targetType,target_id AS targetId,topic,requested_turn AS requestedTurn,due_turn AS dueTurn,cost_cents AS costCents,status,completed_turn AS completedTurn FROM online_intel_analyses WHERE game_id=? ORDER BY requested_turn DESC,id LIMIT ? OFFSET ?').bind(id,limit,offset).all();
+    const rows=await db.prepare('SELECT id,target_type AS targetType,target_id AS targetId,topic,requested_turn AS requestedTurn,due_turn AS dueTurn,cost_cents AS costCents,status,completed_turn AS completedTurn FROM online_intel_analyses WHERE game_id=? AND '+visibleAnalysesFilter+' ORDER BY requested_turn DESC,id LIMIT ? OFFSET ?').bind(id,limit,offset).all();
     return json({currentTurn:current.state.turn,stateVersion:current.stateVersion,analyses:rows.results,analysis:{costCents:intelligenceConfig.analysisCostCents,turns:intelligenceConfig.analysisTurns}});
    }
   }
@@ -228,7 +228,7 @@ export async function handleApi(request:Request,env:{DB:Database},execution:'que
     if(path[2]==='operations')return json({...await operationsView(db,current),pendingOrders:await orders(db,id)});
     if(path[2]==='contracts'){
      if(!path[3]){const view=await operationsView(db,current);const status=url.searchParams.get('status'),type=url.searchParams.get('type'),region=url.searchParams.get('region');return json(view.contracts.filter(c=>(!status||c.status===status)&&(!type||c.type===type)&&(!region||c.regionId===region)));}
-     const c=await db.prepare(`${contractViewSelect} WHERE game_id=? AND id=?`).bind(id,path[3]).first();if(!c)throw new ApiError(404,'NOT_FOUND','Contrato não encontrado.');return json(contractProjection(c,current.logisticsInitialized,current.intelligenceInitialized?dossier(await readIntelligence(db,current),'contract',c.id,current.state.turn):undefined));
+     const c=await db.prepare(`${contractViewSelect} WHERE game_id=? AND id=?`).bind(id,path[3]).first();if(!c)throw new ApiError(404,'NOT_FOUND','Contrato não encontrado.');return json(contractProjection(c,current.logisticsInitialized,current.intelligenceInitialized?dossier(await readIntelligence(db,current,[c.id]),'contract',c.id,current.state.turn):undefined));
     }
     if(path[2]==='decisions')return json((await operationsView(db,current)).decisions);
     if(path[2]==='missions'){

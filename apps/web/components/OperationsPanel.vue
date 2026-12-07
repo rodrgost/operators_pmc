@@ -105,11 +105,9 @@ async function backToContracts(){
 }
 function stepReady(step:string){return step==='team'?readiness.value.teamIssues.length===0&&surveyTeamReady.value:step==='kits'?readiness.value.missingEquipment.length===0&&surveyKitReady.value&&!overloaded.value&&!transportFull.value&&returnReady.value:step==='plan'?!!preview.value:false}
 const acceptReview=ref<any>(null)
-const reviewIntel=ref(false)
 function acceptOffer(contract:any){
  if(!contract||contract.status!=='available'||contract.diplomacy?.restricted||locked.value)return
  if(!contract.offerUpdate&&!contract.operationalReport?.stale)return run('/contracts/'+contract.id+'/accept')
- reviewIntel.value=false
  acceptReview.value={contract,version:data.value.stateVersion}
 }
 function confirmOffer(){
@@ -290,9 +288,19 @@ const agendaContract=computed(()=>props.agendaContractId?data.value.contracts.fi
 const visibleContracts=computed(()=>agendaContract.value?[agendaContract.value]:contracts.value)
 const contractsById=computed(()=>new Map<string,any>(data.value.contracts.map((contract:any)=>[contract.id,contract])))
 const dossier=computed(()=>dossierId.value?contractsById.value.get(dossierId.value):null)
+const operationalReport=computed(()=>dossier.value?.operationalReport)
+const operationalPreparation=computed(()=>operationalReport.value?.stale?null:operationalReport.value?.preparation)
+const skillNames:Record<string,string>={
+ combat:'Combate',endurance:'Resistência',leadership:'Liderança',medical:'Medicina',
+ perception:'Percepção',stealth:'Furtividade',technical:'Técnica',
+}
 function showDossier(id:string){
  dossierId.value=id
  navigationNews.markRead(props.game.id,'contracts.'+id+'.offer:new')
+}
+function showContractBriefing(id:string){
+ showDossier(id)
+ nextTick(()=>panelElement.value?.querySelector<HTMLElement>('dialog[open] .contract-dossier-briefing')?.scrollIntoView({block:'start'}))
 }
 function closeDossier(){
  dossierId.value=null
@@ -422,15 +430,14 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
  <ActionFeedback :target="feedbackTarget" :section="operationSection" :turn="game.currentTurn" v-model:error="error" v-model:notice="notice" />
  <FocusDialog v-if="acceptReview" title="Revisar oferta atualizada" :busy="busy" :error="error" @close="acceptReview=null">
   <p>{{acceptReview.contract.offerUpdate?.summary}}</p>
-  <p v-if="acceptReview.contract.offerUpdate?.analysisOutdated||acceptReview.contract.operationalReport?.stale">Sua inteligência é anterior à mudança. Você pode confirmar com a informação atual ou consultar a inteligência.</p>
+  <p v-if="acceptReview.contract.offerUpdate?.analysisOutdated||acceptReview.contract.operationalReport?.stale">As estimativas de inteligência são anteriores à mudança.</p>
   <p>Pagamento máximo · {{money(acceptReview.contract.rewardCents)}}</p>
   <p v-if="acceptReview.contract.securityCoverage">Cobertura · {{formatCampaignDuration(acceptReview.contract.securityCoverage.turns)}} · mínimo {{acceptReview.contract.minimumOperators}} operadores</p>
   <p v-if="acceptReview.contract.returnObjective">{{returnRequirement(acceptReview.contract.returnObjective,acceptReview.contract.type)}}</p>
   <p v-if="acceptReview.version!==data.stateVersion">A partida avançou. Atualize esta revisão antes de confirmar.</p>
-  <IntelligencePanel v-if="reviewIntel" compact :game="game" target-type="contract" :target-id="acceptReview.contract.id" @changed="emit('changed')" @processing="emit('processing',$event)" />
   <template #footer>
    <div class="action-row">
-    <button type="button" class="secondary" @click="reviewIntel=!reviewIntel">{{reviewIntel?'Ocultar inteligência':'Consultar inteligência'}}</button>
+    <button type="button" class="secondary" @click="showContractBriefing(acceptReview.contract.id);acceptReview=null">Ver briefing e estimativas</button>
     <button type="button" class="primary" :disabled="locked" @click="confirmOffer">{{acceptReview.version!==data.stateVersion?'Rever condições atuais':'Aceitar condições atuais'}}</button>
    </div>
   </template>
@@ -459,10 +466,6 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
    <h2><GameLabel kind="mission" :code="selectedContract.type" :label="selectedContract.title" /></h2>
    <p v-if="selectedContract.diplomacy">{{diplomaticSummary(selectedContract)}}</p>
    <p v-if="selectedContract.status==='available'&&selectedContract.offerUpdate">{{selectedContract.offerUpdate.summary}}<span v-if="selectedContract.offerUpdate.analysisOutdated"> Sua análise de risco é anterior à mudança.</span></p>
-   <details v-if="selectedContract.status==='available'||selectedContract.operationalReport" class="card-details">
-    <summary>Análise operacional</summary>
-    <IntelligencePanel compact operational-only :key="selectedContract.id" :game="game" target-type="contract" :target-id="selectedContract.id" @changed="emit('changed')" @processing="emit('processing',$event)" />
-   </details>
    <p v-if="selectedContract.securityCoverage">Cobertura do posto · {{formatCampaignDuration(selectedContract.securityCoverage.turns)}} · mínimo {{selectedContract.minimumOperators}} operadores</p>
    <p class="planner-deadline">{{selectedContract.status==='accepted'?'Mobilizar até ':'Aceitar até '}}{{dateAt(selectedContract.mobilizationDueTurn??selectedContract.expiresTurn)}}</p>
    <nav class="preparation-nav" aria-label="Etapas da missão">
@@ -623,7 +626,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     <summary>Briefing e requisitos do contrato</summary>
     <p v-if="selectedContract.briefing">{{selectedContract.briefing}}</p>
     <p><OrganizationEmblem :id="selectedContract.clientId" />Contratante: {{selectedContract.clientName}} · até {{money(selectedContract.rewardCents)}}</p>
-    <ContractEstimates :contract="selectedContract" />
+    <button type="button" class="secondary" @click="showContractBriefing(selectedContract.id)">Ver briefing e estimativas</button>
     <p v-if="objective">{{returnRequirement(objective,selectedContract.type)}}</p>
     <p>Mínimo: {{selectedContract.minimumOperators}} operadores · kits <KitList :categories="selectedContract.requiredEquipment" empty="nenhum obrigatório" />.</p>
    </details>
@@ -707,6 +710,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
      <span class="contract-card-chevron" aria-hidden="true">›</span>
     </article>
    </div>
+  </template>
    <FocusDialog v-if="dossier" :key="dossier.id" title="Contratos" fullscreen :busy="busy" :error="error" @close="closeDossier">
     <MissionThumbnail class="contract-dossier-photo" :region-id="dossier.regionId" :type="dossier.type" />
     <article class="contract-dossier">
@@ -731,8 +735,8 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
       <p v-if="dossier.securityCoverage">Cobertura · {{formatCampaignDuration(dossier.securityCoverage.turns)}}</p>
       <p v-if="dossier.returnObjective">{{returnRequirement(dossier.returnObjective,dossier.type)}}</p>
      </section>
-     <section>
-      <h3>Briefing e estimativas</h3>
+     <section class="contract-dossier-briefing">
+      <h3>Briefing e estimativas<CardNews v-if="operationalReport" :game-id="game.id" :news-key="'contracts.'+dossier.id+'.intelligence:operational'" label="Estimativas atualizadas" /></h3>
       <p v-if="dossier.objective">{{dossier.objective}}</p>
       <p v-if="dossier.briefing&&dossier.briefing!==dossier.objective">{{dossier.briefing}}</p>
       <p v-if="dossier.context">{{dossier.context}}</p>
@@ -742,9 +746,26 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
       <ContractEstimates :contract="dossier" />
       <p><OrganizationEmblem :id="dossier.clientId" />{{dossier.source==='commercial'?'Oferta comercial':'Demanda emergente'}} · {{dossier.clientName}}</p>
       <p>Fonte da estimativa de risco · {{dossier.intelSource}}<br>Adiantamento · {{money(dossier.advanceCents)}}</p>
+      <template v-if="operationalReport">
+       <p v-if="operationalReport.stale">A oferta mudou após a coleta. Confira as condições atuais do contrato.</p>
+       <template v-else>
+        <p v-if="operationalReport.concern==='low'">A análise indica baixo risco de ferimentos. Se faltar espaço, priorize os kits exigidos.</p>
+        <p v-else>A análise indica risco {{operationalReport.concern==='high'?'elevado':'moderado'}} de ferimentos. Considere levar um kit médico em boas condições e um operador médico.</p>
+       </template>
+       <template v-if="operationalPreparation">
+        <p>Duração sem atrasos · {{formatCampaignDuration(operationalPreparation.baseTurns)}}<br>Mobilização por operador · {{money(operationalPreparation.mobilizationPerOperatorCents)}}</p>
+        <p v-if="operationalPreparation.clientVehicleName">Transporte fornecido pelo cliente · {{operationalPreparation.clientVehicleName}}</p>
+        <p v-else-if="data.logistics&&(operationalPreparation.footLoadCapacity!=null||operationalPreparation.compatibleVehicleFamilies.length)">
+         <template v-if="operationalPreparation.footLoadCapacity!=null">A pé · carga até {{operationalPreparation.footLoadCapacity}}.<br></template>
+         <template v-if="operationalPreparation.compatibleVehicleFamilies.length">Veículos compatíveis · {{operationalPreparation.compatibleVehicleFamilies.join(', ')}}.</template>
+        </p>
+        <p v-if="operationalPreparation.skills.length">Competências prioritárias · {{operationalPreparation.skills.map((skill:string)=>skillNames[skill]??skill).join(', ')}}</p>
+        <p v-if="dossier.requiredEquipment.length">Carga mínima dos kits · {{operationalPreparation.minimumKitLoad}}</p>
+       </template>
+      </template>
+      <IntelligencePanel v-else compact operational-only :game="game" target-type="contract" :target-id="dossier.id"
+       @changed="emit('changed')" @processing="dossierIntelProcessing=$event;emit('processing',$event)" />
      </section>
-     <IntelligencePanel compact operational-only :game="game" target-type="contract" :target-id="dossier.id"
-      @changed="emit('changed')" @processing="dossierIntelProcessing=$event;emit('processing',$event)" />
      <div class="contract-dossier-actions" v-if="dossier.originEventId||dossier.status==='accepted'">
       <button v-if="dossier.originEventId" type="button" class="secondary" @click="emit('open-world',{regionId:dossier.regionId,eventId:dossier.originEventId})">Consultar notícia de origem</button>
       <button v-if="dossier.status==='accepted'&&!scheduled(dossier.id,'start').length&&!scheduled(dossier.id,'cancel').length" type="button" class="secondary" :disabled="locked||dossierIntelProcessing" @click="run('/contracts/'+dossier.id+'/cancel')">Cancelar aceite · sem custo</button>
@@ -753,11 +774,10 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
      <p v-if="notice" class="personnel-notice" role="status">{{notice}}</p>
      <button v-if="pending&&!busy" type="button" class="primary" @click="run(pending.path,pending.body)">Repetir comando</button>
     </article>
-    <template v-if="contractAction(dossier)" #footer>
+    <template v-if="selectedContract?.id!==dossier.id&&contractAction(dossier)" #footer>
      <button type="button" class="primary contract-prepare" :disabled="locked||dossierIntelProcessing" @click="actOnContract(dossier)">{{contractAction(dossier)}}</button>
     </template>
    </FocusDialog>
- </template>
  </template>
  <template v-else-if="operationSection!=='decisions'">
   <section v-if="!visibleMissions.length&&(viewingHistory||!(data.pendingOrders??[]).some((o:any)=>o.kind==='start'))" class="empty action-empty">
