@@ -134,6 +134,8 @@ const visibleMissions=computed(()=>data.value.missions.filter((mission:any)=>{
  if(operationSection.value==='history')return !ongoing
  return ongoing||isRecentMissionEnd(mission.endedTurn,data.value.currentTurn)
 }))
+const impedimentsByContract=computed(()=>new Map<string,string[]>(data.value.contracts.map((contract:any)=>[contract.id,contractImpediments(contract,data.value.logistics,data.value.pendingOrders??[])])))
+const impediments=(contract:any)=>impedimentsByContract.value.get(contract.id)??[]
 const boardStatuses=['available','accepted','rival_active']
 const statusFilter=ref('board'),search=ref('')
 const activeFilters=computed(()=>Number(!!filter.value)+Number(statusFilter.value!=='board'))
@@ -283,7 +285,7 @@ function contractMatchesStatus(contract:any){
  return boardStatuses.includes(contract.status)||navigationNews.status(props.game.id,'contracts.'+contract.id+'.intelligence')==='new'||dossierId.value===contract.id
 }
 const contracts=computed(()=>data.value.contracts.filter((c:any)=>(!filter.value||c.type===filter.value)&&(!props.regionId||c.regionId===props.regionId)&&contractMatchesStatus(c)&&(!search.value||[c.title,c.regionName,c.countryName,c.clientName,c.rival?.name].join(' ').toLocaleLowerCase('pt-BR').includes(search.value.toLocaleLowerCase('pt-BR')))).sort((a:any,b:any)=>contractRank(a)-contractRank(b)||(a.mobilizationDueTurn??a.expiresTurn??Infinity)-(b.mobilizationDueTurn??b.expiresTurn??Infinity)))
-function contractRank(c:any){return c.status==='accepted'?0:(data.value.pendingOrders??[]).some((o:any)=>o.target===c.id&&o.kind==='accept')?1:c.status==='available'?2:3}
+function contractRank(c:any){return c.status==='accepted'?0:(data.value.pendingOrders??[]).some((o:any)=>o.target===c.id&&o.kind==='accept')?1:c.status==='available'?(impediments(c).length?3:2):c.status==='rival_active'?5:4}
 const agendaContract=computed(()=>props.agendaContractId?data.value.contracts.find((contract:any)=>contract.id===props.agendaContractId):null)
 const visibleContracts=computed(()=>agendaContract.value?[agendaContract.value]:contracts.value)
 const contractsById=computed(()=>new Map<string,any>(data.value.contracts.map((contract:any)=>[contract.id,contract])))
@@ -693,7 +695,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
   <section v-if="!visibleContracts.length" class="empty action-empty"><h3>Nenhum contrato encontrado</h3><template v-if="search||filter||regionId||statusFilter!=='board'"><p>Tente ampliar os filtros para consultar outras ofertas.</p><button class="secondary" :disabled="locked" @click="search='';filter='';statusFilter='board';emit('clear-region')">Limpar filtros →</button></template><template v-else><p>Novas ofertas chegam em {{dateAt(nextCampaignMonth(game.currentTurn))}}. Enquanto isso, prepare os operadores, a equipe e os kits.</p><button class="secondary" :disabled="locked" @click="emit('navigate','overview')">Preparar companhia →</button></template></section>
    <div class="contract-list">
     <article v-for="c in visibleContracts" :key="c.id" :id="'operations-c-'+c.id" data-action-card tabindex="-1"
-     class="contract-list-card" :class="{'contract-rival-active':c.status==='rival_active'}">
+     class="contract-list-card" :class="{'contract-rival-active':c.status==='rival_active','contract-has-impediment':impediments(c).length>0}">
      <MissionThumbnail :region-id="c.regionId" :type="c.type" />
      <div class="contract-list-copy">
       <div class="contract-list-heading">
@@ -703,8 +705,8 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
       <p><GameLabel kind="mission" :code="c.type" /><template v-if="c.countryName"> · {{c.countryName}}</template></p>
       <strong class="contract-list-pay">Até {{money(c.rewardCents)}}</strong>
       <p>{{c.minimumOperators}} {{c.minimumOperators===1?'operador':'operadores'}}<template v-if="contractDeadline(c)"> · {{contractDeadline(c)}}</template></p>
-      <p v-if="c.rival" class="contract-rival-company">{{c.rival.name}}</p>
-      <StateBadge v-if="c.status!=='available'||scheduled(c.id).length" :status="scheduled(c.id).length?'planned':c.status" :label="scheduled(c.id).length?'Ação agendada':statusNames[c.status]||c.status" />
+      <p v-if="impediments(c).length" class="contract-impediment"><span aria-hidden="true">&#128274;</span> {{impediments(c)[0]}}<span v-if="impediments(c).length>1"> · +{{impediments(c).length-1}} {{impediments(c).length===2?'impedimento':'impedimentos'}}</span></p>
+      <StateBadge v-if="(c.status!=='available'&&c.status!=='rival_active')||scheduled(c.id).length" :status="scheduled(c.id).length?'planned':c.status" :label="scheduled(c.id).length?'Ação agendada':statusNames[c.status]||c.status" />
       <NavigationBadge :status="navigationNews.status(game.id,'contracts.'+c.id+'.intelligence')" />
      </div>
      <span class="contract-card-chevron" aria-hidden="true">›</span>
@@ -734,6 +736,11 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
       <p>{{dossier.minimumOperators}} {{dossier.minimumOperators===1?'operador':'operadores'}}<template v-if="dossier.requiredEquipment.length"> · <KitList :categories="dossier.requiredEquipment" /></template></p>
       <p v-if="dossier.securityCoverage">Cobertura · {{formatCampaignDuration(dossier.securityCoverage.turns)}}</p>
       <p v-if="dossier.returnObjective">{{returnRequirement(dossier.returnObjective,dossier.type)}}</p>
+     </section>
+     <section v-if="impediments(dossier).length" class="contract-impediments">
+      <h3>{{dossier.status==='rival_active'||dossier.diplomacy?.restricted?'Indisponível':'Sem condições de mobilizar'}}</h3>
+      <ul><li v-for="reason in impediments(dossier)" :key="reason">{{reason}}</li></ul>
+      <p v-if="dossier.status==='available'&&!dossier.diplomacy?.restricted">Você pode aceitar a oferta e preparar os recursos antes do prazo de mobilização.</p>
      </section>
      <section class="contract-dossier-briefing">
       <h3>Briefing e estimativas<CardNews v-if="operationalReport" :game-id="game.id" :news-key="'contracts.'+dossier.id+'.intelligence:operational'" label="Estimativas atualizadas" /></h3>
@@ -949,6 +956,11 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
  gap:var(--space-2);min-width:0;padding:var(--space-2);border:1px solid var(--command-line);background:var(--command-surface)
 }
 .contract-list-card:is(:hover,:focus-within){border-color:var(--command-warning);background:var(--command-raised)}
+.contract-list-card.contract-has-impediment{border-color:#98655e}
+.contract-has-impediment>.mission-thumbnail{filter:saturate(.45);opacity:.8}
+.contract-list-copy p.contract-impediment,.contract-impediments{color:#efb0a5}
+.contract-impediment{padding-block-start:4px}
+.contract-impediments ul{margin:0;padding-inline-start:20px}
 .contract-list-card>.mission-thumbnail{align-self:stretch;min-height:82px}
 .contract-list-copy{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
 .contract-list-copy p{margin:0;color:var(--mobile-text,#c4ced0);font-size:var(--text-caption);line-height:1.22}
