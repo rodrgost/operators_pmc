@@ -285,7 +285,7 @@ function contractMatchesStatus(contract:any){
  return boardStatuses.includes(contract.status)||navigationNews.status(props.game.id,'contracts.'+contract.id+'.intelligence')==='new'||dossierId.value===contract.id
 }
 const contracts=computed(()=>data.value.contracts.filter((c:any)=>(!filter.value||c.type===filter.value)&&(!props.regionId||c.regionId===props.regionId)&&contractMatchesStatus(c)&&(!search.value||[c.title,c.regionName,c.countryName,c.clientName,c.rival?.name].join(' ').toLocaleLowerCase('pt-BR').includes(search.value.toLocaleLowerCase('pt-BR')))).sort((a:any,b:any)=>contractRank(a)-contractRank(b)||(a.mobilizationDueTurn??a.expiresTurn??Infinity)-(b.mobilizationDueTurn??b.expiresTurn??Infinity)))
-function contractRank(c:any){return c.status==='accepted'?0:(data.value.pendingOrders??[]).some((o:any)=>o.target===c.id&&o.kind==='accept')?1:c.status==='available'?2:3}
+function contractRank(c:any){return c.status==='accepted'?0:(data.value.pendingOrders??[]).some((o:any)=>o.target===c.id&&o.kind==='accept')?1:c.status==='available'?(impediments(c).length?3:2):c.status==='rival_active'?5:4}
 const agendaContract=computed(()=>props.agendaContractId?data.value.contracts.find((contract:any)=>contract.id===props.agendaContractId):null)
 const visibleContracts=computed(()=>agendaContract.value?[agendaContract.value]:contracts.value)
 const contractsById=computed(()=>new Map<string,any>(data.value.contracts.map((contract:any)=>[contract.id,contract])))
