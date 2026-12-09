@@ -11,6 +11,7 @@ const data=ref<any>({operators:[],candidates:[],squads:[],familiarity:[]}),busy=
 const pendingStore=useState<Record<string,any>>('personnel-commands',()=>({}))
 const pending=computed({get:()=>pendingStore.value[props.game.id]??null,set:(value:any)=>{pendingStore.value={...pendingStore.value,[props.game.id]:value}}})
 const comparisonOpen=ref(false)
+const squadToDisband=ref<{id:string;name:string}|null>(null)
 const specialty=ref(''),candidateSort=ref('salary'),search=ref(''),comparisonIds=ref<string[]>([])
 const candidates=computed(()=>candidateList(data.value.candidates,specialty.value,candidateSort.value,search.value))
 const routes=useState<Record<string,string>>('campaign-sections',()=>({}))
@@ -189,6 +190,7 @@ function finishDossierSwipe(event:PointerEvent){
 }
 watch(()=>[props.game.id,props.game.stateVersion,personnelSection.value],()=>{
  selected.value=null
+ squadToDisband.value=null
  historyRequest++
  historyOperatorId.value=null
  dossierSwipe=null
@@ -212,7 +214,7 @@ async function run(path:string,body:any,method='POST'){
  pending.value=command;busy.value=true;emit('processing',true);error.value='';notice.value='';let done=false
  try{
   const response=await $fetch<any>(base()+command.path,{method:command.method as any,body:command.body})
-  if(!await refresh())return;pending.value=null;editing.value=false;selected.value=null;notice.value=commandNotice(response);done=true
+  if(!await refresh())return;pending.value=null;editing.value=false;selected.value=null;squadToDisband.value=null;notice.value=commandNotice(response);done=true
  }catch(e:any){
   if(e.status>=400&&e.status<500){pending.value=null;await refresh()}
   error.value=e.data?.message||'Falha de conexão. Repetir usará o mesmo comando, sem duplicar efeitos.'
@@ -278,7 +280,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
      <div class="dossier-actions action-row">
       <button type="button" class="primary" :disabled="locked" @click="edit(s)">Editar formação</button>
       <button v-if="undoTrainingMember(s)" type="button" class="secondary" :disabled="locked" @click="run('/operators/'+undoTrainingMember(s)+'/activities/cancel',{})">Desfazer treino conjunto</button>
-      <button type="button" class="secondary" :disabled="locked" @click="run('/squads/'+s.id,{},'DELETE')">Desfazer equipe</button>
+      <button type="button" class="secondary" :disabled="locked" @click="error='';squadToDisband={id:s.id,name:s.name}">Desfazer equipe</button>
      </div>
      <PendingOrderNotice :orders="scheduled(s.id)" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
     </article>
@@ -348,6 +350,16 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
    </component>
   </section>
  </section>
+ <FocusDialog v-if="squadToDisband" title="Desfazer equipe" :busy="busy" :error="error" @close="squadToDisband=null">
+  <p>Desfazer a equipe <strong>{{squadToDisband.name}}</strong>?</p>
+  <p>A equipe será desfeita imediatamente, sem avançar o tempo. Os operadores continuam na companhia.</p>
+  <template #footer>
+   <div class="action-row">
+    <button type="button" class="secondary" :disabled="busy" @click="squadToDisband=null">Cancelar</button>
+    <button type="button" class="primary" :disabled="locked" @click="run('/squads/'+squadToDisband.id,{},'DELETE')">Confirmar desfazer equipe</button>
+   </div>
+  </template>
+ </FocusDialog>
  <FocusDialog v-if="selected&&!onlyCandidates" :title="actionLabels[operatorView]" :busy="busy" :error="error"
   @close="selected=null" @click.capture="feedbackTarget='#personnel-o-'+selected.id">
   <section class="operator-sheet">
