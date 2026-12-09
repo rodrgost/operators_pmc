@@ -6,7 +6,6 @@ type AdvanceSuggestion = {turns:number;item?:Milestone;beforeDeadline?:boolean}
 
 export function nextAdvance(currentTurn:number,command:{agenda?:Milestone[];pendingOrders?:Milestone[]}|null|undefined):AdvanceSuggestion {
  const pending=command?.pendingOrders??[]
- if(pending.some(order=>order.dueTurn==null))return {turns:1}
 
  let next:{turns:number;item:Milestone;beforeDeadline:boolean}|undefined
  for(const item of [...(command?.agenda??[]),...pending]){

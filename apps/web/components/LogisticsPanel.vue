@@ -239,7 +239,7 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
      </section>
      <dl class="facility-facts">
       <div v-if="!facilityDetail.targetLevel&&facilityDetail.upgradeCostCents!==null">
-       <dt>Custo ao confirmar o avanço</dt><dd>{{money(facilityDetail.upgradeCostCents)}}</dd>
+       <dt>Custo ao avançar o tempo</dt><dd>{{money(facilityDetail.upgradeCostCents)}}</dd>
       </div>
       <div v-if="!facilityDetail.targetLevel&&facilityDetail.upgradeTurns!==null">
        <dt>Prazo</dt><dd>{{formatCampaignDuration(facilityDetail.upgradeTurns)}}</dd>

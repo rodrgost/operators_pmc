@@ -57,14 +57,14 @@ function preview(order:Order,context:any){
  const duration=campaignDuration(due-turn);
  if(order.kind==='activity'&&order.command.type==='rest'){
   const op=context.p.operators.find((o:any)=>o.id===order.target);
-  return `Fadiga no primeiro avanço: ${op.fatigue} → ${Math.max(0,op.fatigue-logisticsConfig.restFatiguePerTurn)}. Recuperação prevista para ${timing} (${duration}) se confirmar.`;
+  return `Fadiga no primeiro avanço: ${op.fatigue} → ${Math.max(0,op.fatigue-logisticsConfig.restFatiguePerTurn)}. Recuperação prevista para ${timing} (${duration}).`;
  }
- if(order.kind==='activity'&&order.command.type==='recovery')return `Tratamento até saúde 100. Conclusão prevista para ${timing} se confirmar. Ferimentos graves exigem pelo menos ${campaignDuration(logisticsConfig.seriousRecoveryTurns)}.`;
+ if(order.kind==='activity'&&order.command.type==='recovery')return `Tratamento até saúde 100. Conclusão prevista para ${timing}. Ferimentos graves exigem pelo menos ${campaignDuration(logisticsConfig.seriousRecoveryTurns)}.`;
  if(order.kind==='activity'&&order.command.type==='training'&&context.l){
   const op=context.p.operators.find((o:any)=>o.id===order.target),estimate=trainingEstimate(context.l,op,order.command.attribute??'combat',turn);
-  return `Sessão de ${campaignDuration(estimate.turns)}, até ${timing} se confirmar. Atributo ${estimate.attributeBefore} → ${estimate.attributeAfter}. Progresso ${estimate.progressBefore}/100 → ${estimate.progressAfter}/100. O progresso é preservado ao interromper.`;
+  return `Sessão de ${campaignDuration(estimate.turns)}, até ${timing}. Atributo ${estimate.attributeBefore} → ${estimate.attributeAfter}. Progresso ${estimate.progressBefore}/100 → ${estimate.progressAfter}/100. O progresso é preservado ao interromper.`;
  }
- return `${order.kind==='start'?'Próxima etapa prevista':'Conclusão prevista'} para ${timing} (${duration}) se confirmar.`;
+ return `${order.kind==='start'?'Próxima etapa prevista':'Conclusão prevista'} para ${timing} (${duration}).`;
 }
 export async function planContext(db:Database,g:Campaign){
  const context:any={g:structuredClone({...g,activeRequest:null}),p:g.personnelInitialized?(await readPersonnel(db,g.id,g.owner)).p:null,l:g.logisticsInitialized?await readLogistics(db,g.id):undefined,o:g.operationsInitialized?await readOperations(db,g.id):undefined,i:g.intelligenceInitialized?await readIntelligence(db,g):undefined,builders:[]};
