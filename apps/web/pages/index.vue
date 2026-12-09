@@ -281,7 +281,7 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
 <div v-else class="shell planned-shell pmc-mobile" :class="{'has-campaign-area-nav':showAreaTabs}">
  <header class="account-bar">
   <div class="account-identity">
-   <details class="company-details">
+   <CompanyDetails>
     <summary :title="game.name" :aria-label="'Detalhes de '+game.name">
      <span class="desktop-company-name">{{game.name}}</span>
      <span class="mobile-company">
@@ -305,7 +305,7 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
      </dl>
      <button class="secondary" :disabled="busy||personnelWorking" @click="home">← Trocar companhia</button>
     </div>
-   </details>
+   </CompanyDetails>
    <small>{{dateAt(game.currentTurn)}}</small>
   </div>
   <button class="account-balance balance-link" aria-haspopup="dialog" :disabled="busy||personnelWorking" :aria-label="'Abrir finanças. '+(financeAlerts.length?'Há avisos financeiros. ':'')+dateAt(game.currentTurn)+'. Saldo de '+currency(game.cashCents,true)" @click="navigate('finance','summary')">

@@ -956,7 +956,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .contract-list-options{margin-bottom:var(--space-2)}
 .contract-list{display:grid;gap:var(--space-2)}
 .contract-list-card{
- position:relative;display:grid;grid-template-columns:clamp(76px,25%,132px) minmax(0,1fr) auto;align-items:center;
+ position:relative;display:grid;grid-template-columns:clamp(88px,30%,160px) minmax(0,1fr) auto;align-items:center;
  gap:var(--space-2);min-width:0;padding:var(--space-2);border:1px solid var(--command-line);background:var(--command-surface)
 }
 .contract-list-card:is(:hover,:focus-within){border-color:var(--command-warning);background:var(--command-raised)}
