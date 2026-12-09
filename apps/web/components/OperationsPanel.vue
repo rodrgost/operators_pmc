@@ -4,6 +4,10 @@ type VehicleFamily = import('../../../packages/engine/garage.ts').VehicleFamily
 const {feedbackTarget,captureAction}=useActionFeedback()
 const props=defineProps<{game:any;mode:string;active?:boolean;regionId?:string;regionName?:string;cardTarget?:{id:string;report?:boolean}|null;agendaContractId?:string;ledger?:{sourceId:string;entryType:string;amountCents:number}[]}>(),emit=defineEmits(['changed','processing','clear-region','open-world','navigate','card-opened','clear-agenda-contract','follow-operation'])
 const dateAt=(turn:number|null|undefined,includeYear=false)=>formatCampaignTurn(props.game,turn,includeYear)
+function contractCardTitle(contract:any){
+ const countrySuffix=contract.countryName?' · '+contract.countryName:''
+ return countrySuffix&&contract.title.endsWith(countrySuffix)?contract.title.slice(0,-countrySuffix.length):contract.title
+}
 const navigationNews=useNavigationNews()
 const data=ref<any>({contracts:[],missions:[],decisions:[]}),people=ref<any>({operators:[],squads:[]}),busy=ref(false),error=ref(''),notice=ref(''),filter=ref(''),selectedContract=ref<any>(null),selectedMission=ref<any>(null),reports=ref<any[]>([]),preview=ref<any>(null),withdrawal=ref<any>(null)
 const panelElement=ref<HTMLElement|null>(null)
@@ -699,13 +703,12 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
      <MissionThumbnail :region-id="c.regionId" :type="c.type" />
      <div class="contract-list-copy">
       <div class="contract-list-heading">
-       <h2><button type="button" class="contract-card-open" @click="showDossier(c.id)">{{c.title}}</button></h2>
+       <h2><button type="button" class="contract-card-open" @click="showDossier(c.id)">{{contractCardTitle(c)}}</button></h2>
        <CardNews :game-id="game.id" :news-key="'contracts.'+c.id+'.offer:new'" :label="c.title" />
       </div>
       <p><GameLabel kind="mission" :code="c.type" /><template v-if="c.countryName"> · {{c.countryName}}</template></p>
       <strong class="contract-list-pay">Até {{money(c.rewardCents)}}</strong>
-      <p>{{c.minimumOperators}} {{c.minimumOperators===1?'operador':'operadores'}}<template v-if="contractDeadline(c)"> · {{contractDeadline(c)}}</template></p>
-      <p v-if="c.requiredEquipment?.length">{{c.requiredEquipment.length===1?'Kit necessário':'Kits necessários'}} · <KitList :categories="c.requiredEquipment" /></p>
+      <p v-if="c.minimumOperators>2||contractDeadline(c)"><template v-if="c.minimumOperators>2">{{c.minimumOperators}} operadores<template v-if="contractDeadline(c)"> · </template></template>{{contractDeadline(c)}}</p>
       <p v-if="impediments(c).length" class="contract-impediment"><span aria-hidden="true">&#128274;</span> {{impediments(c)[0]}}<span v-if="impediments(c).length>1"> · +{{impediments(c).length-1}} {{impediments(c).length===2?'impedimento':'impedimentos'}}</span></p>
       <StateBadge v-if="(c.status!=='available'&&c.status!=='rival_active')||scheduled(c.id).length" :status="scheduled(c.id).length?'planned':c.status" :label="scheduled(c.id).length?'Ação agendada':statusNames[c.status]||c.status" />
       <NavigationBadge :status="navigationNews.status(game.id,'contracts.'+c.id+'.intelligence')" />
