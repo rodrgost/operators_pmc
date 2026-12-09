@@ -11,6 +11,16 @@ const data=ref<any>({operators:[],candidates:[],squads:[],familiarity:[]}),busy=
 const pendingStore=useState<Record<string,any>>('personnel-commands',()=>({}))
 const pending=computed({get:()=>pendingStore.value[props.game.id]??null,set:(value:any)=>{pendingStore.value={...pendingStore.value,[props.game.id]:value}}})
 const comparisonOpen=ref(false)
+const expandedMemberId=ref<string|null>(null)
+function toggleMember(id:string){
+ expandedMemberId.value=expandedMemberId.value===id?null:id
+ historyRequest++
+ historyOperatorId.value=null
+ dossierSwipe=null
+}
+function squadRole(operator:any,squad:any){
+ return [squad?.leaderId===operator.id?'Líder':squad?.deputyId===operator.id?'Substituto':'',specs[operator.specialization]].filter(Boolean).join(' · ')
+}
 const squadToDisband=ref<{id:string;name:string}|null>(null)
 const specialty=ref(''),candidateSort=ref('salary'),search=ref(''),comparisonIds=ref<string[]>([])
 const candidates=computed(()=>candidateList(data.value.candidates,specialty.value,candidateSort.value,search.value))
@@ -165,6 +175,7 @@ async function showOperatorHistory(operatorId:string){
 let dossierSwipe:{operatorId:string;pointerId:number;x:number;y:number;historyOpen:boolean}|null=null
 function startDossierSwipe(event:PointerEvent,operatorId:string){
  dossierSwipe=null
+ if(showingSquads.value&&expandedMemberId.value!==operatorId)return
  if(!event.isPrimary||event.button!==0||busy.value)return
  if(!(event.target instanceof Element)||event.target.closest('a,button,input,select,textarea,label,summary,[contenteditable]'))return
  dossierSwipe={
@@ -191,6 +202,7 @@ function finishDossierSwipe(event:PointerEvent){
 watch(()=>[props.game.id,props.game.stateVersion,personnelSection.value],()=>{
  selected.value=null
  squadToDisband.value=null
+ expandedMemberId.value=null
  historyRequest++
  historyOperatorId.value=null
  dossierSwipe=null
@@ -252,7 +264,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
   </div>
   <PendingOrderNotice v-if="showingSquads" :orders="(data.pendingOrders??[]).filter((order:any)=>order.kind==='squad_create')" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
   <p v-if="!visibleRosterGroups.length" class="directory-empty">{{showingSquads?'Nenhuma equipe permanente formada.':search.trim()||specialty?'Nenhum operador corresponde aos filtros.':'Nenhum operador contratado.'}}</p>
-  <section v-for="group in visibleRosterGroups" :key="group.key" class="roster-group" :aria-labelledby="'roster-group-'+group.key">
+  <section v-for="group in visibleRosterGroups" :key="group.key" class="roster-group" :class="{'squad-group':showingSquads}" :aria-labelledby="'roster-group-'+group.key">
    <div v-if="!showingSquads" class="roster-group-heading roster-group-static">
     <h3 :id="'roster-group-'+group.key" class="roster-group-name">{{group.name}}</h3>
     <span class="roster-group-status">{{group.total}} {{group.total===1?'operador':'operadores'}}</span>
@@ -271,29 +283,31 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
       <dl class="dossier-fields">
        <div><dt>Disponíveis</dt><dd>{{squadView(s).available}} / {{squadView(s).total}}</dd></div>
        <div><dt>Familiaridade</dt><dd>{{s.familiarity}} / 100</dd></div>
-       <div><dt>Líder</dt><dd>{{operatorName(s.leaderId)}}</dd></div>
-       <div><dt>Substituto</dt><dd>{{operatorName(s.deputyId)}}</dd></div>
-       <div><dt>Líder apto</dt><dd>{{operatorName(s.effectiveLeaderId)}}</dd></div>
       </dl>
      </section>
      <ul v-if="squadView(s).issues.length" class="squad-issues"><li v-for="issue in squadView(s).issues" :key="issue">{{issue}}</li></ul>
-     <div class="dossier-actions action-row">
-      <button type="button" class="primary" :disabled="locked" @click="edit(s)">Editar formação</button>
-      <button v-if="undoTrainingMember(s)" type="button" class="secondary" :disabled="locked" @click="run('/operators/'+undoTrainingMember(s)+'/activities/cancel',{})">Desfazer treino conjunto</button>
-      <button type="button" class="secondary" :disabled="locked" @click="error='';squadToDisband={id:s.id,name:s.name}">Desfazer equipe</button>
-     </div>
-     <PendingOrderNotice :orders="scheduled(s.id)" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
     </article>
    </template>
-   <component :is="showingSquads?'details':'div'" v-if="group.operators.length" :class="showingSquads?'squad-member-files':'dossier-list'">
-    <summary v-if="showingSquads">Fichas dos integrantes</summary>
+   <div v-if="group.operators.length" :class="showingSquads?'squad-member-files':'dossier-list'">
+    <h4 v-if="showingSquads" class="squad-members-heading">Integrantes</h4>
     <article v-for="o in group.operators" :key="o.id" data-action-card :id="'personnel-o-'+o.id" :aria-label="o.name" tabindex="-1"
-     class="operator-card operator-dossier roster-dossier" :class="{'is-history-open':historyOperatorId===o.id}"
+     class="operator-card operator-dossier roster-dossier" :class="{'is-history-open':historyOperatorId===o.id,'squad-member-strip':showingSquads}"
      :data-operator-level="Math.min(o.level,maximumOperatorLevel)"
      @pointerdown="startDossierSwipe($event,o.id)" @pointerup="finishDossierSwipe"
      @pointercancel="cancelDossierSwipe" @lostpointercapture="cancelDossierSwipe" @dragstart.prevent
      @keydown.esc="closeOperatorHistory(o.id)">
-     <div class="dossier-front" :inert="historyOperatorId===o.id">
+     <button v-if="showingSquads" type="button" class="member-toggle"
+      :aria-expanded="expandedMemberId===o.id" :aria-controls="'member-dossier-'+o.id"
+      @click="toggleMember(o.id)">
+      <OperatorPortrait :name="o.name" :gender="o.gender" :portrait-variant="o.portraitVariant" :specialization="o.specialization" />
+      <span class="member-summary">
+       <strong>{{o.name}}</strong>
+       <span class="member-role">{{squadRole(o,group.squad)}}</span>
+       <span class="member-condition"><span>{{availabilityLabel(o)}}</span><span>Saúde {{o.health}}%</span><span>Fadiga {{o.fatigue}}%</span></span>
+      </span>
+      <span class="member-chevron" aria-hidden="true">{{expandedMemberId===o.id?'⌃':'⌄'}}</span>
+     </button>
+     <div v-show="!showingSquads||expandedMemberId===o.id" :id="'member-dossier-'+o.id" class="dossier-front" :inert="historyOperatorId===o.id">
       <div class="dossier-identity">
        <OperatorCardIdentity :person="o" :specialty="[specs[o.specialization],group.name].filter(Boolean).join(' · ')" show-xp />
       </div>
@@ -347,7 +361,15 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
       </section>
      </div>
     </article>
-   </component>
+   </div>
+   <div v-if="showingSquads&&group.squad" class="squad-footer">
+     <div class="dossier-actions action-row">
+      <button type="button" class="primary" :disabled="locked" @click="edit(group.squad)">Editar formação</button>
+      <button v-if="undoTrainingMember(group.squad)" type="button" class="secondary" :disabled="locked" @click="run('/operators/'+undoTrainingMember(group.squad)+'/activities/cancel',{})">Desfazer treino conjunto</button>
+      <button type="button" class="secondary" :disabled="locked" @click="error='';squadToDisband={id:group.squad.id,name:group.squad.name}">Desfazer equipe</button>
+     </div>
+     <PendingOrderNotice :orders="scheduled(group.squad.id)" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
+   </div>
   </section>
  </section>
  <FocusDialog v-if="squadToDisband" title="Desfazer equipe" :busy="busy" :error="error" @close="squadToDisband=null">
@@ -481,17 +503,26 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .squad-controls .roster-group-heading{flex-wrap:wrap}
 .squad-controls .roster-group-heading h3{margin:0;overflow-wrap:anywhere}
 .squad-count{color:var(--dossier-muted);font-size:var(--text-caption)}
-.squad-member-files{margin-block-start:var(--space-2)}
-.squad-member-files summary{
- min-height:44px;
- padding:var(--space-2) var(--space-3);
- border:1px solid #9a8567;
- background:#e9dcbf;
- color:#34291c;
- cursor:pointer;
- font-weight:650;
-}
-.squad-member-files .operator-dossier{margin-block-start:var(--space-2)}
+.squad-group{width:min(100%,760px);margin-inline:auto;border:clamp(4px,1.35vw,8px) solid #ae8a55;background:linear-gradient(130deg,#fbf4e3,#ecdfc5);color:#29251d}
+.squad-group .squad-controls{border:0;background:transparent}
+.squad-footer .primary{background:#3d4d31;border-color:#3d4d31;color:#fff8e9}
+.squad-footer .secondary{background:#e9dcbf;border-color:#9a8567;color:#34291c}
+.squad-footer{padding:0 clamp(8px,2.25vw,18px) clamp(8px,2.25vw,18px)}
+.squad-member-files{padding:0 clamp(8px,2.25vw,18px) clamp(8px,2.25vw,18px)}
+.squad-members-heading{margin:0 0 6px;font-size:var(--text-subtitle)}
+.squad-member-files .squad-member-strip{margin:0;border:0;border-top:1px solid #b3a389;padding:0;background:#b3a38922;gap:0}
+.member-toggle{display:flex;align-items:center;gap:10px;width:100%;min-height:76px;padding:8px;border:0;border-inline-start:4px solid var(--dossier-rank-ink);background:transparent;color:#29251d;text-align:left;cursor:pointer}
+.member-toggle:hover{background:#b3a38933}
+.member-toggle:focus-visible{outline:2px solid #43582f;outline-offset:-3px}
+.member-toggle :deep(.operator-portrait){width:48px;height:56px;border:0}
+.member-summary{display:grid;gap:2px;min-width:0;flex:1;line-height:1.2}
+.member-summary strong{font-size:var(--text-body);overflow-wrap:anywhere}
+.member-role,.member-condition{font-size:var(--text-caption);font-weight:400}
+.member-role{color:#5d5142}
+.member-condition{display:flex;flex-wrap:wrap;gap:2px 8px}
+.member-chevron{flex-shrink:0;font-size:20px}
+.squad-member-strip>.dossier-front{padding:10px;gap:var(--space-2);border-top:1px solid #b3a389}
+.squad-member-strip.is-history-open .member-toggle{visibility:hidden}
 .squad-issues{
  margin:0;
  padding:var(--space-2) var(--space-2) var(--space-2) var(--space-5);
