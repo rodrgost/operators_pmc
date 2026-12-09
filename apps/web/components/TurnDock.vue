@@ -34,6 +34,7 @@ const milestones=computed<AgendaItem[]>(()=>review.value.milestones)
 const expiring=computed(()=>milestones.value.filter(item=>item.requiresAction))
 const otherMilestones=computed(()=>milestones.value.filter(item=>!item.requiresAction))
 const forecast=computed(()=>review.value.forecast)
+const totalExpensesCents=computed(()=>forecast.value?(props.command?.plannedExpensesCents??0)+forecast.value.obligationsCents:null)
 const today=computed(()=>new Date(props.game.date))
 const timeAt=(turn:number)=>campaignTimeAt(props.game.date,props.game.currentTurn,turn,props.game.dailyFromTurn)
 const dateAt=(turn:number)=>formatCampaignTurn(props.game,turn)
@@ -187,6 +188,7 @@ watch(()=>[props.game.id,props.game.currentTurn],()=>emit('update:turns',1))
    </section>
    <section class="review-overview" aria-label="Efeitos do avanço">
     <p v-if="orders.length||review.startingActivities.length"><strong>{{orders.length+review.startingActivities.length}}</strong> {{orders.length+review.startingActivities.length===1?'início previsto':'inícios previstos'}}</p>
+    <p v-if="totalExpensesCents!==null">Gastos previstos no avanço · <strong>{{money(totalExpensesCents)}}</strong></p>
     <p v-if="forecast" :class="{'review-warning':forecast.cashAfterObligationsCents<0}">Saldo previsto ao final · <strong>{{money(forecast.cashAfterObligationsCents)}}</strong></p>
     <p v-else>Previsão financeira indisponível.</p>
     <p v-if="forecast&&forecast.cashAfterObligationsCents<0" class="review-warning">O saldo previsto fica negativo.</p>
