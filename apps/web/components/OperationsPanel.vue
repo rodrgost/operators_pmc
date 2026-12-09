@@ -705,6 +705,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
       <p><GameLabel kind="mission" :code="c.type" /><template v-if="c.countryName"> · {{c.countryName}}</template></p>
       <strong class="contract-list-pay">Até {{money(c.rewardCents)}}</strong>
       <p>{{c.minimumOperators}} {{c.minimumOperators===1?'operador':'operadores'}}<template v-if="contractDeadline(c)"> · {{contractDeadline(c)}}</template></p>
+      <p v-if="c.requiredEquipment?.length">{{c.requiredEquipment.length===1?'Kit necessário':'Kits necessários'}} · <KitList :categories="c.requiredEquipment" /></p>
       <p v-if="impediments(c).length" class="contract-impediment"><span aria-hidden="true">&#128274;</span> {{impediments(c)[0]}}<span v-if="impediments(c).length>1"> · +{{impediments(c).length-1}} {{impediments(c).length===2?'impedimento':'impedimentos'}}</span></p>
       <StateBadge v-if="(c.status!=='available'&&c.status!=='rival_active')||scheduled(c.id).length" :status="scheduled(c.id).length?'planned':c.status" :label="scheduled(c.id).length?'Ação agendada':statusNames[c.status]||c.status" />
       <NavigationBadge :status="navigationNews.status(game.id,'contracts.'+c.id+'.intelligence')" />
