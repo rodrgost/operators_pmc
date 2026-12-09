@@ -13,7 +13,7 @@ function fixture(overrides:any={},storage=new Map<string,string>()){
  const localStorage={getItem:(key:string)=>storage.get(key)??null,setItem:(key:string,value:string)=>storage.set(key,value)}
  const ctx:any={...campaignTime,formatCampaignTurn,rules,turnReview,nextAdvance,defineProps:()=>props,defineModel:()=>({value:false}),defineEmits:()=> (...args:any[])=>events.push(args),ref:(value:any)=>({value}),computed:(fn:any)=>({get value(){return fn()}}),watch:(...args:any[])=>watchers.push(args),nextTick:async()=>{},localStorage,ResizeObserver:class {},onMounted:(fn:()=>void)=>mounts.push(fn),onBeforeUnmount:()=>{}}
  const source=readFileSync('apps/web/components/TurnDock.vue','utf8').split('<script setup lang="ts">')[1].split('</script>')[0].replace(/^import .*$/gm,'')
- runInNewContext(ts.transpileModule(source+';globalThis.h={requestAdvance,confirmAdvance,reviewOpen,reviewFromAgenda,agenda,agendaOpen,agendaDays,deadlines,agendaNeedsAttention,openItem,eventTiming,dateAt,turnLabel,advanceReason,setShowFinancialEvents,suggestion};',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,ctx)
+ runInNewContext(ts.transpileModule(source+';globalThis.h={requestAdvance,agenda,agendaOpen,agendaDays,deadlines,agendaNeedsAttention,openItem,eventTiming,dateAt,turnLabel,advanceReason,setShowFinancialEvents,suggestion};',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,ctx)
  mounts.forEach(mount=>mount())
  return {h:ctx.h,props,events,watchers}
 }
@@ -75,14 +75,11 @@ it('agenda sinaliza ordens, prazos que exigem ação ou um planejamento a revisa
  expect(fixture({command:{pendingOrders:[{id:'order-x'}]}}).h.agendaNeedsAttention.value).toBe(true)
  expect(fixture({command:{planningError:'Revise as ordens'}}).h.agendaNeedsAttention.value).toBe(true)
 })
-it('revisar pela agenda exige confirmação mesmo para um período simples',()=>{
- const f=fixture()
+it('avança diretamente pela agenda, sem confirmação adicional',()=>{
+ const f=fixture({turns:6})
  f.h.agendaOpen.value=true
- f.h.reviewFromAgenda()
+ f.h.requestAdvance()
  expect(f.h.agendaOpen.value).toBe(false)
- expect(f.h.reviewOpen.value).toBe(true)
- expect(f.events).toEqual([])
- f.h.confirmAdvance()
  expect(f.events).toEqual([['advance']])
 })
 it('mostra a data no seletor mesmo quando a sugestão coincide com uma semana',()=>{
@@ -119,45 +116,43 @@ it('mantém a data de um prazo consistente no histórico e mostra a virada de an
  expect(formatCampaignInterval(migrated,8,10)).toBe('1 dia e 6h')
  expect(formatCampaignInterval(migrated,9,10)).toBe('1 dia')
 })
-it('tempo: sem término previsto, Passar turno abre a revisão com um turno e só confirma uma vez',()=>{
- for(const props of [{},{turns:4},{command:{pendingOrders:[{id:'o'}]}}]){
-  const f=fixture(props)
-  f.h.requestAdvance()
-  f.h.requestAdvance()
-  expect(f.events).toEqual([['update:turns',1]])
-  expect(f.h.reviewOpen.value).toBe(true)
-  f.h.confirmAdvance()
-  f.h.confirmAdvance()
-  expect(f.events).toEqual([['update:turns',1],['advance']])
- }
-})
-it('tempo: Passar turno seleciona o término mais próximo ao abrir a revisão',()=>{
- const command={agenda:[{dueTurn:19,title:'Entrega'},{dueTurn:14,title:'Retorno da missão'}]}
- const game={id:'g',date:'2030-01-09T12:00:00Z',currentTurn:0,stateVersion:1}
- const f=fixture({game,command,turns:1})
+it('respeita o período escolhido ao avançar diretamente',()=>{
+ const f=fixture({turns:6})
  f.h.requestAdvance()
- expect(f.events).toEqual([['update:turns',14]])
- expect(f.h.turnLabel(14)).toBe('Até qua, 23 jan')
- expect(f.h.reviewOpen.value).toBe(true)
+ expect(f.events).toEqual([['advance']])
+})
+it('sugere automaticamente o compromisso mais próximo ao carregar ou mudar a campanha',()=>{
+ const f=fixture({command:{agenda:[{dueTurn:19},{dueTurn:6}]}})
+ expect(f.watchers[0][2]).toEqual({immediate:true})
+ f.watchers[0][1]()
+ expect(f.events).toEqual([['update:turns',6]])
+ f.props.game.currentTurn=6
+ f.watchers[0][1]()
+ expect(f.events.at(-1)).toEqual(['update:turns',13])
 })
 it('tempo: revisão inclui os prazos e a previsão mesmo no avanço de um turno',()=>{
  const deadline=turnReview(3,1,{agenda:[{id:'d',dueTurn:4,requiresAction:true},{id:'later',dueTurn:5}]})
  expect(deadline.milestones.map((i:any)=>i.id)).toEqual(['d'])
  expect(turnReview(3,1,{advanceForecasts:[{turns:1,cashAfterObligationsCents:-1}]}).forecast.cashAfterObligationsCents).toBe(-1)
 })
-it('a revisão mostra a atividade antes do primeiro período, mesmo com conclusão fora do intervalo',()=>{
+it('inclui a conclusão de atividades antes do primeiro período',()=>{
  const activity={id:'training',dueTurn:4,firstPeriodPending:true}
- const command={agenda:[activity]}
- const f=fixture({command});f.h.requestAdvance()
- expect(f.h.reviewOpen.value).toBe(true);expect(f.events).toEqual([['update:turns',4]])
- expect(turnReview(0,1,command).startingActivities).toEqual([activity])
- f.h.confirmAdvance();expect(f.events).toEqual([['update:turns',4],['advance']])
+ const f=fixture({command:{agenda:[activity]}})
+ f.watchers[0][1]()
+ expect(f.events).toEqual([['update:turns',4]])
+ expect(turnReview(0,1,{agenda:[activity]}).startingActivities).toEqual([activity])
 })
-it('tempo: recuperação consulta o mesmo avanço sem uma nova confirmação',()=>{
- const pending=fixture({pending:true,turns:28});pending.h.requestAdvance();expect(pending.events).toEqual([['advance']]);expect(pending.h.reviewOpen.value).toBe(false)
+it('recupera o mesmo avanço e retoma falhas',()=>{
+ const pending=fixture({pending:true,turns:28});pending.h.requestAdvance();expect(pending.events).toEqual([['advance']])
  const failed=fixture({result:{status:'failed'}});failed.h.requestAdvance();expect(failed.events).toEqual([['resume']])
 })
-it('tempo: bloqueios impedem confirmação e atualização da campanha fecha a revisão',()=>{
- for(const props of [{busy:true},{locked:true},{command:{planningError:'Plano inválido'}}]){const f=fixture(props);f.h.requestAdvance();expect(f.events).toHaveLength(0);expect(f.h.reviewOpen.value).toBe(false)}
- const f=fixture({turns:4});f.h.requestAdvance();f.props.game.stateVersion=2;f.watchers[1][1]();f.h.confirmAdvance();expect(f.events).toEqual([['update:turns',1]])
+it('bloqueia avanço durante processamento, ordens em andamento e planejamento inválido',()=>{
+ for(const props of [{busy:true},{locked:true},{command:{planningError:'Plano inválido'}}]){
+  const f=fixture(props);f.h.requestAdvance();expect(f.events).toEqual([])
+ }
+})
+it('não altera o período de uma requisição pendente',()=>{
+ const f=fixture({pending:true,turns:28,command:{agenda:[{dueTurn:6}]}})
+ f.watchers[0][1]()
+ expect(f.events).toEqual([])
 })
