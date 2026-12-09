@@ -301,38 +301,37 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
       @click="toggleMember(o.id)">
       <OperatorPortrait :name="o.name" :gender="o.gender" :portrait-variant="o.portraitVariant" :specialization="o.specialization" />
       <span class="member-summary">
-       <strong>{{o.name}}</strong>
+       <strong><span v-if="o.callsign">“{{o.callsign}}” </span>{{o.name}}</strong>
        <span class="member-role">{{squadRole(o,group.squad)}}</span>
        <span class="member-condition"><span>{{availabilityLabel(o)}}</span><span>Saúde {{o.health}}%</span><span>Fadiga {{o.fatigue}}%</span></span>
+       <span v-if="o.injurySeverity" class="member-role">{{o.injurySeverity==='serious'?'Ferimento grave':'Ferimento leve'}}</span>
       </span>
       <span class="member-chevron" aria-hidden="true">{{expandedMemberId===o.id?'⌃':'⌄'}}</span>
      </button>
      <div v-show="!showingSquads||expandedMemberId===o.id" :id="'member-dossier-'+o.id" class="dossier-front" :inert="historyOperatorId===o.id">
-      <div class="dossier-identity">
+      <div v-if="!showingSquads" class="dossier-identity">
        <OperatorCardIdentity :person="o" :specialty="[specs[o.specialization],group.name].filter(Boolean).join(' · ')" show-xp />
       </div>
-      <div class="roster-state">
-       <StateBadge :status="o.availability" :label="availabilityLabel(o)" />
+      <OperatorRank v-else :level="o.level" :xp="o.xp" show-xp :show-badge="false" />
+      <div v-if="!showingSquads||currentOperatorActivity(o)||o.shakenTurns>0" class="roster-state">
+       <StateBadge v-if="!showingSquads" :status="o.availability" :label="availabilityLabel(o)" />
        <span v-if="currentOperatorActivity(o)">
         <span class="sr-only">Atividade atual: </span>{{currentOperatorActivity(o)}}
        </span>
        <span v-if="o.shakenTurns>0">Abalado</span>
       </div>
-      <dl class="dossier-fields" aria-label="Condição atual">
+      <dl v-if="!showingSquads" class="dossier-fields" aria-label="Condição atual">
        <div><dt>Saúde</dt><dd>{{o.health}}/100<span v-if="o.injurySeverity"> · {{o.injurySeverity==='serious'?'Ferimento grave':'Ferimento leve'}}</span></dd></div>
        <div><dt>Fadiga</dt><dd>{{o.fatigue}}/100</dd></div>
       </dl>
       <p v-if="o.arrearsCents" class="dossier-arrears">Salário em atraso · {{money(o.arrearsCents)}}</p>
       <PersonnelDossierProfile :labels="labels" :attributes="o.attributes" :traits="traitNames(o.traits)" />
-      <section v-if="o.employment" class="dossier-block">
-       <h4>Vínculo</h4>
-       <dl class="dossier-fields dossier-salary">
-        <div><dt>Salário mensal</dt><dd>{{money(o.employment.salary_cents)}}</dd></div>
-       </dl>
-      </section>
+      <dl v-if="o.employment" class="dossier-fields dossier-salary">
+       <div><dt>Salário mensal</dt><dd>{{money(o.employment.salary_cents)}}</dd></div>
+      </dl>
       <PendingOrderNotice :orders="scheduled(o.id)" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
       <div class="dossier-actions action-row">
-       <button v-for="action in operatorOptions(o)" :key="action" type="button"
+       <button v-for="action in (showingSquads?[]:operatorOptions(o))" :key="action" type="button"
         :class="action===rosterActions.get(o.id)?'primary':'secondary'" :disabled="locked" @click="openOperatorAction($event,o,action)">{{actionLabels[action]}}</button>
        <button :id="'personnel-history-open-'+o.id" type="button" class="secondary"
         :aria-controls="'personnel-history-'+o.id" :aria-expanded="historyOperatorId===o.id"
@@ -522,6 +521,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .member-condition{display:flex;flex-wrap:wrap;gap:2px 8px}
 .member-chevron{flex-shrink:0;font-size:20px}
 .squad-member-strip>.dossier-front{padding:10px;gap:var(--space-2);border-top:1px solid #b3a389}
+.squad-member-strip :deep(.rank-progress){color:var(--dossier-muted)}
 .squad-member-strip.is-history-open .member-toggle{visibility:hidden}
 .squad-issues{
  margin:0;

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {maximumOperatorLevel,operatorXpTargets} from '../utils/operatorRank'
 
-const props=defineProps<{level:number;xp?:number;showXp?:boolean}>()
+const props=withDefaults(defineProps<{level:number;xp?:number;showXp?:boolean;showBadge?:boolean}>(),{showBadge:true})
 const ranks=['Recruta','Experiente','Veterano','Elite']
 const number=new Intl.NumberFormat('pt-BR')
 const rankLevel=computed(()=>Math.min(props.level,maximumOperatorLevel))
@@ -11,7 +11,7 @@ const target=computed(()=>operatorXpTargets[rankLevel.value-1])
 
 <template>
  <span class="operator-rank" :data-operator-level="rankLevel">
-  <span class="rank-badge">Nível {{rankLevel}} · {{rank}}</span>
+  <span v-if="showBadge" class="rank-badge">Nível {{rankLevel}} · {{rank}}</span>
   <span v-if="showXp" class="rank-progress">
    <template v-if="target">
     <span>XP {{number.format(xp??0)}} / {{number.format(target)}}</span>
