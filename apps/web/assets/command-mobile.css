@@ -21,6 +21,8 @@
     --mobile-text: #eae7d8;
     --mobile-gold: #efd28a;
     --mobile-gutter: clamp(7px, 2vw, 14px);
+    --mobile-bar-padding: 4px;
+    --mobile-control-height: 44px;
     --space-2: 6px;
     --space-3: 8px;
     --space-4: 12px;
@@ -37,7 +39,7 @@
 
   .planned-shell.pmc-mobile .account-bar {
     min-height: 0;
-    padding: calc(2px + env(safe-area-inset-top)) var(--mobile-gutter) 2px;
+    padding: calc(var(--mobile-bar-padding) + env(safe-area-inset-top)) var(--mobile-gutter) var(--mobile-bar-padding);
     gap: 4px 8px;
     color: var(--mobile-text);
     background: linear-gradient(105deg, #19211a, #101410);
@@ -52,7 +54,18 @@
   }
 
   .pmc-mobile .company-details summary {
-    min-height: 44px;
+    min-height: var(--mobile-control-height);
+  }
+
+  .pmc-mobile .company-details-content {
+    left: 0;
+    right: 0;
+    max-width: none;
+    padding: 16px var(--mobile-gutter);
+    border-inline: 0;
+    color: var(--mobile-text);
+    background: var(--command-bg);
+    border-color: var(--command-line);
   }
 
   .pmc-mobile .company-details summary .mobile-company {
@@ -112,7 +125,7 @@
     align-content: center;
     gap: 2px;
     min-width: 0;
-    min-height: 44px;
+    min-height: var(--mobile-control-height);
     padding: 0 0 0 8px;
     border: 0;
     border-radius: 0;
@@ -142,7 +155,7 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 0;
     margin: 0;
-    padding: 2px 3px calc(2px + env(safe-area-inset-bottom));
+    padding: var(--mobile-bar-padding) var(--mobile-gutter) calc(var(--mobile-bar-padding) + env(safe-area-inset-bottom));
     overflow: visible;
     border-top: 1px solid var(--command-line);
     background: #141c16;
@@ -236,7 +249,7 @@
   }
 
   .pmc-mobile .turn-dock {
-    padding: 3px var(--mobile-gutter);
+    padding: var(--mobile-bar-padding) var(--mobile-gutter);
     border-color: var(--command-line);
     background: #171f18;
   }
@@ -244,17 +257,17 @@
   .pmc-mobile .turn-dock .dock-row {
     display: grid;
     grid-template-columns: fit-content(28%) minmax(0, 1fr);
-    gap: 5px;
+    gap: 6px;
   }
 
   .pmc-mobile .turn-dock .dock-row > button {
-    min-height: 44px;
+    min-height: var(--mobile-control-height);
     padding-block: 4px;
   }
 
   .pmc-mobile .turn-dock .dock-row > .primary {
     color: #181a13;
-    font: 700 1.45rem/1.05 var(--ui-font);
+    font: 700 1.25rem/1.1 var(--ui-font);
     border: 1px solid #ffd377;
     background: linear-gradient(110deg, #ffb32a, #f39a0c);
   }
