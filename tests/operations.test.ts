@@ -61,7 +61,7 @@ it('operações: aceitar, planejar sem reservar e executar gera relatório e led
   const mission=(await s.call(s.path+'/missions/'+started.data.missionId)).data;expect(mission.status).toBe('completed');expect(mission.crew.filter((a:any)=>a.assignmentType==='reinforcement')).toHaveLength(1);
   const reports=(await s.call(s.path+'/missions/'+mission.id+'/reports')).data;expect(reports.some((r:any)=>r.outcome==='completed')).toBe(true);expect(JSON.stringify(reports)).not.toMatch(/difficulty|complicationDraw|capacity|audit_json/);
   const ledger=(await s.call(s.path+'/finances/ledger')).data;expect(ledger.reduce((n:number,e:any)=>n+e.amountCents,0)).toBe((await s.call(s.path)).data.cashCents);
-  const serviceCosts=ledger.filter((entry:any)=>entry.sourceId.startsWith('auto-kit:')||entry.sourceId.startsWith('auto-vehicle:'))
+  const serviceCosts=ledger.filter((entry:any)=>entry.sourceId.startsWith('service:')||entry.sourceId.startsWith('auto-kit:')||entry.sourceId.startsWith('auto-vehicle:'))
    .reduce((sum:number,entry:any)=>sum+entry.amountCents,0);
   expect((await s.call(s.path)).data.cashCents).toBe(initial+s.contract.rewardCents-60000+serviceCosts);
   expect((await s.call(s.path)).data.reputation).toBe(12);
@@ -197,7 +197,7 @@ it('operações: fracasso devolve adiantamento e mantém custo, sem recompensa',
   if(decision)await s.action('/decisions/'+decision.id+'/resolve','continue-failure',{choice:'proceed'});
   await s.advance(5,'finish-failure');expect((await s.call(s.path+'/missions/'+m)).data.status).toBe('failed');
   const ledger=(await s.call(s.path+'/finances/ledger')).data;
-  const serviceCosts=ledger.filter((entry:any)=>entry.sourceId.startsWith('auto-kit:')||entry.sourceId.startsWith('auto-vehicle:'))
+  const serviceCosts=ledger.filter((entry:any)=>entry.sourceId.startsWith('service:')||entry.sourceId.startsWith('auto-kit:')||entry.sourceId.startsWith('auto-vehicle:'))
    .reduce((sum:number,entry:any)=>sum+entry.amountCents,0);
   expect((await s.call(s.path)).data.cashCents).toBe(initial-60000+serviceCosts);
   expect(ledger.filter((e:any)=>e.entryType==='mission_completion')).toHaveLength(0);
@@ -571,5 +571,73 @@ it.each([false,true])('segurança estendida reserva a equipe e registra toda a c
   });
   const reservations=s.db.prepare('SELECT * FROM online_reservations WHERE source_id=?').all(missionId);
   expect(reservations).toHaveLength(0);
+ }finally{s.db.close()}
+});
+
+it('mobilização interrompe descanso, treino e tratamento aptos, liberando vagas sem apagar progresso',async()=>{
+ const s=await fixture();try{
+  s.db.prepare('UPDATE online_operators SET fatigue=10,health=90 WHERE game_id=?').run(s.g.id);
+  for(const [i,type] of ['rest','training','recovery'].entries()){
+   expect((await s.action('/operators/'+s.ids[i]+'/activities','activity-'+i,{type,attribute:'combat'})).status).toBe(200);
+  }
+  const before=(await s.call(s.path+'/personnel')).data;
+  expect(before.operators.every((o:any)=>o.missionAvailable)).toBe(true);
+  expect(before.squads[0].missionReady).toBe(true);
+  s.db.prepare("INSERT INTO online_training_progress VALUES(?,?,?,?)").run(s.g.id,s.ids[1],'combat',45);
+  s.db.prepare("UPDATE online_equipment SET condition=60,supplies=60,status='maintenance',task='resupply',due_turn=4,service_json=? WHERE id=?")
+   .run(JSON.stringify({remaining:4,budget:400,prepaid:false}),s.plan.equipmentIds[0]);
+  s.db.prepare("UPDATE online_vehicles SET condition=40,status='maintenance',due_turn=4,service_json=? WHERE id=?")
+   .run(JSON.stringify({remaining:4,budget:400,prepaid:false}),s.plan.vehicleId);
+  expect((await s.start()).status).toBe(201);
+  expect(s.db.prepare("SELECT kind FROM online_reservations WHERE game_id=?").all(s.g.id)).toEqual(s.ids.map(()=>({kind:'mission'})));
+  expect(s.db.prepare("SELECT status FROM online_facility_activities WHERE game_id=?").all(s.g.id)).toEqual(s.ids.map(()=>({status:'cancelled'})));
+  expect(s.db.prepare("SELECT progress FROM online_training_progress WHERE game_id=?").get(s.g.id)).toEqual({progress:45});
+  expect(s.db.prepare('SELECT condition,supplies,service_json FROM online_equipment WHERE id=?').get(s.plan.equipmentIds[0])).toEqual({condition:60,supplies:60,service_json:null});
+  expect(s.db.prepare('SELECT condition,service_json FROM online_vehicles WHERE id=?').get(s.plan.vehicleId)).toEqual({condition:40,service_json:null});
+  const occupancy=(await s.call(s.path+'/logistics')).data.facilityOccupancy;
+  expect(occupancy).toMatchObject({training:0,infirmary:0});
+ }finally{s.db.close()}
+});
+
+it('mobilização mantém bloqueio por período mínimo de tratamento, saúde, fadiga e veículo abaixo do mínimo',async()=>{
+ const s=await fixture();try{
+  s.db.prepare('UPDATE online_operators SET health=20 WHERE id=?').run(s.ids[0]);
+  expect((await s.action('/operators/'+s.ids[0]+'/activities','serious',{type:'recovery'})).status).toBe(200);
+  s.db.prepare('UPDATE online_operators SET health=90 WHERE id=?').run(s.ids[0]);
+  await s.action('/contracts/'+s.contract.id+'/accept','accept');
+  expect((await s.action('/contracts/'+s.contract.id+'/start','minimum',s.plan)).data.code).toBe('OPERATOR_UNAVAILABLE');
+  expect(s.db.prepare("SELECT kind FROM online_reservations WHERE operator_id=?").get(s.ids[0])).toEqual({kind:'recovery'});
+  s.db.prepare('UPDATE online_facility_activities SET minimum_end_turn=0 WHERE operator_id=?').run(s.ids[0]);
+  s.db.prepare('UPDATE online_vehicles SET condition=19 WHERE id=?').run(s.plan.vehicleId);
+  expect((await s.action('/contracts/'+s.contract.id+'/start','bad-vehicle',s.plan)).data.code).toBe('VEHICLE_UNAVAILABLE');
+  expect(s.db.prepare("SELECT kind FROM online_reservations WHERE operator_id=?").get(s.ids[0])).toEqual({kind:'recovery'});
+ }finally{s.db.close()}
+});
+
+it('ordens de serviço seguidas de mobilização são interrompidas no mesmo avanço, sem cobrança duplicada',async()=>{
+ const s=await fixture();try{
+  s.db.prepare('UPDATE online_operators SET fatigue=10,health=90 WHERE game_id=?').run(s.g.id);
+  await s.action('/operators/'+s.ids[0]+'/activities','rest',{type:'rest'});
+  await s.action('/operators/'+s.ids[1]+'/activities','recovery',{type:'recovery'});
+  s.db.prepare('UPDATE online_equipment SET supplies=60 WHERE id=?').run(s.plan.equipmentIds[0]);
+  s.db.prepare('UPDATE online_vehicles SET condition=60 WHERE id=?').run(s.plan.vehicleId);
+  const q=setupQueued(undefined,s.db);
+  async function action(route:string,requestId:string,extra:any={}){
+   return q.call(s.path+route,{requestId,expectedVersion:(await q.call(s.path)).data.stateVersion,...extra});
+  }
+  expect((await action('/equipment/'+s.plan.equipmentIds[0]+'/resupply','resupply')).data).toMatchObject({queued:true,costCents:0});
+  expect((await action('/garage/'+s.plan.vehicleId+'/maintenance','maintenance')).data).toMatchObject({queued:true,costCents:0});
+  await action('/contracts/'+s.contract.id+'/accept','accept-queued');
+  expect((await action('/contracts/'+s.contract.id+'/start','mobilize',s.plan)).data.queued).toBe(true);
+  expect((await s.call(s.path+'/logistics')).data.facilityOccupancy).toMatchObject({infirmary:1});
+  const command={requestId:'commit-mobilization',expectedVersion:(await q.call(s.path)).data.stateVersion,turns:1,stopOnImportant:false};
+  const first=await q.call(s.path+'/advance',command);
+  expect(first.data.status).toBe('completed');
+  expect((await q.call(s.path+'/advance',command)).data).toEqual(first.data);
+  expect((await s.call(s.path+'/logistics')).data.facilityOccupancy).toMatchObject({infirmary:0,training:0});
+  const ledger=(await s.call(s.path+'/finances/ledger')).data;
+  expect(ledger.filter((e:any)=>['equipment_resupply','vehicle_maintenance'].includes(e.entryType))).toEqual([]);
+  expect(s.db.prepare('SELECT service_json FROM online_vehicles WHERE id=?').get(s.plan.vehicleId)).toEqual({service_json:null});
+  expect(s.db.prepare('SELECT count(*) AS count FROM online_missions WHERE game_id=?').get(s.g.id)).toEqual({count:1});
  }finally{s.db.close()}
 });

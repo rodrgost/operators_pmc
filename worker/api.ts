@@ -5,7 +5,7 @@ import {commandCenter,advanceSummary} from './command-center.ts';
 import {ensureIntelligence,readIntelligence,intelligenceWrites,intelligenceView,analysisAction,analysisSchema,intelligenceContacts,visibleAnalysesFilter} from './intelligence.ts';
 import {collectSources,resolveAnalyses,collectReconnaissance,intelligenceCanonical,dossier,config as intelligenceConfig} from '../packages/engine/intelligence.ts';
 import {ensureLogistics,readLogistics,logisticsWrites,logisticsView,facilityOccupancy,logisticsAction,purchaseSchema,vehiclePurchaseSchema} from './logistics.ts';
-import {isEquipmentService,logisticsStart,facilityTurn,facilitiesFinance,automaticLogisticsServices,logisticsCanonical,retireLogisticsKits,config as logisticsConfig} from '../packages/engine/logistics.ts';
+import {isEquipmentService,logisticsStart,logisticsServiceTurn,facilityTurn,facilitiesFinance,automaticLogisticsServices,logisticsCanonical,retireLogisticsKits,config as logisticsConfig} from '../packages/engine/logistics.ts';
 import {ensureWorld,readWorld,worldWrites,worldRoute} from './world.ts';
 import {worldTurn,applyMissionResults,publishWorldContracts,refreshIntel,worldCanonical,worldNotifications,config as worldConfig} from '../packages/engine/world.ts';
 import { createGameSchema, advanceSchema, resumeSchema, paginationSchema } from '../packages/contracts/index.ts';
@@ -64,7 +64,7 @@ async function advance(db:Database,owner:string,id:string,command:any,resume=fal
    const next=resolveTurn(turnState,g.startDate,drawFromHash(randomHash),hash,g.dailyFromTurn);
    let effects:any=null,opEffects:any=null,worldEffects:any=null,logistics:any=null,logisticsEvents:any[]=[],logisticsLedger:any[]=[],intelligence:any=null,intelligenceEvents:any[]=[];
    if(g.intelligenceInitialized){if(g.intelligenceVersion!==intelligenceConfig.version)throw new ApiError(422,'INTELLIGENCE_RULES_MISMATCH','Regras de inteligência indisponíveis.');intelligence=planned?.context.i??await readIntelligence(db,g);}
-   if(g.logisticsInitialized){if(g.logisticsVersion!==logisticsConfig.version)throw new ApiError(422,'LOGISTICS_RULES_MISMATCH','Regras de logística indisponíveis.');logistics=planned?.context.l??await readLogistics(db,id);logisticsEvents=logisticsStart(logistics,next.state.turn);}
+   if(g.logisticsInitialized){if(g.logisticsVersion!==logisticsConfig.version)throw new ApiError(422,'LOGISTICS_RULES_MISMATCH','Regras de logística indisponíveis.');logistics=planned?.context.l??await readLogistics(db,id);logisticsEvents=logisticsStart(logistics,next.state.turn);const service=logisticsServiceTurn(logistics,next.state.turn,next.state.cashCents);next.state.cashCents=service.cash;logisticsLedger.push(...service.ledger);logisticsEvents.push(...service.events);}
    if(g.personnelInitialized){
     if(g.personnelVersion!==balance.version)throw new ApiError(422,'PERSONNEL_RULES_MISMATCH','Regras de pessoal indisponíveis.');
     const p=planned?.context.p??(await readPersonnel(db,id,owner)).p;

@@ -73,6 +73,14 @@ export function availability(p:Personnel,op:any,turn:number){
  if(op.fatigue>=balance.exhaustionFatigue)return 'exhausted';
  return 'available';
 }
+// A mission may interrupt a base activity, but never another mission or mandatory treatment.
+export function missionEligible(p:Personnel,op:any,turn:number,activities:any[]=[]){
+ if(!employment(p,op.id,turn)||op.health<balance.minimumHealth||op.fatigue>=balance.exhaustionFatigue)return false;
+ const reservation=p.reservations.find(r=>r.operator_id===op.id);
+ if(reservation&&!['rest','training','recovery'].includes(reservation.kind))return false;
+ const treatment=activities.find(a=>a.operator_id===op.id&&a.status==='active'&&a.kind==='recovery');
+ return !treatment||treatment.minimum_end_turn<=turn;
+}
 export function baseRoutine(p:Personnel,turn:number){
  const resting:string[]=[];
  const training:string[][]=[];
@@ -98,12 +106,14 @@ export function gainFamiliarity(p:Personnel,sortedIds:string[],gain:number){
   pair.score=clamp(pair.score+gain);
  }
 }
-export function squadProjection(p:Personnel,s:any,turn:number){
+export function squadProjection(p:Personnel,s:any,turn:number,activities:any[]=[]){
  const ids=p.members.filter(m=>m.squad_id===s.id).map(m=>m.operator_id).sort();
  const apt=(id:string)=>ids.includes(id)&&p.operators.some(o=>o.id===id&&availability(p,o,turn)==='available');
  const leader=apt(s.leader_id)?s.leader_id:apt(s.deputy_id)?s.deputy_id:null;
+ const missionApt=(id:string)=>ids.includes(id)&&p.operators.some(o=>o.id===id&&missionEligible(p,o,turn,activities));
+ const missionLeader=missionApt(s.leader_id)?s.leader_id:missionApt(s.deputy_id)?s.deputy_id:null;
  const scores:number[]=[];for(let i=0;i<ids.length;i++)for(let j=i+1;j<ids.length;j++)scores.push(p.familiarity.find(f=>f.operator_low===ids[i]&&f.operator_high===ids[j])?.score??0);
- return {id:s.id,name:s.name,specialization:s.specialization,leaderId:s.leader_id,deputyId:s.deputy_id,effectiveLeaderId:leader,memberIds:ids,directives:JSON.parse(s.directives_json),familiarity:scores.length?Math.round(scores.reduce((a,b)=>a+b,0)/scores.length):0,ready:ids.length>=balance.squadMin&&!!leader&&ids.every(apt)};
+ return {id:s.id,name:s.name,specialization:s.specialization,leaderId:s.leader_id,deputyId:s.deputy_id,effectiveLeaderId:leader,memberIds:ids,directives:JSON.parse(s.directives_json),familiarity:scores.length?Math.round(scores.reduce((a,b)=>a+b,0)/scores.length):0,missionReady:ids.length>=balance.squadMin&&!!missionLeader&&ids.every(missionApt),missionLeaderId:missionLeader,ready:ids.length>=balance.squadMin&&!!leader&&ids.every(apt)};
 }
 export function canonical(p:Personnel){return Object.fromEntries(Object.entries(p).map(([key,rows])=>[key,[...rows].sort((a:any,b:any)=>JSON.stringify(a).localeCompare(JSON.stringify(b),'en'))]));}
 export async function personnelTurn(original:Personnel,turn:number,cash:number,seed:string,reputation:number,digest:Digest,managedIds:string[]=[],routine=baseRoutine(original,turn)){

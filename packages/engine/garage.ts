@@ -62,6 +62,7 @@ export interface Vehicle {
  condition:number
  status:'in_delivery'|'available'|'maintenance'
  due_turn:number|null
+ service_json?:string|null
  mission_id:string|null
 }
 
@@ -80,27 +81,29 @@ export function vehicleMaintenanceCost(vehicle:Vehicle){
 
 export function startVehicleMaintenance(vehicle:Vehicle,turn:number){
  vehicle.status='maintenance'
+ vehicle.service_json=JSON.stringify({remaining:vehicleType(vehicle.catalog_id)!.maintenanceTurns,budget:vehicleMaintenanceCost(vehicle),prepaid:false})
  vehicle.due_turn=turn+vehicleType(vehicle.catalog_id)!.maintenanceTurns
 }
 
 export function completeVehicleOrders(fleet:Vehicle[],turn:number){
  return fleet.flatMap(vehicle=>{
-  if(vehicle.due_turn===null||vehicle.due_turn>turn)return []
-  const wasMaintenance=vehicle.status==='maintenance'
+  if(vehicle.status==='maintenance'||vehicle.due_turn===null||vehicle.due_turn>turn)return []
   vehicle.condition=100
   vehicle.status='available'
   vehicle.due_turn=null
   return [{
-   type:wasMaintenance?'vehicle_maintenance_completed':'vehicle_delivered',
-   title:wasMaintenance?'Manutenção concluída':'Veículo entregue',
+   type:'vehicle_delivered',
+   title:'Veículo entregue',
    description:vehicleType(vehicle.catalog_id)!.name+' disponível na Garagem.',
    important:false,
   }]
  })
 }
 
+export const vehicleStageWear=5
+export const vehicleMinimumCondition=vehicleStageWear*2*2
 export function vehicleAvailable(vehicle:Vehicle){
- return vehicle.status==='available'&&!vehicle.mission_id&&vehicle.condition>0
+ return ['available','maintenance'].includes(vehicle.status)&&!vehicle.mission_id&&vehicle.condition>=vehicleMinimumCondition
 }
 
 export function useMissionVehicle(fleet:Vehicle[],missionId:string,stage:number,lastStage:number,stageFatigue:number){
@@ -108,6 +111,6 @@ export function useMissionVehicle(fleet:Vehicle[],missionId:string,stage:number,
  const vehicle=fleet.find(item=>item.mission_id===missionId)
  if(!vehicle||vehicle.condition<=0)return null
  const model=vehicleType(vehicle.catalog_id)!
- vehicle.condition=Math.max(0,vehicle.condition-5)
+ vehicle.condition=Math.max(0,vehicle.condition-vehicleStageWear)
  return {name:model.name,condition:vehicle.condition,fatigueReduction:Math.min(stageFatigue,model.fatigueReduction)}
 }

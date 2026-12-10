@@ -10,7 +10,7 @@ export function contractImpediments(contract:any,logistics:any,orders:any[]=[]):
  const reasons:string[]=[]
  if(contract.diplomacy?.restricted)reasons.push('Aceite bloqueado por restrição diplomática')
  if(!logistics)return reasons
- const reservedKits=new Set(orders.flatMap(order=>order.kind==='start'?order.command?.equipmentIds??[]:['maintenance','resupply','refurbish'].includes(order.kind)?[order.target]:[]))
+ const reservedKits=new Set(orders.flatMap(order=>order.kind==='start'?order.command?.equipmentIds??[]:[]))
  const inventory=logistics.inventory??[]
  const required=new Set<string>(contract.requiredEquipment??[])
  const goal=contract.returnObjective
@@ -27,7 +27,7 @@ export function contractImpediments(contract:any,logistics:any,orders:any[]=[]):
  if(goal){
   const client=clientReturnVehicle(goal)
   const fleet=(logistics.garage?.fleet??[]).filter((vehicle:any)=>vehicle.ready&&supportsMission(vehicle,contract.type,goal)&&!orders.some(order=>
-   (order.kind==='vehicle_maintenance'&&order.target===vehicle.id)||(order.kind==='start'&&order.command?.vehicleId===vehicle.id)))
+   order.kind==='start'&&order.command?.vehicleId===vehicle.id))
   const options=client?[{catalogId:client.id,type:client.type}]:[...fleet,...(goal.modes.includes('foot')?[{catalogId:undefined,type:'foot'}]:[])]
   const fits=options.some((vehicle:any)=>{
    const capacity=returnCapacity(goal,vehicle.type,contract.minimumOperators??0,load,transportOperatorCapacity(vehicle.catalogId),transportLoadCapacity(vehicle.catalogId))

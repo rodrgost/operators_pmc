@@ -1,16 +1,16 @@
 import {securityCoverageFromIntel,coveredSecurityTurns,extraSecurityTurns} from '../packages/engine/security-coverage.ts';
 import {returnCapacity,surveySpecialistReady,transportModeLabels,type ReturnObjective,type ReturnPlan} from '../packages/engine/return-transport.ts';
-import {clientReturnVehicle,vehicleType} from '../packages/engine/garage.ts';
+import {clientReturnVehicle,vehicleType,vehicleMaintenanceCost} from '../packages/engine/garage.ts';
 import {operationStage} from '../packages/engine/operation-stages.ts';
 import {readIntelligence,intelligenceWrites} from './intelligence.ts';
 import {dossier,operationalReport,type Intelligence} from '../packages/engine/intelligence.ts';
 import {readLogistics,logisticsWrites,equipmentPlan,logisticsView} from './logistics.ts';
-import {itemType,moduleCapacity,transportOperatorCapacity,config as logisticsConfig,type Logistics} from '../packages/engine/logistics.ts';
+import {itemType,interruptService,serviceCost,moduleCapacity,transportOperatorCapacity,config as logisticsConfig,type Logistics} from '../packages/engine/logistics.ts';
 import {z} from 'zod';
 import {countries,organizations,rules} from '../packages/rules/index.ts';
 import {type Database,type Statement,type Campaign,ApiError,mutate,getGame,projection} from './persistence.ts';
 import {ensurePersonnel,readPersonnel,personnelWrites,directives,commandSchema} from './personnel.ts';
-import {availability,type Personnel,type Digest} from '../packages/engine/personnel.ts';
+import {missionEligible,type Personnel,type Digest} from '../packages/engine/personnel.ts';
 import {config,contractDeadline,mobilizationTurns,offers,emptyOperations,liveStatuses,evacuationDecision,isEvacuationDecision,shockDecision,isShockDecision,type Operations} from '../packages/engine/operations.ts';
 import {campaignDuration} from '../packages/rules/campaign-time.ts';
 const id=z.string().min(1).max(180);
@@ -103,7 +103,7 @@ export function validatePlan(g:Campaign,p:Personnel,o:Operations,c:any,command:a
  const ids=[...command.memberIds,...command.reinforcementIds];assert(new Set(ids).size===ids.length,'DUPLICATE_OPERATOR','Não repita operadores na formação.');assert(ids.length<=config.maxMembers,'FORMATION_TOO_LARGE','Formação acima do limite.');
  assert(command.memberIds.every((id:string)=>p.members.some(m=>m.squad_id===squad.id&&m.operator_id===id)),'INVALID_MEMBER','Membros permanentes devem integrar a equipe selecionada.');
  assert(ids.length>=c.minimum_operators,'FORMATION_TOO_SMALL','Formação insuficiente para o contrato.');assert(o.missions.filter(m=>liveStatuses.includes(m.status)).length<(logistics?moduleCapacity(logistics,'operations'):config.capacity),'OPERATIONS_CAPACITY','Não há vaga de operação simultânea.');
- const crew=ids.map((id:string)=>{const op=p.operators.find(o=>o.id===id);assert(op&&availability(p,op,g.state.turn)==='available','OPERATOR_UNAVAILABLE','Um operador está sem vínculo, inapto ou reservado.');return op;});
+ const crew=ids.map((id:string)=>{const op=p.operators.find(o=>o.id===id);assert(op&&missionEligible(p,op,g.state.turn,logistics?.activities),'OPERATOR_UNAVAILABLE','Um operador está sem vínculo, inapto ou reservado.');return op;});
  const apt=(id:string)=>ids.includes(id)&&crew.some((op:any)=>op.id===id);
  const leader=command.leaderId??(apt(squad.leader_id)?squad.leader_id:apt(squad.deputy_id)?squad.deputy_id:null);assert(leader&&apt(leader),'INVALID_LEADER','Selecione um líder apto presente na formação.');
  const deputy=command.deputyId===undefined?squad.deputy_id:command.deputyId;assert(!deputy||(apt(deputy)&&deputy!==leader),'INVALID_DEPUTY','Substituto deve estar presente e ser diferente do líder.');
@@ -159,6 +159,19 @@ export async function operationAction(db:Database,id:string,owner:string,kind:st
    if(kind==='cancel'){assert(c.status==='accepted','NOT_CANCELLABLE','Somente contratos aceitos e não iniciados podem ser cancelados.');c.status='cancelled';}
    if(kind==='start'){
     const plan=validatePlan(g,p,o,c,command,logistics,intelligence);missionId='mission-'+command.requestId;
+    // Only mutate after the complete plan is validated. Replaying pending orders uses the same path.
+    const interrupted=new Set(plan.operatorIds);
+    for(const activity of logistics?.activities??[])if(interrupted.has(activity.operator_id)&&activity.status==='active')activity.status='cancelled';
+    p.reservations=p.reservations.filter(r=>!interrupted.has(r.operator_id)||r.kind==='mission');
+    if(logistics){
+     const resources=[...logistics.equipment.filter(k=>plan.equipmentIds.includes(k.id)).map(item=>({item,vehicle:false})),
+      ...logistics.vehicles.filter(v=>v.id===plan.vehicleId).map(item=>({item,vehicle:true}))];
+     for(const {item,vehicle} of resources){
+      const quote=item.status==='maintenance'?(vehicle?vehicleMaintenanceCost(item):serviceCost(item,item.task)):0;
+      const refund=interruptService(item,g.state.turn,quote);
+      if(refund){next.state.cashCents+=refund;ledger.push({sourceId:'mission:'+missionId+':service-refund:'+item.id,entryType:'service_refund',turn:g.state.turn,amountCents:refund});}
+     }
+    }
     o.missions.push({id:missionId,contract_id:c.id,squad_id:plan.squadId,leader_id:plan.leaderId,deputy_id:plan.deputyId,directives_json:JSON.stringify(plan.directives),status:'active',started_turn:g.state.turn,ended_turn:null,stage_index:0,stage_due_turn:g.state.turn+1,delays:0,success_points:0,completed_stages:0,advance_cents:plan.advanceCents,paid_cents:plan.advanceCents,return_plan_json:plan.returnPlan?JSON.stringify(plan.returnPlan):null});
     for(const operatorId of plan.operatorIds){const op=p.operators.find(o=>o.id===operatorId);o.assignments.push({mission_id:missionId,operator_id:operatorId,assignment_type:command.reinforcementIds.includes(operatorId)?'reinforcement':'permanent',role:operatorId===plan.leaderId?'leader':operatorId===plan.deputyId?'deputy':'member',snapshot_json:JSON.stringify({...JSON.parse(op.profile_json),health:op.health,fatigue:op.fatigue,morale:op.morale,loyalty:op.loyalty})});p.reservations.push({operator_id:operatorId,kind:'mission',source_id:missionId,start_turn:g.state.turn,end_turn:g.state.turn+plan.maxTurns});}
     if(logistics)for(const kitId of plan.equipmentIds){const k=logistics.equipment.find(k=>k.id===kitId)!;logistics.assignments.push({mission_id:missionId,equipment_id:k.id,snapshot_json:JSON.stringify({catalogId:k.catalog_id,condition:k.condition,supplies:k.supplies}),status:'assigned',returned_turn:null});k.status='reserved';k.mission_id=missionId;}

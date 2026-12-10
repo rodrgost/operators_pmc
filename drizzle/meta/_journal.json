@@ -113,6 +113,13 @@
       "when": 1796595993578,
       "tag": "0015_mission_return_capacity",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1796860800000,
+      "tag": "0016_daily_services",
+      "breakpoints": true
     }
   ]
 }

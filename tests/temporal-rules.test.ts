@@ -145,7 +145,7 @@ it('resposta e retirada são registradas agora; execução e devolução do adia
   const [kit]=(await s.call(s.path+'/equipment/inventory')).data;
   await s.pass('return');
   expect((await s.call(s.path+'/missions/'+mission)).data.status).toBe('withdrawn');
-  expect((await s.state()).cashCents).toBe(cash-s.contract.advanceCents-kit.resupplyCostCents);
+  expect((await s.state()).cashCents).toBe(cash-s.contract.advanceCents);
  }finally{s.db.close()}
 });
 it('comando sugere duração da compra e prevê folha, sede e ordens no intervalo selecionado',async()=>{
