@@ -104,8 +104,8 @@ async function returnToFacilities(){
 }
 const serviceLabels:Record<string,string>={maintenance:'Em reparo',resupply:'Em reposição',refurbish:'Em reparo e reposição'}
 function kitStatus(kit:any){
+ if(kit.status==='maintenance')return (serviceLabels[kit.task]??'Em preparação')+(kit.ready?' · apto para envio':'')
  if(kit.ready)return 'Apto para envio'
- if(kit.status==='maintenance')return serviceLabels[kit.task]??'Em preparação'
  return states[kit.status]??kit.status
 }
 function remainingUpgradeTurns(facility:Facility){
@@ -322,7 +322,7 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
    <dt>Armazenagem comprometida</dt><dd>{{plannedLoad}} / {{data.loadCapacity}}</dd>
    <dt>Vagas de serviço ocupadas</dt><dd>{{preparationUsage}} / {{data.preparationCapacity}}</dd>
   </dl>
-  <p class="service-note">Reparo e reposição automáticos ao avançar o tempo.</p>
+  <p class="service-note">Reparo e reposição automáticos, com melhora e cobrança por dia trabalhado. Kits aptos podem interromper o serviço na mobilização.</p>
   <div v-if="availableGroups.length" role="group" aria-labelledby="depot-buy-title">
    <h3 id="depot-buy-title" class="kit-buy-title">Comprar kits</h3>
    <div class="kit-buy-options">
@@ -362,13 +362,13 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
     <StateBadge :status="kit.ready?'ready':kit.status" :label="kitStatus(kit)" />
     <h3><GameLabel kind="kit" :code="kit.category" :label="'Kit '+kit.name" /></h3>
     <p>Condição {{kit.condition}} / 100<br>Suprimentos {{kit.supplies}} / 100<br>Carga em missão {{kit.missionWeight}} · Armazenagem {{kit.weight}}</p>
-    <p v-if="kit.dueTurn!=null">Disponibilidade prevista para {{dateAt(kit.dueTurn)}}</p>
+    <p v-if="kit.dueTurn!=null">{{kit.status==='maintenance'?'Conclusão estimada do serviço':'Entrega prevista'}} para {{dateAt(kit.dueTurn)}}</p>
     <template v-else-if="kit.status==='available'&&kit.condition>0&&(kit.maintenanceCostCents||kit.resupplyCostCents)">
      <p>Aguardando serviço automático</p>
      <ul class="logistics-service-costs" aria-label="Custos dos serviços disponíveis">
-      <li v-if="kit.maintenanceCostCents">Reparo · {{money(kit.maintenanceCostCents)}}</li>
-      <li v-if="kit.resupplyCostCents">Reposição · {{money(kit.resupplyCostCents)}}</li>
-      <li v-if="kit.maintenanceCostCents&&kit.resupplyCostCents">Reparo e reposição · {{money(kit.refurbishCostCents)}}</li>
+      <li v-if="kit.maintenanceCostCents">Reparo · estimativa {{money(kit.maintenanceCostCents)}}</li>
+      <li v-if="kit.resupplyCostCents">Reposição · estimativa {{money(kit.resupplyCostCents)}}</li>
+      <li v-if="kit.maintenanceCostCents&&kit.resupplyCostCents">Reparo e reposição · estimativa {{money(kit.refurbishCostCents)}}</li>
      </ul>
     </template>
     <PendingOrderNotice :orders="scheduled(kit.id)" label-kind="kit" :label-code="kit.category" :disabled="locked" @remove="cancelQueued" />

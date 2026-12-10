@@ -31,7 +31,7 @@ export function ensureLogisticsModules(l:Logistics){
 }
 export function moduleUpgradeScale(type:string,level:number){return type==='intelligence'?level+1:level;}
 export function seedLogistics(turn:number):Logistics{return {headquarters:{name:'Sede central',activated_turn:turn,arrears_cents:0,last_bill_turn:Math.floor(turn/rules.turnsPerMonth)*rules.turnsPerMonth},modules:config.modules.map(m=>initialModule(m.id)),equipment:[],vehicles:[],assignments:[],progress:[],activities:[]}}
-export function ready(k:any){return k.status==='available'&&k.condition>=config.minimumCondition&&k.supplies>=config.minimumSupplies}
+export function ready(k:any){return ['available','maintenance'].includes(k.status)&&!k.mission_id&&k.condition>=config.minimumCondition&&k.supplies>=config.minimumSupplies}
 export function missionLoad(kits:any[]){return kits.reduce((n,k)=>n+itemType(k).missionWeight,0)}
 export function transportLoadCapacity(catalogId?:string){
  const vehicle=catalogId?vehicleType(catalogId):undefined
@@ -69,6 +69,7 @@ export function serviceCost(k:any,task:EquipmentService):number{
 export function startEquipmentService(kit:any,task:EquipmentService,turn:number){
  kit.status='maintenance';
  kit.task=task;
+ kit.service_json=JSON.stringify({remaining:config.serviceTurns,budget:serviceCost(kit,task),prepaid:false});
  kit.due_turn=turn+config.serviceTurns;
 }
 
@@ -86,11 +87,10 @@ export function automaticLogisticsServices(l:Logistics,turn:number,cash:number){
   if(kit.condition<100&&kit.supplies<100)tasks.unshift('refurbish');
   for(const task of tasks){
    const slots=equipmentServiceSlots(task),cost=serviceCost(kit,task);
-   if(slots>depotSlots||cost<=0||cost>cash)continue;
+   if(slots>depotSlots||cost<=0||Math.ceil(cost/config.serviceTurns)>cash)continue;
    startEquipmentService(kit,task,turn);
    depotSlots-=slots;
-   cash-=cost;
-   ledger.push({sourceId:'auto-kit:'+turn+':'+kit.id,entryType:'equipment_'+task,turn,amountCents:-cost});
+
    const title={maintenance:'Reparo automático iniciado',resupply:'Reposição automática iniciada',refurbish:'Reparo e reposição automáticos iniciados'}[task];
    events.push({type:'equipment_service_started',title,description:itemType(kit).name,important:false});
    break;
@@ -103,18 +103,56 @@ export function automaticLogisticsServices(l:Logistics,turn:number,cash:number){
  for(const vehicle of vehicles){
   if(garageSlots<=0)break;
   const cost=vehicleMaintenanceCost(vehicle);
-  if(cost>cash)continue;
+  if(Math.ceil(cost/vehicleType(vehicle.catalog_id)!.maintenanceTurns)>cash)continue;
   startVehicleMaintenance(vehicle,turn);
   garageSlots--;
-  cash-=cost;
-  ledger.push({sourceId:'auto-vehicle:'+turn+':'+vehicle.id,entryType:'vehicle_maintenance',turn,amountCents:-cost});
+
   events.push({type:'vehicle_service_started',title:'Manutenção automática iniciada',description:vehicleType(vehicle.catalog_id)!.name,important:false});
+ }
+ return {cash,ledger,events};
+}
+type ServiceState={remaining:number;budget:number;prepaid:boolean};
+function serviceState(item:any,turn:number,quote:number):ServiceState{
+ // Existing maintenance was paid in advance. Preserve its unused credit.
+ return item.service_json?JSON.parse(item.service_json):{remaining:Math.max(1,item.due_turn-turn+1),budget:quote,prepaid:true};
+}
+export function interruptService(item:any,turn:number,quote:number){
+ const refund=item.status==='maintenance'?serviceState(item,turn+1,quote):null;
+ item.service_json=null;
+ item.due_turn=null;
+ item.status='available';
+ if('task' in item)item.task=null;
+ return refund?.prepaid?refund.budget:0;
+}
+export function logisticsServiceTurn(l:Logistics,turn:number,cash:number){
+ const ledger:{sourceId:string;entryType:string;turn:number;amountCents:number}[]=[],events:any[]=[];
+ const resources=[...l.equipment.filter(k=>k.status==='maintenance').map(item=>({item,vehicle:false})),
+  ...l.vehicles.filter(v=>v.status==='maintenance').map(item=>({item,vehicle:true}))];
+ for(const {item,vehicle} of resources){
+  if(item.mission_id)continue;
+  const task=vehicle?'vehicle_maintenance':item.task;
+  const quote=vehicle?vehicleMaintenanceCost(item):serviceCost(item,task);
+  const state=serviceState(item,turn,quote),charge=Math.ceil(state.budget/state.remaining);
+  if(!state.prepaid&&(cash<charge||l.headquarters.arrears_cents>0)){
+   item.due_turn=turn+state.remaining;
+   item.service_json=JSON.stringify(state);
+   continue;
+  }
+  if(!state.prepaid&&charge){cash-=charge;ledger.push({sourceId:'service:'+turn+':'+item.id,entryType:vehicle?'vehicle_maintenance':'equipment_'+task,turn,amountCents:-charge});}
+  if(vehicle||task==='maintenance'||task==='refurbish')item.condition=Math.min(100,item.condition+Math.ceil((100-item.condition)/state.remaining));
+  if(!vehicle&&(task==='resupply'||task==='refurbish'))item.supplies=Math.min(100,item.supplies+Math.ceil((100-item.supplies)/state.remaining));
+  state.remaining--;state.budget-=charge;
+  if(state.remaining===0){
+   item.status='available';item.due_turn=null;item.service_json=null;
+   if(!vehicle)item.task=null;
+   events.push({type:vehicle?'vehicle_maintenance_completed':'equipment_ready',title:vehicle?'Manutenção concluída':'Kit disponível',description:vehicle?vehicleType(item.catalog_id)!.name:itemType(item).name,important:false});
+  }else{item.due_turn=turn+state.remaining;item.service_json=JSON.stringify(state);}
  }
  return {cash,ledger,events};
 }
 export function logisticsStart(l:Logistics,turn:number){const events:any[]=[];
  for(const m of l.modules)if(m.target_level&&m.due_turn<=turn){m.level=m.target_level;m.target_level=null;m.due_turn=null;events.push({type:'hq_upgrade_completed',title:'Melhoria concluída',description:config.modules.find(c=>c.id===m.type)!.name+' agora no nível '+m.level+'.',important:false})}
- for(const k of l.equipment)if(k.due_turn!==null&&k.due_turn<=turn&&itemType(k).category!=='logistics'){
+ for(const k of l.equipment)if(k.status==='in_delivery'&&k.due_turn!==null&&k.due_turn<=turn&&itemType(k).category!=='logistics'){
   if(k.task==='maintenance'||k.task==='refurbish')k.condition=100;
   if(k.task==='resupply'||k.task==='refurbish')k.supplies=100;
   k.status='available';k.due_turn=null;k.task=null;

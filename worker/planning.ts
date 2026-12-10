@@ -55,6 +55,7 @@ function preview(order:Order,context:any){
  if(due==null)return 'Executada no início do próximo avanço.';
  const timing=campaignDateTime(new Date(gameDate(context.g.startDate,due,context.g.dailyFromTurn)));
  const duration=campaignDuration(due-turn);
+ if(['maintenance','resupply','refurbish','vehicle_maintenance'].includes(order.kind))return `Serviço com melhora gradual e cobrança por dia trabalhado. Conclusão estimada para ${timing}, conforme saldo. A mobilização interrompe o serviço se o recurso estiver apto.`;
  if(order.kind==='activity'&&order.command.type==='rest'){
   const op=context.p.operators.find((o:any)=>o.id===order.target);
   return `Fadiga no primeiro avanço: ${op.fatigue} → ${Math.max(0,op.fatigue-logisticsConfig.restFatiguePerTurn)}. Recuperação prevista para ${timing} (${duration}).`;

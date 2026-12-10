@@ -83,7 +83,7 @@ const readiness=computed(()=>missionReadiness(selectedContract.value,people.valu
 const preparationSteps=[['team','Equipe'],['kits','Kits'],['plan','Plano'],['launch','Mobilização']]
 type PlanningKit={id:string;category:string;catalogId:string;name:string;quality:number;missionWeight:number;condition:number;supplies:number;ready:boolean}
 const readyKits=computed(()=>((data.value.logistics?.inventory as PlanningKit[]|undefined)??[])
- .filter(kit=>kit.ready&&kit.category!=='logistics'))
+ .filter(kit=>kit.ready&&kit.category!=='logistics'&&!(data.value.pendingOrders??[]).some((order:any)=>order.kind==='start'&&order.command?.equipmentIds?.includes(kit.id))))
 const missingReadyKits=computed(()=>readiness.value.missingEquipment.filter(category=>!readyKits.value.some((kit:any)=>kit.category===category)))
 const kitOptions=computed(()=>kitSupplyOptions(missingReadyKits.value,data.value.logistics?.inventory??[],data.value.pendingOrders??[]))
 const blockedStep=computed(()=>!stepReady('team')?'team':!stepReady('kits')?'kits':null)
@@ -153,7 +153,6 @@ watch([preparationStep,readyKits,selectedContract,()=>props.active],([step,kits,
   if(order.kind==='start'){
    for(const id of order.command?.equipmentIds??[])committed.add(id)
   }
-  if(['maintenance','resupply','refurbish'].includes(order.kind))committed.add(order.target)
  }
  const selection=[...equipmentIds.value]
  for(const category of contract.requiredEquipment??[]){
@@ -173,7 +172,7 @@ interface MissionVehicle {id:string;catalogId:string;name:string;ready:boolean;c
 const vehicleId=ref('')
 const readyVehicles=computed(()=>(data.value.logistics?.garage?.fleet as MissionVehicle[]|undefined)?.filter(vehicle=>
  vehicle.ready&&!(data.value.pendingOrders??[]).some((order:any)=>
-  (order.kind==='vehicle_maintenance'&&order.target===vehicle.id)||(order.kind==='start'&&order.command.vehicleId===vehicle.id)
+  order.kind==='start'&&order.command.vehicleId===vehicle.id
  )
 )??[])
 const objective=computed<ReturnObjective|null>(()=>selectedContract.value?.returnObjective??null)
@@ -335,7 +334,7 @@ function openContract(contract:any){
  if(selectedContract.value?.id!==contract.id)plan(contract)
  else nextTick(()=>scrollCampaignElement(plannerElement.value))
 }
-const availableSquads=computed(()=>people.value.squads.filter((s:any)=>s.ready&&
+const availableSquads=computed(()=>people.value.squads.filter((s:any)=>(s.missionReady??s.ready)&&
  !data.value.missions.some((m:any)=>m.squadId===s.id&&ongoingMissionStatuses.includes(m.status))))
 const permanentOptions=computed(()=>people.value.operators.filter((o:any)=>people.value.squads.find((s:any)=>s.id===squadId.value)?.memberIds.includes(o.id)))
 const availabilityLabels:Record<string,string>={
@@ -343,7 +342,7 @@ const availabilityLabels:Record<string,string>={
  mission:'Em missão',contract_pending:'Renovação pendente',recovery_needed:'Precisa de recuperação',exhausted:'Precisa descansar',
 }
 function planningAvailability(operator:any){
- const label=availabilityLabels[operator.availability]??'Indisponível'
+ const label=(availabilityLabels[operator.availability]??'Indisponível')+(operator.missionAvailable&&operator.reservation&&operator.reservation.kind!=='mission'?' · interrompe na mobilização':'')
  const reservation=operator.reservation
  const contract=selectedContract.value
  const deadline=contract?.mobilizationDueTurn??contract?.expiresTurn
@@ -387,7 +386,7 @@ async function run(path:string,body:any={}){
  finally{busy.value=false;emit('processing',!!pending.value)}
  if(done){if(command.path.endsWith('/accept')&&selectedContract.value?.status==='accepted'&&preparationStep.value==='plan')await review();emit('changed')}
 }
-function chooseSquad(){const s=availableSquads.value.find((s:any)=>s.id===squadId.value);members.value=[...(s?.memberIds??[])];reinforcements.value=[];leader.value=s?.effectiveLeaderId||s?.leaderId||'';deputy.value=s?.deputyId===leader.value?'':s?.deputyId||'';posture.value=s?.directives.posture||'balanced';priority.value=s?.directives.priority||'team_safety';risk.value=s?.directives.riskTolerance||'medium';policy.value=s?.directives.withdrawalPolicy||'normal';preview.value=null}
+function chooseSquad(){const s=availableSquads.value.find((s:any)=>s.id===squadId.value);members.value=[...(s?.memberIds??[])];reinforcements.value=[];leader.value=s?.missionLeaderId||s?.effectiveLeaderId||s?.leaderId||'';deputy.value=s?.deputyId===leader.value?'':s?.deputyId||'';posture.value=s?.directives.posture||'balanced';priority.value=s?.directives.priority||'team_safety';risk.value=s?.directives.riskTolerance||'medium';policy.value=s?.directives.withdrawalPolicy||'normal';preview.value=null}
 function plan(c:any){preparationScrollTop=contractScrollport?.scrollTop;preparationStep.value='team';missionContext.value={gameId:props.game.id,contractId:c.id,title:c.title,type:c.type,requiredEquipment:c.requiredEquipment};planError.value='';preselectedKitCategories.clear();equipmentIds.value=[];vehicleId.value='';selectedContract.value=c;preview.value=null;squadId.value=availableSquads.value[0]?.id||'';chooseSquad()}
 function planBody(){return {equipmentIds:equipmentIds.value,vehicleId:selectedVehicle.value?.id??null,squadId:squadId.value,memberIds:members.value,reinforcementIds:reinforcements.value,leaderId:leader.value||undefined,deputyId:deputy.value||null,directives:{posture:posture.value,priority:priority.value,riskTolerance:risk.value,withdrawalPolicy:policy.value}}}
 async function review(){if(locked.value)return;busy.value=true;emit('processing',true);error.value='';notice.value='';planError.value='';preview.value=null;try{const body=planBody();preview.value={...await $fetch<any>(base()+'/contracts/'+selectedContract.value.id+'/plan',{method:'POST',body}),body};preparationStep.value='launch'}catch(e:any){planError.value=e.data?.message||'Formação inválida.'}finally{busy.value=false;emit('processing',false)}}
@@ -494,7 +493,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
      <p v-if="!availableSquads.length">Nenhuma equipe disponível para esta missão.</p>
      <fieldset v-if="permanentOptions.length" :disabled="locked">
       <legend>Membros enviados</legend>
-      <label v-for="o in permanentOptions" :key="o.id" class="member-check"><input v-model="members" type="checkbox" :value="o.id" :disabled="o.availability!=='available'">{{o.name}} · {{planningAvailability(o)}}</label>
+      <label v-for="o in permanentOptions" :key="o.id" class="member-check"><input v-model="members" type="checkbox" :value="o.id" :disabled="!(o.missionAvailable??o.availability==='available')">{{o.name}} · {{planningAvailability(o)}}</label>
      </fieldset>
      <label v-if="members.length||reinforcements.length" class="personnel-label">Líder
       <select v-model="leader" :disabled="locked">
@@ -506,7 +505,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
       <summary>Reforços e substituto{{reinforcements.length?' · '+reinforcements.length+' reforço(s)':''}}</summary>
       <fieldset :disabled="locked">
        <legend>Reforços temporários (até 2)</legend>
-       <label v-for="o in people.operators.filter((o:any)=>!members.includes(o.id)&&o.employment)" :key="o.id" class="member-check"><input v-model="reinforcements" type="checkbox" :value="o.id" :disabled="o.availability!=='available'||(!reinforcements.includes(o.id)&&reinforcements.length>=2)">{{o.name}} · {{planningAvailability(o)}}</label>
+       <label v-for="o in people.operators.filter((o:any)=>!members.includes(o.id)&&o.employment)" :key="o.id" class="member-check"><input v-model="reinforcements" type="checkbox" :value="o.id" :disabled="!(o.missionAvailable??o.availability==='available')||(!reinforcements.includes(o.id)&&reinforcements.length>=2)">{{o.name}} · {{planningAvailability(o)}}</label>
       </fieldset>
       <label class="personnel-label">Substituto
        <select v-model="deputy" :disabled="locked">
@@ -576,6 +575,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
      <p v-if="surveyObjective&&!surveyKitReady" role="status">Selecione um kit de Reconhecimento {{kitRank(surveyObjective.minimumKitQuality)}} ou superior.</p>
      <fieldset v-if="readyKits.length" :disabled="locked">
       <legend>Kits aptos · efeitos estimados</legend>
+       <p>Serviços em andamento são interrompidos na mobilização. O kit sai com a condição e os suprimentos atuais.</p>
       <label v-for="k in readyKits" :key="k.id" class="member-check">
        <input v-model="equipmentIds" type="checkbox" :value="k.id">
        <span>

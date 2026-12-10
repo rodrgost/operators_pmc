@@ -41,16 +41,17 @@ const spendable=computed(()=>props.cashCents-props.orders.reduce((total,order)=>
 
 <template>
  <section v-if="garage.fleet.length" class="garage-fleet" aria-label="Frota">
+  <p class="service-note">Manutenção cobrada por dia trabalhado. Veículos com pelo menos 20% de condição podem interromper o serviço para uma missão.</p>
   <div class="personnel-grid">
    <article v-for="vehicle in garage.fleet" :key="vehicle.id" :id="'garage-fleet-'+vehicle.id" class="panel" data-action-card>
     <GarageVehicleHeader :catalog-id="vehicle.catalogId" :name="vehicle.name"
      :body-style="vehicle.bodyStyle" :description="vehicle.description" />
     <p>{{vehicle.status==='available'&&vehicle.condition===0?'Requer manutenção':statuses[vehicle.status]}} · condição {{vehicle.condition}}%</p>
     <p>Até {{vehicle.operatorCapacity}} operadores · carga {{transportLoadCapacity(vehicle.catalogId)}}</p>
-    <p v-if="vehicle.dueTurn!==null">Disponível em {{dateAt(vehicle.dueTurn)}}</p>
+    <p v-if="vehicle.dueTurn!==null">{{vehicle.status==='maintenance'?'Conclusão estimada do serviço':'Entrega prevista'}} em {{dateAt(vehicle.dueTurn)}}</p>
     <PendingOrderNotice :orders="maintenance(vehicle.id)" :disabled="locked" @remove="emit('cancel',$event)" />
     <p v-if="vehicle.status==='available'&&vehicle.condition<100&&!maintenance(vehicle.id).length">
-     Aguardando manutenção automática · {{money(vehicle.maintenanceCostCents)}}
+     Aguardando manutenção automática · estimativa {{money(vehicle.maintenanceCostCents)}}
     </p>
    </article>
   </div>

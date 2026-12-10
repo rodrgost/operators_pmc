@@ -23,7 +23,7 @@ export interface BankForecast {
 
 const categories = [
   { id: 'salary', title: 'Pessoal', color: '#7453ad', types: ['salary_payment', 'signing_bonus'] },
-  { id: 'equipment', title: 'Equipamentos e veículos', color: '#298175', types: ['equipment_purchase', 'vehicle_purchase', 'vehicle_maintenance', 'equipment_maintenance', 'equipment_resupply', 'equipment_refurbish'] },
+  { id: 'equipment', title: 'Equipamentos e veículos', color: '#298175', types: ['equipment_purchase', 'vehicle_purchase', 'vehicle_maintenance', 'service_refund', 'equipment_maintenance', 'equipment_resupply', 'equipment_refurbish'] },
   { id: 'headquarters', title: 'Sede', color: '#b97f32', types: ['headquarters_upgrade', 'headquarters_maintenance'] },
   { id: 'operations', title: 'Operações e inteligência', color: '#456ec2', types: ['mission_mobilization', 'intelligence_analysis', 'advance_refund'] },
   { id: 'activities', title: 'Treinamento e tratamento', color: '#a35377', types: ['operator_training', 'operator_treatment'] },

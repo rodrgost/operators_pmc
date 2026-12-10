@@ -75,7 +75,7 @@ it('jornada: marca um kit obrigatório apto por categoria e preserva as escolhas
 
  h.preparationStep.value='kits'
  await nextTick()
- expect(h.planBody().equipmentIds).toEqual(['combat-ready'])
+ expect(h.planBody().equipmentIds).toEqual(['combat-service'])
 
  h.equipmentIds.value=['recon']
  h.preparationStep.value='team'

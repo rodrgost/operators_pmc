@@ -38,19 +38,19 @@ it('Garagem cobra no avanço e libera veículos após entrega e manutenção',as
   await advance(3,'deliver')
   expect((await garage()).fleet[0]).toMatchObject({id,status:'available',condition:100,dueTurn:null})
   session.db.prepare('UPDATE online_vehicles SET condition=80 WHERE id=?').run(id)
-  expect((await action(maintenanceRoute,'service')).data).toMatchObject({queued:true,costCents:25000,dueTurn:8})
+  expect((await action(maintenanceRoute,'service')).data).toMatchObject({queued:true,costCents:0,dueTurn:8})
   expect((await action(maintenanceRoute,'duplicate')).data.code).toBe('ORDER_ALREADY_PENDING')
   await advance(1,'commit-service')
-  expect(await garage()).toMatchObject({occupiedServiceSlots:1,fleet:[{status:'maintenance',condition:80,dueTurn:8}]})
+  expect(await garage()).toMatchObject({occupiedServiceSlots:1,fleet:[{status:'maintenance',condition:85,dueTurn:8}]})
   expect((await action(maintenanceRoute,'busy')).data.code).toBe('VEHICLE_UNAVAILABLE')
   await advance(3,'complete-service')
   expect(await garage()).toMatchObject({occupiedServiceSlots:0,fleet:[{status:'available',condition:100,dueTurn:null}]})
   const ledger=(await session.call(path+'/finances/ledger')).data
   expect(ledger.filter((row:{entryType:string})=>row.entryType.startsWith('vehicle_'))).toEqual(expect.arrayContaining([
    expect.objectContaining({entryType:'vehicle_purchase',amountCents:-250000,description:'Compra de veículo'}),
-   expect.objectContaining({entryType:'vehicle_maintenance',amountCents:-25000}),
+   expect.objectContaining({entryType:'vehicle_maintenance',amountCents:-6250}),
   ]))
-  expect(ledger.filter((row:{entryType:string})=>row.entryType.startsWith('vehicle_'))).toHaveLength(2)
+  expect(ledger.filter((row:{entryType:string})=>row.entryType.startsWith('vehicle_'))).toHaveLength(5)
  }finally{session.db.close()}
 })
 
@@ -115,7 +115,7 @@ it('aeronaves têm prazos de entrega e manutenção próprios no fluxo de ordens
    const selected=(await garage()).fleet.find((vehicle:{type:string})=>vehicle.type===type)
    expect(selected).toMatchObject({status:'available',maintenanceTurns:model.maintenanceTurns})
    const service=await action('/garage/'+selected.id+'/maintenance','service-'+type)
-   expect(service.data).toMatchObject({queued:true,dueTurn:44+model.maintenanceTurns,costCents:Math.ceil(model.priceCents*0.02)})
+   expect(service.data).toMatchObject({queued:true,dueTurn:44+model.maintenanceTurns,costCents:0})
   }
   await advance(1,'start-services')
   expect(await garage()).toMatchObject({occupiedServiceSlots:2})
