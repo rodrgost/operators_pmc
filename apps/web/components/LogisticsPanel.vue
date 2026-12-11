@@ -380,7 +380,7 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
 <style scoped>
 .logistics-panel{min-width:0;padding-bottom:var(--space-3)}
 .facility-dossier{display:grid;gap:var(--space-4);min-width:0}
-.facility-dossier button{min-height:48px;white-space:normal}
+.facility-dossier button{min-height:var(--control-touch-size);white-space:normal}
 .facility-dossier .facility-facts div{min-width:0;flex-wrap:wrap}
 .facility-dossier .facility-facts dd{overflow-wrap:anywhere}
 .facility-dossier progress{display:block;width:100%;max-width:100%}
@@ -395,7 +395,7 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
 
 .installations-title{margin:0 0 var(--space-3)}
 .depot-summary{display:grid;grid-template-columns:auto auto;align-items:baseline}
-.logistics-service-costs{margin:var(--space-1) 0 0;padding-inline-start:var(--space-4);font-size:var(--text-caption);color:#bccbd2}
+.logistics-service-costs{margin:var(--space-1) 0 0;padding-inline-start:var(--space-4);font-size:var(--text-caption);color:var(--color-text-muted)}
 .headquarters-maintenance{
  display:flex;
  align-items:baseline;
@@ -405,12 +405,12 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
  margin:0 0 var(--space-4);
  padding:var(--space-2) var(--space-3);
  border:1px solid var(--command-line);
- border-radius:0;
+ border-radius:var(--radius-panel);
  background:var(--command-surface);
  font-size:var(--text-caption);
- color:#adbdc4;
+ color:var(--color-text-muted);
 }
-.headquarters-maintenance dd{margin:0;color:#edf2f3;font-weight:650;font-variant-numeric:tabular-nums}
+.headquarters-maintenance dd{margin:0;color:var(--color-text);font-weight:var(--weight-emphasis);font-variant-numeric:tabular-nums}
 .headquarters-overview-maintenance{width:100%;justify-content:space-between;box-sizing:border-box}
 .facility-map{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-2)}
 .facility-room{
@@ -421,23 +421,23 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
  min-width:0;
  min-height:80px;
  padding:var(--space-3);
- border:1px solid #47616b;
- border-radius:0;
- background:#15262d;
- color:#e6edf0;
+ border:1px solid var(--command-line);
+ border-radius:var(--radius-panel);
+ background:var(--command-surface);
+ color:var(--color-text);
  text-align:left;
  line-height:1.35;
 }
-.facility-room:hover{border-color:var(--command-accent);background:#263b36}
+.facility-room:hover{border-color:var(--command-accent);background:var(--command-raised)}
 .facility-room:focus-visible{outline:2px solid var(--command-accent);outline-offset:2px}
 .facility-room-icon{color:var(--command-accent);width:28px;height:28px}
 .facility-room-content{display:grid;gap:var(--space-1);min-width:0}
 .facility-room-top{display:flex;align-items:baseline;flex-wrap:wrap;gap:var(--space-1) var(--space-2)}
-.facility-room-level{margin-inline-start:auto;color:#c4d2d8;font-size:var(--text-caption);font-weight:400;white-space:nowrap}
+.facility-room-level{margin-inline-start:auto;color:var(--color-text-muted);font-size:var(--text-caption);font-weight:400;white-space:nowrap}
 .facility-room-arrow{color:var(--command-accent);font-size:1.5rem}
 .facility-room-name{font-size:var(--text-subtitle);overflow-wrap:anywhere}
-.facility-room-metric{display:flex;justify-content:space-between;gap:var(--space-2);color:#bccbd2;font-size:var(--text-caption);font-weight:400}
-.facility-room-metric strong{color:#edf2f3;white-space:nowrap;font-variant-numeric:tabular-nums}
+.facility-room-metric{display:flex;justify-content:space-between;gap:var(--space-2);color:var(--color-text-muted);font-size:var(--text-caption);font-weight:400}
+.facility-room-metric strong{color:var(--color-text);white-space:nowrap;font-variant-numeric:tabular-nums}
 .facility-room-status{
  grid-column:2 / -1;
  display:flex;
@@ -456,9 +456,9 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
  gap:var(--space-2);
  margin:0;
 }
-.facility-facts div{padding:var(--space-2) var(--space-3);background:var(--command-raised);border-radius:0}
-.facility-facts dt{font-size:var(--text-caption);color:#bccbd2}
-.facility-facts dd{margin:var(--space-1) 0 0;font-weight:650;font-variant-numeric:tabular-nums}
+.facility-facts div{padding:var(--space-2) var(--space-3);background:var(--command-raised);border-radius:var(--radius-panel)}
+.facility-facts dt{font-size:var(--text-caption);color:var(--color-text-muted)}
+.facility-facts dd{margin:var(--space-1) 0 0;font-weight:var(--weight-emphasis);font-variant-numeric:tabular-nums}
 .logistics-section-heading{display:grid;justify-items:start;gap:var(--space-3);margin-bottom:var(--space-4)}
 .logistics-section-heading h2{margin:0}
 .facility-details>button,.facility-upgrade>button{width:100%}
@@ -469,5 +469,5 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
 .kit-buy-options>button{min-height:48px;min-width:0;overflow-wrap:anywhere}
 .kit-buy-form{display:grid;gap:var(--space-3);margin-top:var(--space-4)}
 .kit-buy-form p{margin:0}
-.service-note{color:#bccbd2;margin:0 0 var(--space-4)}
+.service-note{color:var(--color-text-muted);margin:0 0 var(--space-4)}
 </style>

@@ -56,15 +56,15 @@ dialog.focus-dialog{
  max-height:calc(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - 48px);
  padding:0;
  overflow:hidden;
- border:1px solid #3b5058;
- border-radius:0;
- background:#101b20;
- color:#e7ebed;
- box-shadow:0 20px 48px rgb(0 0 0 / 50%);
+ border:1px solid var(--command-line);
+ border-radius:var(--radius-panel);
+ background:var(--command-surface);
+ color:var(--color-text);
+ box-shadow:var(--shadow-dialog);
 }
 dialog.focus-dialog[open]{display:flex;flex-direction:column}
 dialog.focus-dialog::backdrop{background:rgb(0 0 0 / 60%)}
-.focus-dialog-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;background:#101b20;border-bottom:1px solid #3b5058}
+.focus-dialog-heading{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);background:var(--command-surface);border-bottom:1px solid var(--command-line)}
 .focus-dialog-heading h2{margin:0;font-size:var(--text-section);overflow-wrap:anywhere}
 .focus-dialog-heading button{flex-shrink:0}
 .focus-dialog-content{flex:1 1 auto;min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain}
@@ -85,8 +85,8 @@ dialog.focus-dialog::backdrop{background:rgb(0 0 0 / 60%)}
 }
 
 .focus-dialog-heading{height:auto;min-height:0;color:inherit;padding:var(--space-4) var(--space-6)}
-.focus-dialog-heading h2{font-size:var(--text-section);line-height:1.3}
-.focus-dialog-content{padding:var(--space-6);font-size:var(--text-body);line-height:1.5}
+.focus-dialog-heading h2{font-size:var(--text-section);line-height:var(--line-heading)}
+.focus-dialog-content{padding:var(--space-6);font-size:var(--text-body);line-height:var(--line-body)}
 .focus-dialog-content .inline-action>.personnel-actions{position:static;bottom:auto;background:transparent;padding:0;margin-top:var(--space-4)}
 .focus-dialog-content .inline-action>h2{font-size:var(--text-section);margin:0 0 var(--space-4)}
 .focus-dialog-content .inline-action>h3{font-size:var(--text-subtitle);margin:0 0 var(--space-3)}
@@ -95,6 +95,6 @@ dialog.focus-dialog::backdrop{background:rgb(0 0 0 / 60%)}
 .focus-dialog-content .intel-panel{margin:0}
 @media(max-width:640px){.focus-dialog-heading,.focus-dialog-content{padding:var(--space-4)}}
 .focus-dialog-heading,.focus-dialog-footer{flex-shrink:0}
-.focus-dialog-footer{display:block;margin:0;padding:var(--space-3) var(--space-6);border-top:1px solid var(--command-line);background:#101b20}
+.focus-dialog-footer{display:block;margin:0;padding:var(--space-3) var(--space-6);border-top:1px solid var(--command-line);background:var(--command-surface)}
 @media(max-width:640px){.focus-dialog-footer{padding:var(--space-2) var(--space-4)}}
 </style>

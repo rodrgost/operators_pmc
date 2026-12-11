@@ -1,0 +1,48 @@
+:root {
+  --color-background: #191D1C;
+  --color-surface: #252B28;
+  --color-border: #3B453D;
+  --color-primary: #A8B58A;
+  --color-highlight: #C4A477;
+  --color-text: #E9EBE5;
+  --color-text-muted: #B7BFB4;
+  --color-surface-raised: #303832;
+  --color-control-border: #778479;
+  --color-primary-hover: #BBC8A0;
+  --color-info: #accdf1;
+  --color-warning: #edc18a;
+  --color-danger: #f0b0a4;
+
+  --ui-font: "Barlow Semi Condensed", Roboto, system-ui, sans-serif;
+  --ui-numeric-font: "Barlow Condensed", var(--ui-font);
+  --text-title: 1.75rem;
+  --text-section: 1.25rem;
+  --text-subtitle: 1.0625rem;
+  --text-value: 1.5rem;
+  --text-body: .9375rem;
+  --text-caption: .8125rem;
+  --weight-emphasis: 650;
+  --line-heading: 1.3;
+  --line-body: 1.5;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --control-touch-size: 48px;
+  --radius-panel: 0;
+  --radius-control: 0;
+  --shadow-dialog: 0 20px 48px rgb(0 0 0 / 50%);
+  --shadow-dock: 0 -14px 40px #0006;
+
+  --command-bg: var(--color-background);
+  --command-surface: var(--color-surface);
+  --command-raised: var(--color-surface-raised);
+  --command-line: var(--color-border);
+  --command-accent: var(--color-primary);
+  --command-info: var(--color-info);
+  --command-warning: var(--color-warning);
+  --command-danger: var(--color-danger);
+}
