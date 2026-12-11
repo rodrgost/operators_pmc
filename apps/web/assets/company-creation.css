@@ -1,0 +1,81 @@
+.campaign-home {
+  background: var(--color-background);
+}
+
+.campaign-home .home-header,
+.home-create .difficulty-details,
+.home-create .difficulty-details dl > div {
+  border-color: var(--color-border);
+}
+
+.campaign-home :is(.home-header, .home-logo span, .home-private, .eyebrow),
+.home-create :is(p, small, dt) {
+  color: var(--color-text-muted);
+}
+
+.campaign-home :is(.home-intro h1, .home-create h2) {
+  line-height: var(--line-heading);
+}
+
+.home-create {
+  background: var(--color-surface);
+  border-color: var(--color-border);
+  border-radius: var(--radius-panel);
+}
+
+.home-create :is(label, legend, strong, summary) {
+  color: var(--color-text);
+}
+
+.home-create :is(input:not([type="radio"]), select) {
+  min-height: var(--control-touch-size);
+  padding: var(--space-3);
+  color: var(--color-text);
+  background: var(--color-background);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-control);
+  font-size: var(--text-subtitle);
+}
+
+.home-create input::placeholder {
+  color: var(--color-text-muted);
+}
+
+.home-create :is(input, select, summary, button):focus-visible,
+.home-intro > .primary:focus-visible {
+  outline-color: var(--color-primary);
+}
+
+.home-create form {
+  gap: var(--space-4);
+}
+
+.home-create :is(.primary, summary),
+.home-intro > .primary {
+  min-height: var(--control-touch-size);
+}
+
+.home-create .difficulty-choice {
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--color-background);
+  border-color: var(--color-control-border);
+  border-radius: var(--radius-control);
+}
+
+.home-create .difficulty-choice.selected {
+  background: var(--color-surface-raised);
+  border-color: var(--color-primary);
+}
+
+.home-create .difficulty-choice input {
+  accent-color: var(--color-primary);
+}
+
+.home-create .difficulty-choice small {
+  line-height: var(--line-body);
+}
+
+.home-create .difficulty-permanent {
+  color: var(--color-highlight);
+}
