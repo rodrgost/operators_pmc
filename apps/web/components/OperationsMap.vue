@@ -1,102 +1,105 @@
 <script setup lang="ts">
-import {mapCountries,politicalMap} from '../utils/operationsMap'
+import {mapCountries,politicalMap,mapBoundsToPixels,mapPointToPixels} from '../utils/operationsMap'
+import type {CommandMapCounts} from '../utils/commandMapSummary'
 
-const props=defineProps<{countries:{id:string;name:string}[];selectedCountryId?:string;disabled?:boolean}>()
-const emit=defineEmits<{select:[countryId:string]}>()
-const titleId=useId()
+const props=defineProps<{countries:{id:string;name:string}[];selectedCountryId?:string;disabled?:boolean;counts?:Record<string,CommandMapCounts>;expanded?:boolean}>()
+const emit=defineEmits<{select:[countryId:string];'update:expanded':[expanded:boolean]}>()
+const titleId=useId(),helpId=useId()
+const viewport=ref<HTMLElement|null>(null),expandButton=ref<HTMLButtonElement|null>(null)
+const camera=useOperationsMapViewport(viewport,{disabled:()=>!!props.disabled,selectedCountryId:()=>props.selectedCountryId,select:selectCountry})
 const viewBox=`0 0 ${politicalMap.width} ${politicalMap.height}`
-function selectCountry(id:string){if(!props.disabled)emit('select',id)}
 const mappedCountries=computed(()=>{
  const names=new Map(props.countries.map(({id,name})=>[id,name]))
- return mapCountries.filter(({id})=>names.has(id)).map(country=>({...country,name:names.get(country.id)}))
+ return mapCountries.filter(({id})=>names.has(id)).map(country=>({...country,name:names.get(country.id),areas:country.hitAreas.map(mapBoundsToPixels),anchor:mapPointToPixels(country.markerAnchor)}))
 })
+function selectCountry(id:string){
+ if(props.disabled||!props.countries.some(country=>country.id===id))return
+ camera.focusCountry(id);emit('select',id)
+}
+function globalView(){if(!props.disabled){camera.globalView();emit('select','')}}
+function accessibleClick(event:MouseEvent,id:string){if(event.detail===0)selectCountry(id)}
+function countLabel(id:string){
+ const counts=props.counts?.[id]
+ return counts?`${counts.available} contratos disponíveis, ${counts.operations} operações, ${counts.preparations} preparações`:''
+}
+function setExpanded(expanded:boolean){
+ camera.cancel();emit('update:expanded',expanded)
+ nextTick(()=>expandButton.value?.focus({preventScroll:true}))
+}
+function keyboard(event:KeyboardEvent){
+ if(props.disabled)return
+ if(event.key==='+'||event.key==='='){event.preventDefault();camera.zoomBy(1.4)}
+ else if(event.key==='-'){event.preventDefault();camera.zoomBy(1/1.4)}
+ else if(event.key==='Home'){event.preventDefault();globalView()}
+ else if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)){
+  event.preventDefault();camera.panBy(event.key==='ArrowLeft'?40:event.key==='ArrowRight'?-40:0,event.key==='ArrowUp'?40:event.key==='ArrowDown'?-40:0)
+ }
+}
 </script>
 
 <template>
- <figure class="operations-map" :aria-labelledby="titleId">
-  <figcaption class="map-caption">
-   <h2 :id="titleId">Mapa de operações</h2>
-   <a :href="politicalMap.src" target="_blank" rel="noopener" aria-label="Ampliar mapa">
-    <GameIcon name="expand" />
-    <span>Ampliar mapa</span>
-   </a>
-  </figcaption>
-  <div class="map-artwork">
-   <img :src="politicalMap.src" :width="politicalMap.width" :height="politicalMap.height" alt="Mapa político de Asterra">
-   <svg class="map-interaction" :viewBox="viewBox" role="group" aria-label="Selecionar país no mapa">
-    <g v-for="country in mappedCountries" :key="country.id" class="map-country" role="button" :tabindex="disabled?-1:0"
-     :aria-label="country.name" :aria-pressed="selectedCountryId===country.id" :aria-disabled="disabled||undefined"
-     @click="selectCountry(country.id)" @keydown.enter.prevent="selectCountry(country.id)"
-     @keydown.space.prevent @keyup.space.prevent="selectCountry(country.id)">
-     <path :d="country.territory" class="country-territory" aria-hidden="true" />
-     <rect :x="country.x-94" :y="country.y-60" width="188" height="120" fill="transparent" aria-hidden="true" />
-     <rect :x="country.x-country.labelWidth/2" :y="country.y-23" :width="country.labelWidth" height="46" class="country-indicator" aria-hidden="true" />
-     <text :x="country.x" :y="country.y" class="country-label" aria-hidden="true">{{country.label}}</text>
-    </g>
-   </svg>
+ <figure class="operations-map" :class="{'operations-map--expanded':expanded}" :aria-labelledby="titleId" @keydown.esc.stop.prevent="expanded?setExpanded(false):globalView()">
+  <figcaption :id="titleId" class="sr-only">Mapa de operações</figcaption>
+  <div ref="viewport" class="map-viewport" :class="{'map-viewport--dragging':camera.dragging.value,'map-viewport--animated':camera.animated.value}"
+   tabindex="0" role="group" aria-label="Mapa interativo" :aria-describedby="helpId" :aria-disabled="disabled||undefined"
+   @keydown="keyboard" @pointerdown="camera.pointerDown" @pointermove="camera.pointerMove" @pointerup="camera.pointerUp"
+   @pointercancel="camera.cancel" @lostpointercapture="camera.lostCapture" @wheel="camera.wheel">
+   <div class="map-canvas" :style="{width:politicalMap.width+'px',height:politicalMap.height+'px',transform:camera.transform.value}">
+    <img :src="politicalMap.src" :width="politicalMap.width" :height="politicalMap.height" alt="Mapa político de Asterra" draggable="false">
+    <svg class="map-interaction" :viewBox="viewBox" role="group" aria-label="Países jogáveis">
+     <g v-for="country in mappedCountries" :key="country.id" class="map-country" role="button" :tabindex="disabled?-1:0"
+      :aria-label="[country.name,countLabel(country.id)].filter(Boolean).join(' · ')" :aria-pressed="selectedCountryId===country.id" :aria-disabled="disabled||undefined"
+      @click="accessibleClick($event,country.id)" @keydown.enter.stop.prevent="selectCountry(country.id)"
+      @keydown.space.stop.prevent @keyup.space.stop.prevent="selectCountry(country.id)">
+      <rect v-for="(area,index) in country.areas" :key="index" v-bind="area" class="country-hit-area" aria-hidden="true" />
+      <g v-if="counts?.[country.id]&&(counts[country.id].available||counts[country.id].operations)" class="country-marker"
+       :transform="`translate(${country.anchor.x} ${country.anchor.y}) scale(${1/camera.camera.value.scale})`" aria-hidden="true">
+       <g v-if="counts[country.id].available" :transform="counts[country.id].operations?'translate(-13 0)':undefined">
+        <circle r="10" class="contract-count" /><text y="1">{{counts[country.id].available}}</text>
+       </g>
+       <g v-if="counts[country.id].operations" :transform="counts[country.id].available?'translate(13 0)':undefined">
+        <circle r="10" class="operation-count" /><text y="1">{{counts[country.id].operations}}</text>
+       </g>
+      </g>
+     </g>
+    </svg>
+   </div>
+   <button ref="expandButton" type="button" class="map-float map-expand" :aria-label="expanded?'Reduzir mapa':'Expandir mapa'" :aria-expanded="!!expanded" :disabled="disabled" @click="setExpanded(!expanded)"><GameIcon name="expand" /></button>
+   <button v-if="selectedCountryId||camera.zoom.value>1.01" type="button" class="map-float map-global" :disabled="disabled" @click="globalView">Visão global</button>
+   <div v-if="expanded" class="map-zoom-controls">
+    <button type="button" class="map-float" aria-label="Aproximar mapa" :disabled="disabled||camera.zoom.value>=7.999" @click="camera.zoomBy(1.4)">+</button>
+    <button type="button" class="map-float" aria-label="Afastar mapa" :disabled="disabled||camera.zoom.value<=1.001" @click="camera.zoomBy(1/1.4)">−</button>
+   </div>
   </div>
+  <p :id="helpId" class="sr-only">Toque em um país para consultar o resumo. Arraste para mover e use pinça para aproximar. Contadores amarelos: contratos disponíveis; verdes: operações em curso. Teclado: Enter para selecionar, mais e menos para zoom, setas para mover, Home para visão global e Escape para reduzir.</p>
+  <span class="sr-only" role="status">{{selectedCountryId?countries.find(country=>country.id===selectedCountryId)?.name:'Visão global'}}</span>
  </figure>
 </template>
 
 <style scoped>
-.operations-map{
- position:relative;
- container-type:inline-size;
- min-width:0;
- margin:0;
- border:1px solid var(--command-line);
- background:#052130;
-}
-.map-caption{
- position:absolute;
- inset:0 0 auto;
- z-index:1;
- display:flex;
- align-items:flex-start;
- justify-content:space-between;
- pointer-events:none;
-}
-.map-caption h2{
- margin:0;
- padding:8px 28px 8px var(--space-3);
- background:#3d4437f2;
- color:#fff9ed;
- clip-path:polygon(0 0,100% 0,calc(100% - 20px) 100%,0 100%);
- font-size:var(--text-section);
- line-height:1.2;
-}
-.map-caption a{
- display:inline-flex;
- align-items:center;
- justify-content:center;
- gap:6px;
- min-width:48px;
- min-height:48px;
- padding:0 var(--space-2);
- background:#061923e8;
- color:var(--command-accent);
- font-size:var(--text-body);
- pointer-events:auto;
-}
-.map-caption a:focus-visible{outline-offset:-3px}
-.map-caption .game-icon{width:18px;height:18px}
-.map-artwork{position:relative}
-.map-artwork img{display:block;width:100%;height:auto}
+.operations-map{min-width:0;min-height:0;margin:0;background:#052130;overflow:hidden}
+.map-viewport{position:relative;isolation:isolate;overflow:hidden;width:100%;aspect-ratio:4/3;max-height:56dvh;touch-action:none;user-select:none;cursor:grab;background:#052130}
+.map-viewport--dragging{cursor:grabbing}
+.map-viewport:focus-visible{outline:2px solid var(--command-info);outline-offset:-3px}
+.map-canvas{position:absolute;top:0;left:0;transform-origin:0 0;will-change:transform}
+.map-viewport--animated .map-canvas{transition:transform 180ms ease-out}
+.map-canvas img{display:block;width:100%;height:100%;max-width:none;pointer-events:none}
 .map-interaction{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-.map-country{cursor:pointer;outline:none;pointer-events:auto}
-.map-country[aria-disabled=true]{cursor:not-allowed}
-.country-territory{fill:transparent}
-.country-indicator{fill:transparent;stroke:transparent;stroke-width:2;vector-effect:non-scaling-stroke;pointer-events:none}
-.map-country[aria-pressed=true] .country-indicator{stroke:#fff2c7}
-.map-country:focus-visible .country-indicator{stroke:#fff9e8;stroke-dasharray:3 3}
-@media(hover:hover){.map-country:hover .country-territory{fill:#f5f0d52b}}
-.country-label{display:none;pointer-events:none;fill:#fff9ed;text-anchor:middle;dominant-baseline:central;font-weight:700}
-@container (max-width:600px){
- .map-caption h2{padding-block:5px;font-size:var(--text-body)}
- .map-caption a span{display:none}
-}
-@media(max-width:600px){
- .country-indicator{fill:#051f2d;stroke-width:1;transform-box:fill-box;transform-origin:center;transform:scale(1.45,1.35)}
- .country-label{display:block;font-size:46px}
-}
+.map-country{outline:none}
+.country-hit-area{fill:transparent;pointer-events:all}
+.map-country:focus-visible .country-hit-area{stroke:#fff9e8;stroke-width:2;stroke-dasharray:4 3;vector-effect:non-scaling-stroke}
+.country-marker{pointer-events:none}
+.contract-count{fill:#0a2531;stroke:#e0bd78;stroke-width:1.5}
+.operation-count{fill:#0a2531;stroke:#63cab4;stroke-width:1.5}
+.country-marker text{font-size:12px;font-weight:700;text-anchor:middle;dominant-baseline:central;fill:#fff9ed}
+.map-float{display:inline-flex;align-items:center;justify-content:center;min-width:48px;min-height:48px;margin:0;padding:8px;border:0;border-radius:0;background:#061f2ce0;color:#f3f3f3;font:inherit;cursor:pointer}
+.map-expand{position:absolute;right:8px;top:8px}
+.map-expand .game-icon{width:18px;height:18px}
+.map-global{position:absolute;bottom:8px;left:8px;font-size:var(--text-body)}
+.map-zoom-controls{position:absolute;right:8px;bottom:8px;display:flex;gap:4px}
+.map-zoom-controls button{font-size:1.5rem}
+.operations-map--expanded{height:100%}
+.operations-map--expanded .map-viewport{height:100%;aspect-ratio:auto;max-height:none}
+button:disabled{opacity:.5;cursor:default}
+@media(prefers-reduced-motion:reduce){.map-viewport--animated .map-canvas{transition:none}}
 </style>
