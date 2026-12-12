@@ -7,14 +7,14 @@ async function fixture(seed='quality-336'){
  const s=setup(),g=(await s.call('/games',{requestId:'create',name:'Quality PMC',seed})).data,path='/games/'+g.id;
  async function state(){return (await s.call(path)).data}async function action(url:string,id:string,extra:any={}){return s.call(path+url,{requestId:id,expectedVersion:(await state()).stateVersion,...extra})}return {...s,g,path,state,action};
 }
-it('salário, sede e mercado fecham no dia 28 da campanha diária',async()=>{
+it('salário e sede fecham no dia 28; contratos comerciais renovam semanalmente',async()=>{
  const s=await fixture();
  try{
   await s.call(s.path+'/logistics');
   const {candidates}= (await s.call(s.path+'/personnel')).data;
   await s.action('/recruitment/hire','salary',{candidateId:candidates[0].id});
   const market=(await s.call(s.path+'/contracts')).data;
-  expect(market.every((offer:any)=>offer.expiresTurn===28)).toBe(true);
+  expect(market.every((offer:any)=>offer.expiresTurn===7)).toBe(true);
   const center=(await s.call(s.path+'/command-center')).data;
   expect(center.advanceForecasts[6]).toMatchObject({throughTurn:7,salaryCents:0,headquartersCents:0});
   expect(center.advanceForecasts[27]).toMatchObject({throughTurn:28,salaryCents:candidates[0].salaryCents,headquartersCents:60000});

@@ -1,5 +1,6 @@
 import {campaignDateTime,campaignDayOffset,campaignDuration,campaignTimeAt} from '../../../packages/rules/campaign-time.ts'
 import {rules} from '../../../packages/rules/index.ts'
+import operationsConfig from '../../../packages/rules/operations.json' with {type:'json'}
 
 type CampaignClock = {date:string;currentTurn:number;dailyFromTurn?:number}
 
@@ -61,4 +62,8 @@ export function formatCampaignReport(description:string|undefined) {
 
 export function nextCampaignMonth(turn:number) {
  return (Math.floor(turn/rules.turnsPerMonth)+1)*rules.turnsPerMonth
+}
+
+export function nextCommercialContractRefresh(turn:number) {
+ return (Math.floor(turn/operationsConfig.contractRefreshTurns)+1)*operationsConfig.contractRefreshTurns
 }

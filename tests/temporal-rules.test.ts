@@ -42,7 +42,7 @@ it('renovação, aceite e cancelamento são imediatos, sem custo de tempo, e ret
   expect(accepted.data).toMatchObject({action:'accept',currentTurn:4});
   expect((await s.call(s.path+'/contracts/'+s.contract.id+'/accept',acceptBody)).data).toEqual(accepted.data);
   const view=(await s.call(s.path+'/contracts/'+s.contract.id)).data;
-  expect(view).toMatchObject({status:'accepted',acceptedTurn:4,mobilizationDueTurn:12,expiresTurn:28});
+  expect(view).toMatchObject({status:'accepted',acceptedTurn:4,mobilizationDueTurn:12,expiresTurn:7});
   expect((await s.action('/contracts/'+s.contract.id+'/cancel','cancel')).data.action).toBe('cancel');
   expect((await s.state()).currentTurn).toBe(before.currentTurn);expect((await s.state()).cashCents).toBe(before.cashCents);
   expect((await s.call(s.path+'/orders')).data.orders).toHaveLength(0);
@@ -50,8 +50,8 @@ it('renovação, aceite e cancelamento são imediatos, sem custo de tempo, e ret
 });
 it('aceite no último período tem prazo próprio, permite iniciar após vencer a oferta e expira se não mobilizar',async()=>{
  const s=await fixture();try{
-  await s.pass('to-27',23);await s.action('/contracts/'+s.contract.id+'/accept','accept');
-  await s.pass('to-28');expect((await s.call(s.path+'/contracts/'+s.contract.id)).data).toMatchObject({status:'accepted',expiresTurn:28,mobilizationDueTurn:35});
+  await s.pass('to-6',2);await s.action('/contracts/'+s.contract.id+'/accept','accept');
+  await s.pass('to-7');expect((await s.call(s.path+'/contracts/'+s.contract.id)).data).toMatchObject({status:'accepted',expiresTurn:7,mobilizationDueTurn:14});
   expect((await s.call(s.path+'/contracts/'+s.contract.id+'/plan',s.plan)).status).toBe(200);
   await s.pass('deadline',7);expect((await s.call(s.path+'/contracts/'+s.contract.id)).data.status).toBe('expired');
  }finally{s.db.close()}
@@ -213,7 +213,7 @@ it('previsão de treino considera melhoria prevista durante a sessão e preserva
 });
 it('contrato aceito em save antigo mantém prazo anterior e previsão inválida não altera campanha',async()=>{
  const s=await fixture();try{
-  s.db.prepare("UPDATE online_contracts SET status='accepted' WHERE id=?").run(s.contract.id);
+  s.db.prepare("UPDATE online_contracts SET status='accepted',expires_turn=28 WHERE id=?").run(s.contract.id);
   expect((await s.call(s.path+'/contracts/'+s.contract.id)).data.mobilizationDueTurn).toBe(28);
   await s.action('/equipment/purchases','extra',{catalogId:'combat-1',quantity:1});
   s.db.prepare('UPDATE online_games SET cash_cents=1').run();const before=s.db.prepare('SELECT * FROM online_games').get();
