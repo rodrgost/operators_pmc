@@ -422,9 +422,10 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
    <h2 id="personnel-candidates">Candidatos · {{candidates.length}}</h2>
    <button v-if="comparison.length" type="button" class="secondary action-block" @click="comparisonOpen=true">Comparar ({{comparison.length}})</button>
   </div>
+  <p v-if="data.nextRecruitmentTurn!=null" class="empty">Próxima renovação: {{dateAt(data.nextRecruitmentTurn,true)}} · em {{data.nextRecruitmentTurn-data.currentTurn}} dia(s)</p>
   <FocusDialog v-if="comparisonOpen&&comparison.length" title="Comparar operadores" @close="comparisonOpen=false"><section class="panel candidate-comparison" aria-label="Comparação de operadores"><div class="panel-heading"><h3>Comparar operadores</h3><button class="secondary" @click="comparisonIds=[];comparisonOpen=false">Limpar</button></div><p v-if="comparison.length===1">Selecione mais um candidato para comparar lado a lado.</p><div class="comparison-row comparison-heading"><span>Perfil</span><strong v-for="c in comparison" :key="c.id">{{c.name}}<small>{{specs[c.specialization]}} · nível {{c.level}}</small></strong></div><div class="comparison-row"><span>Salário / mês</span><strong v-for="c in comparison" :key="c.id">{{money(c.salaryCents)}}</strong></div><div class="comparison-row"><span>Bônus inicial</span><strong v-for="c in comparison" :key="c.id">{{money(c.signingBonusCents)}}</strong></div><div v-for="(label,key) in labels" :key="key" class="comparison-row"><span>{{label}}</span><strong v-for="c in comparison" :key="c.id">{{c.attributes[key]}}</strong></div></section></FocusDialog>
   <p v-if="data.candidates.length&&!candidates.length" class="empty">Nenhum candidato encontrado. <button type="button" class="secondary action-block" @click="search='';specialty=''">Limpar filtros</button></p>
-  <p v-if="!data.candidates.length" class="empty">O mercado renova no próximo fechamento mensal.</p>
+  <p v-if="!data.candidates.length" class="empty">O mercado renova no primeiro dia do próximo mês.</p>
   <div class="dossier-list">
    <article v-for="c in candidates" :key="c.id" data-action-card :id="'personnel-c-'+c.id" :aria-label="c.name" tabindex="-1"
     class="operator-card operator-dossier" :data-operator-level="Math.min(c.level,maximumOperatorLevel)">

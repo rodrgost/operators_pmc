@@ -1,3 +1,4 @@
+import {recruitmentCycleOffset} from '../packages/engine/personnel.ts';
 import {rules} from '../packages/rules/index.ts';
 import type {Database} from './persistence.ts';
 import {contractBoardFilter} from './operations.ts';
@@ -17,8 +18,8 @@ export async function navigationNews(db:Database,id:string){
   UNION ALL
   SELECT 'operations.history:'||id,ended_turn+1 FROM missions WHERE ended_turn IS NOT NULL
   UNION ALL
-  SELECT 'operators.recruitment:'||r.id,r.week*${rules.turnsPerMonth}+1 FROM online_recruitment r JOIN campaign g ON g.id=r.game_id
-   WHERE r.hired=0 AND r.week=g.current_turn/${rules.turnsPerMonth}
+  SELECT 'operators.recruitment:'||r.id,CASE WHEN r.week>=${recruitmentCycleOffset} THEN r.week-${recruitmentCycleOffset}+1 ELSE r.week*${rules.turnsPerMonth}+1 END FROM online_recruitment r JOIN campaign g ON g.id=r.game_id
+   WHERE r.hired=0 AND r.week=(SELECT MAX(week) FROM online_recruitment WHERE game_id=g.id)
   UNION ALL
   SELECT CASE WHEN r.target_type='region' THEN 'world.regions.' ELSE 'contracts.' END
    ||r.target_id||'.intelligence:'||r.topic,MAX(r.collected_turn)+1
