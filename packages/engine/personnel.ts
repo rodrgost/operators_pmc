@@ -1,3 +1,4 @@
+import {campaignTimeAt} from '../rules/campaign-time.ts';
 import {operatorIdentity,uniqueOperatorName,operatorAppearance} from './content.ts';
 import balance from '../rules/personnel.json' with { type:'json' };
 import operationsRules from '../rules/operations.json' with { type:'json' };
@@ -30,13 +31,28 @@ export function uniqueCandidateNames(candidates:any[],operators:any[]=[]){
   return name===profile.name?candidate:{...candidate,profile_json:JSON.stringify({...profile,name,...operatorAppearance(name,profile.specialization)})};
  });
 }
+export const recruitmentCycleOffset=1_000_000_000;
+export function recruitmentMonth(date:Date){return date.getUTCFullYear()*12+date.getUTCMonth();}
+export function nextRecruitmentTurn(startDate:string,turn:number,dailyFromTurn=0){
+ const current=recruitmentMonth(campaignTimeAt(startDate,0,turn,dailyFromTurn));
+ let next=turn+1;
+ while(recruitmentMonth(campaignTimeAt(startDate,0,next,dailyFromTurn))===current)next++;
+ return next;
+}
 export async function market(seed:string,week:number,reputation:number,digest:Digest,operators:any[]=[]){
  const traits=['disciplined','cautious','impulsive','resilient','loyal','ambitious'];
- const candidates=await Promise.all(Array.from({length:balance.candidatesPerWeek},async(_,i)=>{
-  const hash=await digest([seed,balance.version,week,'recruitment',i]);
+ const count=Math.max(balance.candidatesPerCycle,specializations.length);
+ const hashes=await Promise.all(Array.from({length:count},(_,i)=>digest([seed,balance.version,week,'recruitment',i])));
+ const choices=hashes.map(hash=>specializations[parseInt(hash.slice(4,8),16)%specializations.length]);
+ for(const missing of specializations.filter(s=>!choices.includes(s))){
+  let replace=choices.length-1;
+  while(choices.filter(x=>x===choices[replace]).length<=1)replace--;
+  choices[replace]=missing;
+ }
+ const candidates=await Promise.all(hashes.map(async(hash,i)=>{
   const n=(offset:number,max:number)=>parseInt(hash.slice(offset,offset+4),16)%max;
   const level=1+n(0,Math.min(maximumCandidateLevel,balance.salaryBands.length,2+Math.floor(reputation/15)));
-  const specialization=specializations[n(4,specializations.length)];
+  const specialization=choices[i];
   const [primary,secondary]=specializationAttributes[specialization];
   const {levelOneBase,spread,primaryBonus,secondaryBonus}=balance.recruitmentAttributes;
   const base=levelOneBase+(level-1)*operationsRules.levelAttributeGain;
@@ -116,7 +132,7 @@ export function squadProjection(p:Personnel,s:any,turn:number,activities:any[]=[
  return {id:s.id,name:s.name,specialization:s.specialization,leaderId:s.leader_id,deputyId:s.deputy_id,effectiveLeaderId:leader,memberIds:ids,directives:JSON.parse(s.directives_json),familiarity:scores.length?Math.round(scores.reduce((a,b)=>a+b,0)/scores.length):0,missionReady:ids.length>=balance.squadMin&&!!missionLeader&&ids.every(missionApt),missionLeaderId:missionLeader,ready:ids.length>=balance.squadMin&&!!leader&&ids.every(apt)};
 }
 export function canonical(p:Personnel){return Object.fromEntries(Object.entries(p).map(([key,rows])=>[key,[...rows].sort((a:any,b:any)=>JSON.stringify(a).localeCompare(JSON.stringify(b),'en'))]));}
-export async function personnelTurn(original:Personnel,turn:number,cash:number,seed:string,reputation:number,digest:Digest,managedIds:string[]=[],routine=baseRoutine(original,turn)){
+export async function personnelTurn(original:Personnel,turn:number,cash:number,seed:string,reputation:number,digest:Digest,managedIds:string[]=[],routine=baseRoutine(original,turn),startDate:string=rules.startDate,dailyFromTurn=0){
  const p:Personnel=structuredClone(original),ledger:any[]=[],events:any[]=[],history:any[]=[];
  const add=(type:string,title:string,description:string,important=false)=>{events.push({type,title,description,important});};
  const record=(id:string,type:string,title:string,data:any)=>history.push({id,turn,event_type:type,title,data_json:JSON.stringify(data)});
@@ -158,6 +174,6 @@ export async function personnelTurn(original:Personnel,turn:number,cash:number,s
  for(const ids of routine.training)gainFamiliarity(p,ids,balance.routineFamiliarityGain);
  if(ended.length)add('activity_completed','Atividades concluídas',ended.length+' operador(es) concluíram atividades.');
  p.reservations=p.reservations.filter(r=>!ended.includes(r));
- if(turn%rules.turnsPerMonth===0){p.candidates=await market(seed,turn/rules.turnsPerMonth,reputation,digest,p.operators);add('recruitment_refreshed','Mercado renovado','Novos candidatos disponíveis para contratação.');}
+ if(recruitmentMonth(campaignTimeAt(startDate,0,turn,dailyFromTurn))!==recruitmentMonth(campaignTimeAt(startDate,0,turn-1,dailyFromTurn))){p.candidates=await market(seed,recruitmentCycleOffset+turn,reputation,digest,p.operators);add('recruitment_refreshed','Mercado renovado','Novos candidatos disponíveis para contratação.');}
  return {personnel:p,cash,ledger,events,history,status:p.contracts.some(c=>c.arrears_cents>0)?'financial_crisis' as const:'active' as const};
 }

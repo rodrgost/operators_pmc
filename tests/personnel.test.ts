@@ -56,7 +56,7 @@ it('pessoal: mercado determinístico, contratação idempotente e projeção sem
   expect((await a.call(a.path+'/personnel',undefined,'intruder')).status).toBe(404);
  }finally{a.db.close();b.db.close()}
 });
-it('pessoal: salários reconciliam ledger, vínculo permanece ativo e mercado expira em 28',async()=>{
+it('pessoal: salários reconciliam ledger, vínculo permanece ativo e mercado expira na virada do mês',async()=>{
  const s=await campaign();try{
   const old=await view(s);const hired=await hire(s);expect(hired.status).toBe(201);
   const initial=(await view(s)).operators[0],salary=initial.employment.salary_cents;
@@ -207,5 +207,17 @@ it('pessoal: rotas de membros mantêm histórico e retry idempotente',async()=>{
   expect((await s.call(s.path+'/squads/'+team.squadId+'/members/'+operatorId,remove,'owner','DELETE')).status).toBe(200);
   const history=(await s.call(s.path+'/squads/'+team.squadId+'/history')).data;
   expect(history).toHaveLength(1);expect(history[0].leftTurn).toBe(0);
+ }finally{s.db.close()}
+});
+
+it('recrutamento: cinco especializações e renovação no primeiro dia do mês',async()=>{
+ const s=await campaign();try{
+  const initial=await view(s);
+  const coverage=(p:any)=>expect(new Set(p.candidates.map((c:any)=>c.specialization))).toEqual(new Set(['recon','assault','medic','technical','leader']));
+  coverage(initial);expect(initial.nextRecruitmentTurn).toBe(26);
+  await advance(s,25,'before-month');expect((await view(s)).candidates).toEqual(initial.candidates);
+  await advance(s,1,'new-month');const renewed=await view(s);coverage(renewed);expect(renewed.candidates).toHaveLength(6);expect(renewed.nextRecruitmentTurn).toBe(54);
+  expect(renewed.candidates.some((c:any)=>initial.candidates.some((old:any)=>old.id===c.id))).toBe(false);
+  await advance(s,2,'old-boundary');expect((await view(s)).candidates).toEqual(renewed.candidates);
  }finally{s.db.close()}
 });

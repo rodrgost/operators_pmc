@@ -87,7 +87,7 @@ async function advance(db:Database,owner:string,id:string,command:any,resume=fal
      if(refunds.length)logisticsEvents.push({type:'logistics_kits_retired',title:'Kits Logísticos reembolsados',description:refunds.length+' kit(s) retirado(s) do estoque. Consulte o extrato.',important:false});
     }
     const managed=logistics?facilityTurn(logistics,turnPersonnel,next.state.turn):[];
-    effects=await personnelTurn(turnPersonnel,next.state.turn,next.state.cashCents,g.seed,next.state.reputation,digest,managed,routine);
+    effects=await personnelTurn(turnPersonnel,next.state.turn,next.state.cashCents,g.seed,next.state.reputation,digest,managed,routine,g.startDate,g.dailyFromTurn);
     next.state.cashCents=effects.cash;
     if(logistics){
      const finance=facilitiesFinance(logistics,next.state.turn,next.state.cashCents);
