@@ -1,29 +1,39 @@
-export const politicalMap = {
-  src: '/images/asterra-political-map.png',
-  width: 1452,
-  height: 697,
+/** All geometry uses percentages of the complete image, never viewport pixels. */
+export type MapPoint = {x:number;y:number}
+export type MapBounds = MapPoint & {width:number;height:number}
+export type MapCountry = {
+ id:string;label:string;hitAreas:MapBounds[];focusBounds:MapBounds;markerAnchor:MapPoint
 }
 
-// Coordinates and territory paths are relative to the cropped image.
-export const mapCountries = [
-  {
-    id: 'arken', label: 'Arken', x: 121, y: 163, labelWidth: 111,
-    territory: 'M37 170l17-13 9-18 27-7 5-18 17-18 19-5 6-18 24-1 16 12 3 15-14 10-5 17-2 22 27 13-9 18-29 9-8 12-26 7-28-10-11-13-29-6z M8 111l20-27 33-8 24-11 13 6-15 17-27 12-7 13-31 15z M-26 154l12-14 22-9 11 5-13 18-26 17z',
-  },
-  {
-    id: 'solmar', label: 'Solmar', x: 598, y: 168, labelWidth: 127,
-    territory: 'M486 150l15-13 3-17 23-8 18 8 8 12 17-8 7-14-11-17 6-20 20 5 10-2 4 12 18-3 22 13 5 10 17 2 4 22 11 17-5 19 10 9 15-9 13-9 5-11 6 5-7 19-10 12-7 20-20 15-15 14-19-14-14-6-12 3-16 19-16-7-13-17-20-4-12 11-12-5 5-17-16-12-11-9-14-6z M603 258l14-4 15 5-3 16-8 2z',
-  },
-  {
-    id: 'valdoria', label: 'Valdoria', x: 1072, y: 117, labelWidth: 150,
-    territory: 'M958 81l28-1 15-12 19 4 17-9 20 9 17-9 13 5 19-12 22 6 17-5 14 3 14-5 13 13-3 15 26 17 3 12-36 3-17 5 12 22-11 9-12-3-20 6-7 14-18 7-23-3-13-11-18 8-13 2-2 21-21 4-16-8-14 6-8-23-13-13-16-3 3-19 10-12-5-13z',
-  },
-  {
-    id: 'karsen', label: 'Karsen', x: 544, y: 547, labelWidth: 172,
-    territory: 'M201 543l18-9 9-14-8-12 6-26 21 5 5-23 17-13 13-4 1 26 14-1 24-16 14-20 6-25 18 1 12 19 14-2 17 15-14 16-18 5 18 17 27-3 10-15 23 14 22 3 15-18-19-19 13-6 26 10 18 21 27 5 19 18 14-8 22 9 28 8 18-6 17-13-1-16 23-12 14 5 13 17-13 15 13 9 33-9 13 20 17-3 5 14 13-5 20 8 17 2 20 8 7 19 15 11 4-17 17 12 2 10 27 1 7-8 18-4 9-14 20 1 8 18-9 18 24 20-15 14-27-14-19 2-17 18-26 6-18-12-12 14-14-9-19 4-20-6-15 9-19 4-11 12-15-1-16 12-11-12-12 2-11 12-12 8-13 15-9-6-19 10-18-7-14 10-12-18-17-6-16 8-10-12-25 7-11-20-10 6-17-9-15 7-14-15-17 4-6-22-21 1-19-14-16-11-18-3-18-9-26 4-6-8-26 10-25-4-24-10-24 3-15 7-17-12z M321 387l17-9 31 3 14 8-13 11-18-3-20 9-12-5z M453 426l15-7 15 10-5 11-17-1z M621 436l14-4 22 9 9 10-25 3-12-6z M874 452l10-16 12 3 9 20-7 15 9 22-9 1-12-16-4-20z',
-  },
-  {
-    id: 'norvik', label: 'Norvik', x: 1181, y: 517, labelWidth: 128,
-    territory: 'M1007 601l7-19 10-8 8-19-1-16 16-7 11-18 7-15 15-6-1-16 7-12-7-15 10 3 23-10 10-12 26-5 15-10 15-12 27 9 12 22 6 9-10 26 23-10 15-21 10-10 18-7 9 17-5 16 18 15 1 20 17 5 15-7 16-4 9-9 23 4 10 16 9 3 2 19-14-9-5-12-22-8-17 15-25 13-16 20-1 16-9 9-19 7-25-2-22 16-22 10-14 19 5 15-12 18 9 18-12 16-19 10-11-10 3-14-14-5-1-15-13-13 1-16-18-11-5-14-17 1-18 8-16-5-16 8-18 8z M1413 527l10 2 12 16-1 9-9 5-11-14z',
-  },
+export const politicalMap = {
+ src:'/images/asterra-political-map-v3.webp',
+ width:1536,
+ height:1152,
+}
+
+// Relative touch areas for the 1536×1152 horizontal map; the eastern countries
+// are separated by X rather than the vertical boundary used by the prior asset.
+export const mapCountries:MapCountry[] = [
+ {id:'arken',label:'Arken',hitAreas:[{x:0,y:20,width:14,height:18}],
+  focusBounds:{x:0,y:19,width:15,height:24},markerAnchor:{x:8.5,y:35.5}},
+ {id:'solmar',label:'Solmar',hitAreas:[{x:33,y:20,width:18,height:25}],
+  focusBounds:{x:32,y:19,width:20,height:27},markerAnchor:{x:41,y:36}},
+ {id:'valdoria',label:'Valdoria',hitAreas:[{x:63,y:17,width:22,height:21}],
+  focusBounds:{x:62,y:16,width:24,height:24},markerAnchor:{x:74,y:30}},
+ {id:'karsen',label:'Karsen',hitAreas:[{x:14,y:55,width:55,height:34}],
+  focusBounds:{x:13,y:54,width:57,height:36},markerAnchor:{x:38,y:79}},
+ {id:'norvik',label:'Norvik',hitAreas:[{x:70,y:58,width:27,height:33}],
+  focusBounds:{x:69,y:57,width:29,height:35},markerAnchor:{x:82,y:75.5}},
 ]
+
+export function mapPointToPixels(point:MapPoint):MapPoint {
+ return {x:point.x*politicalMap.width/100,y:point.y*politicalMap.height/100}
+}
+export function mapBoundsToPixels(bounds:MapBounds):MapBounds {
+ return {...mapPointToPixels(bounds),width:bounds.width*politicalMap.width/100,height:bounds.height*politicalMap.height/100}
+}
+/** Half-open edges make shared boundaries deterministic. Empty space selects nothing. */
+export function mapCountryAt(point:MapPoint):MapCountry|undefined {
+ return mapCountries.find(country=>country.hitAreas.some(area=>
+  point.x>=area.x&&point.x<area.x+area.width&&point.y>=area.y&&point.y<area.y+area.height))
+}
