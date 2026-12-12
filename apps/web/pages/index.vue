@@ -34,7 +34,7 @@ const area=computed(()=>['contracts','operations'].includes(tab.value)?'missions
 const areaItems=[['overview','◈','Comando'],['missions','▤','Missões'],['company','♙','Companhia']]
 const mobileDestinations=[
  {label:'Comando',icon:'antenna',tab:'overview',section:'',scopes:['overview','operations','world']},
- {label:'Equipes',icon:'company',tab:'operators',section:'squads',scopes:['operators']},
+ {label:'Equipes',icon:'company',tab:'operators',section:'',scopes:['operators']},
  {label:'Contratos',icon:'clipboard',tab:'contracts',section:'',scopes:['contracts']},
  {label:'Sede',icon:'headquarters',tab:'infrastructure',section:'headquarters',scopes:['infrastructure']},
 ]
@@ -51,7 +51,7 @@ function navigate(destination:string,section='',kit?:{category:string;catalogId?
   kitNavigation.value=kit??null
  }
  if(next==='operators'){
-  section=section||'roster'
+  section=section||(personnelSummary.value.employed===0?'recruitment':'squads')
   personnelDestination.value={section}
  }
  if(next==='finance'){

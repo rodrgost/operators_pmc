@@ -707,3 +707,23 @@ Os multiplicadores aprovados estão no ADR 0009 e em difficulty.v1.json. Aplicar
 ## Catálogo narrativo content-1
 
 Conteúdo em `packages/rules/content.v1.json`, seleção em `packages/engine/content.ts`. Identidades, títulos, objetivos, briefings e relatos usam uma chave estável e um fluxo separado da aleatoriedade mecânica. Novos contratos persistem a narrativa em intel_json; operadores persistem codinome e versão no perfil. Projeções expõem apenas o briefing público, sem dados reais ocultos de inteligência. Registros anteriores permanecem com seus textos e sem briefing quando não existente. Futuras revisões devem versionar o catálogo para preservar reproduções.
+
+## Recrutamento por reputação — 2026-12-12
+
+Novas ofertas usam a reputação atual da companhia na criação da campanha e na renovação mensal. Probabilidades por candidato, centralizadas em `packages/rules/personnel.json`:
+
+| Reputação | Nível 1 | Nível 2 | Nível 3 |
+|---|---:|---:|---:|
+| 0–19 | 100% | 0% | 0% |
+| 20–39 | 80% | 20% | 0% |
+| 40–59 | 60% | 35% | 5% |
+| 60–79 | 40% | 45% | 15% |
+| 80–100 | 25% | 50% | 25% |
+
+A reputação inicial é 10. Com +2 por sucesso e −2 por falha, os marcos 20, 40, 60 e 80 equivalem aproximadamente a 5, 15, 25 e 35 sucessos líquidos. São parâmetros iniciais de balanceamento, sujeitos à avaliação em partidas reais. O nível 4 continua reservado à evolução de operadores contratados.
+
+Cada lista mensal tem seis candidatos e mantém cobertura das cinco especialidades. As probabilidades são individuais, sem quantidade mínima garantida de cada nível. A chance de pelo menos um nível 3 em seis ofertas é aproximadamente 26% na faixa 40–59, 62% em 60–79 e 82% em 80–100. Isso preserva a importância de desenvolver o efetivo atual; o mercado não substitui automaticamente toda a equipe em cada desbloqueio.
+
+Ofertas persistidas e operadores existentes não são alterados. Uma queda de reputação afeta apenas as próximas ofertas. A renovação continua no primeiro dia do mês, sem antecipação ao cruzar uma faixa. Não há mudança de estrutura de dados nem de compatibilidade da versão de pessoal.
+
+A faixa de pessoal reúne vínculos, custo mensal e, em Candidatos, a indicação curta “Renova em 26d”, com a data completa na descrição do elemento. A entrada principal Equipes abre Candidatos se não houver vínculos ativos e Equipes nos demais casos. Destinos explícitos e abas internas continuam acessíveis.

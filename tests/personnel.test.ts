@@ -1,5 +1,5 @@
 import { it,expect } from 'vitest';
-import { market } from '../packages/engine/personnel.ts';
+import { market,candidateLevel } from '../packages/engine/personnel.ts';
 import { setupImmediate as setup } from './online-helpers.ts';
 async function campaign(onRun?:(sql:string,args:any[])=>void){const s=setup(onRun);const g=(await s.call('/games',{requestId:'create',name:'Personnel PMC',seed:'personnel'})).data;const path='/games/'+g.id;return {...s,g,path};}
 async function view(s:any){return (await s.call(s.path+'/personnel')).data;}
@@ -7,7 +7,7 @@ async function hire(s:any,index=0,weeks=4,requestId='hire-'+index){const p=await
 async function advance(s:any,turns:number,requestId='advance'){const g=(await s.call(s.path)).data;return s.call(s.path+'/advance',{requestId,expectedVersion:g.stateVersion,turns,stopOnImportant:false});}
 it('pessoal: especialidade diferencia atributos e a qualidade principal influencia o salário da faixa',async()=>{
  const recruit=async(level:number,specialty:number,rolls:number[]=[])=>{
-  const parts=[level-1,specialty,...rolls];
+  const parts=[level===2?25:level===3?75:0,specialty,...rolls];
   const [row]=await market('balance',0,100,async()=>parts.map(n=>n.toString(16).padStart(4,'0')).join('').padEnd(64,'0'));
   return {...JSON.parse(row.profile_json),salary:row.salary_cents,bonus:row.bonus_cents};
  };
@@ -220,4 +220,16 @@ it('recrutamento: cinco especializações e renovação no primeiro dia do mês'
   expect(renewed.candidates.some((c:any)=>initial.candidates.some((old:any)=>old.id===c.id))).toBe(false);
   await advance(s,2,'old-boundary');expect((await view(s)).candidates).toEqual(renewed.candidates);
  }finally{s.db.close()}
+});
+
+it('pessoal: faixas de reputação controlam a distribuição e só oferecem nível 1 no início',async()=>{
+ const expected=[[0,100,0,0],[10,100,0,0],[19,100,0,0],[20,80,20,0],[39,80,20,0],[40,60,35,5],[59,60,35,5],[60,40,45,15],[79,40,45,15],[80,25,50,25],[100,25,50,25]];
+ for(const [reputation,...counts] of expected){
+  const levels=Array.from({length:100},(_,roll)=>candidateLevel(reputation,roll));
+  expect([1,2,3].map(level=>levels.filter(value=>value===level).length)).toEqual(counts);
+ }
+ for(const roll of [0,19,20,59,60,79,80,99]){
+  const candidates=await market('initial',0,10,async()=>roll.toString(16).padStart(4,'0').padEnd(64,'0'));
+  expect(candidates.every(candidate=>JSON.parse(candidate.profile_json).level===1)).toBe(true);
+ }
 });

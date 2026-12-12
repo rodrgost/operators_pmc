@@ -1,5 +1,12 @@
 # Changelog
 
+## Não publicado — 2026-12-12
+
+- Compacta a renovação dos candidatos na faixa de vínculos e custo mensal.
+- Abre Candidatos ao entrar em Equipes sem vínculos ativos.
+- Distribui níveis de candidatos por reputação: apenas nível 1 no início; níveis 2 e 3 aparecem gradualmente.
+- Preserva ofertas já persistidas e o nível 4 exclusivo da evolução do efetivo.
+
 ## 0.1.0 — 2026-11-08
 
 - Fundação local TypeScript/Fastify/Nuxt/SQLite.

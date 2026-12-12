@@ -245,7 +245,11 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
  <ActionFeedback :target="feedbackTarget" section="operators" :turn="game.currentTurn" v-model:error="error" v-model:notice="notice" />
  <div v-if="pending&&!busy" class="panel"><p>Há um comando aguardando confirmação. Repetir consulta a mesma solicitação.</p><button class="primary action-block" @click="run(pending.path,pending.body,pending.method)">Repetir comando</button></div>
  <p v-if="data.arrearsCents" class="debit">Em atraso: {{money(data.arrearsCents)}}</p>
- <div v-if="data.capacity!=null" class="personnel-summary"><span>{{data.employed}} / {{data.capacity}} vínculos ativos</span><span>{{money(data.monthlySalaryCents)}} / mês</span></div>
+ <div v-if="data.capacity!=null" class="personnel-summary">
+  <span>{{data.employed}} / {{data.capacity}} vínculos ativos</span>
+  <span>{{money(data.monthlySalaryCents)}} / mês</span>
+  <span v-if="onlyCandidates&&data.nextRecruitmentTurn!=null" :title="'Renovação dos candidatos: '+dateAt(data.nextRecruitmentTurn,true)">Renova em {{formatCampaignInterval(game,data.currentTurn,data.nextRecruitmentTurn).replace(/ dias?/,'d').replace(' semana','sem')}}</span>
+ </div>
  <details v-if="!showingSquads" class="card-list-options">
   <summary>Busca e filtros <small v-if="search.trim()||specialty">Filtros ativos</small></summary>
  <div class="recruitment-toolbar personnel-toolbar">
@@ -422,7 +426,6 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
    <h2 id="personnel-candidates">Candidatos · {{candidates.length}}</h2>
    <button v-if="comparison.length" type="button" class="secondary action-block" @click="comparisonOpen=true">Comparar ({{comparison.length}})</button>
   </div>
-  <p v-if="data.nextRecruitmentTurn!=null" class="empty">Próxima renovação: {{dateAt(data.nextRecruitmentTurn,true)}} · em {{data.nextRecruitmentTurn-data.currentTurn}} dia(s)</p>
   <FocusDialog v-if="comparisonOpen&&comparison.length" title="Comparar operadores" @close="comparisonOpen=false"><section class="panel candidate-comparison" aria-label="Comparação de operadores"><div class="panel-heading"><h3>Comparar operadores</h3><button class="secondary" @click="comparisonIds=[];comparisonOpen=false">Limpar</button></div><p v-if="comparison.length===1">Selecione mais um candidato para comparar lado a lado.</p><div class="comparison-row comparison-heading"><span>Perfil</span><strong v-for="c in comparison" :key="c.id">{{c.name}}<small>{{specs[c.specialization]}} · nível {{c.level}}</small></strong></div><div class="comparison-row"><span>Salário / mês</span><strong v-for="c in comparison" :key="c.id">{{money(c.salaryCents)}}</strong></div><div class="comparison-row"><span>Bônus inicial</span><strong v-for="c in comparison" :key="c.id">{{money(c.signingBonusCents)}}</strong></div><div v-for="(label,key) in labels" :key="key" class="comparison-row"><span>{{label}}</span><strong v-for="c in comparison" :key="c.id">{{c.attributes[key]}}</strong></div></section></FocusDialog>
   <p v-if="data.candidates.length&&!candidates.length" class="empty">Nenhum candidato encontrado. <button type="button" class="secondary action-block" @click="search='';specialty=''">Limpar filtros</button></p>
   <p v-if="!data.candidates.length" class="empty">O mercado renova no primeiro dia do próximo mês.</p>
@@ -487,6 +490,8 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 </div>
 </template>
 <style scoped>
+.personnel-summary{display:flex;flex-wrap:wrap;gap:var(--space-1) var(--space-3);font-size:var(--text-caption)}
+.personnel-summary>span{white-space:nowrap}
 .personnel-summary:has(+ .card-list-options){margin-block-end:var(--space-1)}
 .recruitment-toolbar,.recruitment-meta{display:flex;align-items:center;gap:var(--space-2)}
 .recruitment-toolbar input{min-width:0;flex:1;min-height:46px;padding:8px 12px;border:1px solid var(--command-line);border-radius:0;background:var(--command-surface);color:inherit}

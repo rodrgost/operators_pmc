@@ -39,6 +39,17 @@ export function nextRecruitmentTurn(startDate:string,turn:number,dailyFromTurn=0
  while(recruitmentMonth(campaignTimeAt(startDate,0,next,dailyFromTurn))===current)next++;
  return next;
 }
+export function candidateLevel(reputation:number,roll:number){
+ const bands=balance.recruitmentReputationBands;
+ const band=[...bands].reverse().find(b=>reputation>=b.minimumReputation)??bands[0];
+ const weights=band.levelWeights.slice(0,Math.min(maximumCandidateLevel,balance.salaryBands.length));
+ let draw=roll%weights.reduce((total,weight)=>total+weight,0);
+ for(const [index,weight] of weights.entries()){
+  if(draw<weight)return index+1;
+  draw-=weight;
+ }
+ return 1;
+}
 export async function market(seed:string,week:number,reputation:number,digest:Digest,operators:any[]=[]){
  const traits=['disciplined','cautious','impulsive','resilient','loyal','ambitious'];
  const count=Math.max(balance.candidatesPerCycle,specializations.length);
@@ -51,7 +62,7 @@ export async function market(seed:string,week:number,reputation:number,digest:Di
  }
  const candidates=await Promise.all(hashes.map(async(hash,i)=>{
   const n=(offset:number,max:number)=>parseInt(hash.slice(offset,offset+4),16)%max;
-  const level=1+n(0,Math.min(maximumCandidateLevel,balance.salaryBands.length,2+Math.floor(reputation/15)));
+  const level=candidateLevel(reputation,n(0,100));
   const specialization=choices[i];
   const [primary,secondary]=specializationAttributes[specialization];
   const {levelOneBase,spread,primaryBonus,secondaryBonus}=balance.recruitmentAttributes;
