@@ -50,7 +50,7 @@ it('novidades: candidatos e análises aparecem em seus cards, sem bolinha no efe
   expect((await post('/advance','week',{turns:28,stopOnImportant:true})).data).toMatchObject({status:'completed',currentTurn:28});
   const latest=await navigationNews(s.DB,g.id),staff=await people();
   expect(latest['operators.recruitment:'+candidate]).toBeUndefined();
-  expect(latest['operators.recruitment:'+staff.candidates[0].id]).toBe(29);
+  expect(latest['operators.recruitment:'+staff.candidates[0].id]).toBe(27); // renovação em 1/fev (T26), cursor = turno + 1
   expect(staff.operators.length).toBeGreaterThan(0);
   expect(Object.keys(latest).some(key=>key.startsWith('operators.roster:'))).toBe(false);
   expect(latest['contracts.'+contract+'.offer:new']).toBeUndefined();

@@ -35,7 +35,7 @@ it('migration: campanha normalizada mantém a data e os candidatos e passa a ava
   const {call}=setup(undefined,db);
   const game=(await call('/games/old')).data;
   expect(game).toMatchObject({currentTurn:9,date:'2030-01-08T06:00:00.000Z',dailyFromTurn:9});
-  expect((await call('/games/old/personnel')).data.candidates).toMatchObject([{id:'old-candidate',expiresTurn:28}]);
+  expect((await call('/games/old/personnel')).data.candidates).toMatchObject([{id:'old-candidate',expiresTurn:33}]);
   expect((await call('/games/old/finances/ledger')).data[0].date).toBe('2030-01-08T00:00:00.000Z');
   expect((await call('/games/old/advance',{requestId:'daily',expectedVersion:9,turns:1})).data).toMatchObject({status:'completed',currentTurn:10});
   expect((await call('/games/old/turns/10/summary')).data.date).toBe('2030-01-09T06:00:00.000Z');

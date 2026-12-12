@@ -58,3 +58,20 @@ it('sede: ficha usa histórico e restaura a posição da lista ao voltar',async(
  expect(h.sections.value.infrastructure).toBe('headquarters')
  expect(h.scrollContainer.value.scrollTop).toBe(560)
 })
+
+it('Equipes abre candidatos sem vínculos e preserva destinos explícitos',()=>{
+ const page=readFileSync('apps/web/pages/index.vue','utf8')
+ const source=page.slice(page.indexOf('function navigate('),page.indexOf('\nwatch(tab,'))
+ const context:any={agendaContractId:{value:''},agendaFocus:()=>{},lastArea:{value:{}},sectionRoutes:{value:{}},personnelSummary:{value:{employed:0}},personnelDestination:{value:null},tab:{value:'overview'}}
+ runInNewContext(ts.transpileModule(source+';globalThis.navigate=navigate',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,context)
+ context.navigate('operators')
+ expect(context.personnelDestination.value.section).toBe('recruitment')
+ expect(context.sectionRoutes.value.operators).toBe('recruitment')
+ context.navigate('operators','squads')
+ expect(context.personnelDestination.value.section).toBe('squads')
+ context.personnelSummary.value.employed=1
+ context.navigate('operators')
+ expect(context.personnelDestination.value.section).toBe('squads')
+ context.navigate('operators','recruitment')
+ expect(context.personnelDestination.value.section).toBe('recruitment')
+})

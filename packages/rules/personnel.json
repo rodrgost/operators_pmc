@@ -41,5 +41,27 @@
   "minimumHealth": 70,
   "exhaustionFatigue": 80,
   "paidMorale": 2,
-  "paidLoyalty": 1
+  "paidLoyalty": 1,
+  "recruitmentReputationBands": [
+    {
+      "minimumReputation": 0,
+      "levelWeights": [100, 0, 0]
+    },
+    {
+      "minimumReputation": 20,
+      "levelWeights": [80, 20, 0]
+    },
+    {
+      "minimumReputation": 40,
+      "levelWeights": [60, 35, 5]
+    },
+    {
+      "minimumReputation": 60,
+      "levelWeights": [40, 45, 15]
+    },
+    {
+      "minimumReputation": 80,
+      "levelWeights": [25, 50, 25]
+    }
+  ]
 }
