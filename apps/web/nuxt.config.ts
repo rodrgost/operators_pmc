@@ -2,6 +2,7 @@ export default defineNuxtConfig({
   compatibilityDate: '2026-11-08',
   devtools: { enabled: false },
   ssr: false,
+  spaLoadingTemplate: 'spa-loading-template.html',
   css: [
     '@fontsource/barlow-condensed/latin-700.css',
     '@fontsource/barlow-semi-condensed/latin-400.css',
