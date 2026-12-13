@@ -65,11 +65,11 @@ it('online: comando concorrente diferente não toma lote e fechamento mensal nã
 it('online: 336 turnos reproduzem todos os resumos locais e persistem entre chamadas',async()=>{
  const {db,call}=setup();try{
   const {data:g}=await call('/games',{requestId:'c',name:'Long PMC',seed:'asterra'});
-  expect(g.date).toBe('2030-01-06T00:00:00.000Z');
+  expect(g.date).toBe('2030-01-01T00:00:00.000Z');
   let state:State={turn:0,cashCents:10000000,reputation:10,status:'active'};
   for(let week=0;week<12;week++){
    expect((await call(`/games/${g.id}/advance`,{requestId:`w-${week}`,expectedVersion:week*28,turns:28,stopOnImportant:false})).data.status).toBe('completed');
-   expect(new Date((await call(`/games/${g.id}`)).data.date).getUTCDay()).toBe(0);
+   expect((await call(`/games/${g.id}`)).data.date).toBe(new Date(Date.parse(g.date)+(week+1)*28*86_400_000).toISOString());
    for(let i=0;i<28;i++){
     const local=advanceTurn(state,'asterra',g.date);state=local.state;
     expect((await call(`/games/${g.id}/turns/${state.turn}/summary`)).data).toEqual(local.summary);
