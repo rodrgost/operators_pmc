@@ -68,6 +68,7 @@ watch(tab,()=>{
  if(!visited.value.includes(tab.value))visited.value.push(tab.value)
 },{flush:'sync',immediate:true})
 
+const startingApp=ref(true)
 const authState=ref('loading'),setupReady=ref(false)
 const canCreate=computed(()=>authState.value==='signedIn'&&setupReady.value&&registrationCountries.value.some(c=>c.id===registrationCountryId.value)&&difficultyOptions.value.some(d=>d.id===difficulty.value))
 const navigationNews=useNavigationNews()
@@ -255,9 +256,10 @@ async function cancelOrder(orderId:string){
 }
 async function resume(){if(!game.value||busy.value||personnelWorking.value||result.value?.status!=='failed')return;busy.value=true;error.value='';try{const r=await api(`/games/${game.value.id}/advances/${result.value.requestId}/resume`,{method:'POST',body:{expectedVersion:game.value.stateVersion}});result.value=r;if(!await select(game.value.id))return;result.value=r}catch(e:any){error.value=e.data?.message||'Não foi possível retomar.'}finally{busy.value=false}}
 async function home(){if(busy.value||personnelWorking.value)return;busy.value=true;error.value='';try{await load();game.value=null;financeOpen.value=false;agendaFocus?.();agendaOpen.value=false;personnelDestination.value=null;agendaContractId.value='';operationTarget.value=null;missionContext.value=null;visited.value=[];sectionRoutes.value={};tab.value='overview';showCreate.value=false;contractRegion.value='';if(typeof window!=='undefined'){await nextTick();window.scrollTo({top:0,left:0,behavior:'instant'})}}catch{error.value='Não foi possível carregar as companhias. Tente novamente.'}finally{busy.value=false}}
-onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sectionRoutes,financeSection,financeOpen,scrollContainer,select,home,isLocked:()=>busy.value||personnelWorking.value});try{await load();await restoreRoute()}catch{error.value='Não foi possível conectar. Atualize a página para tentar novamente.'}finally{loadingCampaign.value=false}})
+onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sectionRoutes,financeSection,financeOpen,scrollContainer,select,home,isLocked:()=>busy.value||personnelWorking.value});try{await load();await restoreRoute()}catch{error.value='Não foi possível conectar. Atualize a página para tentar novamente.'}finally{loadingCampaign.value=false;startingApp.value=false}})
 </script>
 <template>
+<AppStartup v-if="startingApp" />
 <div v-if="!game" class="campaign-home">
  <header class="home-header"><a class="home-logo" href="/" @click.prevent="home">
   <img src="/favicon.svg?v=shield" width="40" height="40" alt="">
