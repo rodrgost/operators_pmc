@@ -1,7 +1,7 @@
 import config from '../rules/logistics.json' with {type:'json'};
 import operationsConfig from '../rules/operations.json' with {type:'json'};
 import {completeVehicleOrders,startVehicleMaintenance,vehicleMaintenanceCost,vehicleType,type Vehicle} from './garage.ts';
-import type {Personnel} from './personnel.ts';
+import {employment,injurySeverity,type Personnel} from './personnel.ts';
 import {rules} from '../rules/index.ts';
 export {config};
 export interface Logistics {headquarters:any;modules:any[];equipment:any[];vehicles:Vehicle[];assignments:any[];progress:any[];activities:any[]}
@@ -213,6 +213,31 @@ export function trainingEstimate(l:Logistics,op:any,attribute:string,turn=0){
  const module=l.modules.find(m=>m.type==='training');
  for(let n=0;n<config.trainingTurns;n++){const level=module?.target_level&&module.due_turn<=turn+n+1?module.target_level:moduleLevel(l,'training');const next=trainingStep(value,progress,level);value=next.value;progress=next.progress;}
  return {attributeBefore:before,attributeAfter:value,progressBefore:initial,progressAfter:progress,turns:config.trainingTurns};
+}
+// Admit after the day's activities and returns; healing starts on the next day.
+export function automaticOperatorTreatment(l:Logistics,p:Personnel,turn:number,cash:number){
+ const ledger:any[]=[],events:any[]=[],history:any[]=[];
+ let slots=moduleCapacity(l,'infirmary')-p.reservations.filter(r=>r.kind==='recovery').length;
+ const candidates=p.operators.filter(op=>op.health<100&&employment(p,op.id,turn)
+  &&!p.reservations.some(r=>r.operator_id===op.id&&r.kind!=='rest'))
+  .sort((a,b)=>a.health-b.health||a.id.localeCompare(b.id,'en'));
+ for(const op of candidates){
+  if(slots<=0||cash<config.treatmentCostCents)break;
+  const requestId='auto-treatment:'+op.id+':'+turn;
+  const minimum=injurySeverity(op.health)==='serious'?config.seriousRecoveryTurns:0;
+  const duration=Math.max(minimum,Math.ceil((100-op.health)/config.infirmaryHealing[moduleLevel(l,'infirmary')-1]));
+  for(const activity of l.activities)if(activity.operator_id===op.id&&activity.status==='active')activity.status='cancelled';
+  p.reservations=p.reservations.filter(r=>r.operator_id!==op.id);
+  p.reservations.push({operator_id:op.id,kind:'recovery',source_id:requestId,start_turn:turn,end_turn:turn+duration});
+  const activity={operator_id:op.id,request_id:requestId,kind:'recovery',attribute:'combat',started_turn:turn,minimum_end_turn:turn+minimum,status:'active'};
+  const previous=l.activities.find(a=>a.operator_id===op.id);
+  if(previous)Object.assign(previous,activity);else l.activities.push(activity);
+  cash-=config.treatmentCostCents;slots--;
+  ledger.push({sourceId:'facility:'+requestId,entryType:'operator_treatment',turn,amountCents:-config.treatmentCostCents});
+  events.push({type:'automatic_treatment',title:'Entrada automática na enfermaria',description:JSON.parse(op.profile_json).name+' · tratamento iniciado.',important:false});
+  history.push({id:requestId,turn,event_type:'activity',title:'Tratamento automático iniciado',data_json:JSON.stringify({operatorId:op.id,command:{type:'recovery'},automatic:true})});
+ }
+ return {cash,ledger,events,history};
 }
 export function facilityTurn(l:Logistics,p:Personnel,turn:number){const managed:string[]=[];
  for(const a of l.activities.filter(a=>a.status==='active')){const r=p.reservations.find(r=>r.operator_id===a.operator_id&&r.source_id===a.request_id),op=p.operators.find(o=>o.id===a.operator_id);if(!r||!op){a.status='cancelled';continue;}managed.push(op.id);

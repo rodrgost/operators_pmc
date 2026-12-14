@@ -220,7 +220,8 @@ it('operações: incapacidade dos líderes força retorno e reforço conserva eq
   s.db.prepare('UPDATE online_operators SET health=20 WHERE game_id=? AND id IN (?,?)').run(s.g.id,s.ids[0],s.ids[1]);
   await s.advance(2);expect((await s.call(s.path+'/missions/'+m)).data.status).toBe('withdrawn');
   expect((await s.call(s.path+'/squads/'+reserveTeam)).data.memberIds).toEqual([s.ids[2]]);
-  expect((s.db.prepare('SELECT count(*) AS n FROM online_reservations').get() as any).n).toBe(0);
+  expect(s.db.prepare("SELECT count(*) AS n FROM online_reservations WHERE kind='mission'").get()).toEqual({n:0});
+  expect(s.db.prepare("SELECT count(*) AS n FROM online_reservations WHERE kind='recovery'").get()).toEqual({n:2});
  }finally{s.db.close()}
 });
 it('operações: ofertas renovam no fechamento e aceite expira sem iniciar missão',async()=>{
@@ -596,6 +597,20 @@ it('mobilização interrompe descanso, treino e tratamento aptos, liberando vaga
   expect(s.db.prepare('SELECT condition,service_json FROM online_vehicles WHERE id=?').get(s.plan.vehicleId)).toEqual({condition:40,service_json:null});
   const occupancy=(await s.call(s.path+'/logistics')).data.facilityOccupancy;
   expect(occupancy).toMatchObject({training:0,infirmary:0});
+ }finally{s.db.close()}
+});
+
+it('mobilização interrompe tratamento automático de operador apto e libera a vaga',async()=>{
+ const s=await fixture();try{
+  s.db.prepare('UPDATE online_operators SET health=90 WHERE id=?').run(s.ids[0]);
+  expect((await s.advance(1,'auto-admit')).data.status).toBe('completed');
+  expect((await s.call(s.path+'/personnel')).data.operators.find((op:any)=>op.id===s.ids[0]))
+   .toMatchObject({health:90,availability:'recovery',missionAvailable:true});
+  expect((await s.call(s.path+'/logistics')).data.facilityOccupancy.infirmary).toBe(1);
+  expect((await s.start()).status).toBe(201);
+  expect(s.db.prepare('SELECT kind FROM online_reservations WHERE operator_id=?').get(s.ids[0])).toEqual({kind:'mission'});
+  expect(s.db.prepare('SELECT status FROM online_facility_activities WHERE operator_id=?').get(s.ids[0])).toEqual({status:'cancelled'});
+  expect((await s.call(s.path+'/logistics')).data.facilityOccupancy.infirmary).toBe(0);
  }finally{s.db.close()}
 });
 
