@@ -75,3 +75,10 @@ it('Equipes abre candidatos sem vínculos e preserva destinos explícitos',()=>{
  context.navigate('operators','recruitment')
  expect(context.personnelDestination.value.section).toBe('recruitment')
 })
+
+it('link antigo de decisões abre as missões em andamento',async()=>{
+ const h=fixture('#/campaign/g/missions/operations/decisions');await h.restore()
+ expect(h.tab.value).toBe('operations')
+ expect(h.sections.value.operations).toBe('missions')
+ expect(h.scrollContainer.value.scrollTop).toBe(0)
+})
