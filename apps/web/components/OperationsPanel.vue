@@ -71,7 +71,7 @@ onBeforeUnmount(()=>{
 
 const campaignSections=useState<Record<string,string>>('campaign-sections',()=>({}))
 const operationSection=computed({
- get:()=>props.mode==='operations'&&['decisions','history'].includes(campaignSections.value.operations)?campaignSections.value.operations:'missions',
+ get:()=>props.mode==='operations'&&campaignSections.value.operations==='history'?'history':'missions',
  set:(section:string)=>{if(section!==campaignSections.value.operations)campaignSections.value={...campaignSections.value,operations:section}},
 })
 const viewingHistory=computed(()=>props.mode==='operations'&&operationSection.value==='history')
@@ -413,8 +413,13 @@ watch(()=>[props.cardTarget,data.value,operationSection.value,props.active],()=>
   if(props.cardTarget!==target||!props.active)return
   const card=document.getElementById(target.id)
   if(!card?.getClientRects().length||!panelElement.value?.contains(card))return
+  const track=card.closest<HTMLElement>('.contract-track')
+  if(track&&track.scrollLeft>0){
+   track.scrollTo({left:0,behavior:'instant'})
+   briefingPages.value.delete(track.closest<HTMLElement>('.operation-card')?.id.replace('operations-m-','')??'')
+  }
   card.focus({preventScroll:true})
-  scrollCampaignElement(card,'center')
+  scrollCampaignElement(card)
   if(target.report){
    const mission=data.value.missions.find((item:any)=>'operations-m-'+item.id===target.id)
    if(mission)details(mission)
@@ -456,13 +461,9 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
  <section v-if="mode==='operations'&&!viewingHistory&&(data.pendingOrders??[]).some((o:any)=>o.kind==='start')" class="panel mission-handoff"><h2>Mobilização aguardando confirmação</h2><p>Avance o tempo para confirmar o início. A equipe e os kits ainda não estão reservados.</p><button class="secondary action-block" :disabled="locked" @click="emit('navigate','contracts')">Revisar contratos →</button></section>
  <h1 v-if="viewingHistory" class="operations-history-title section-page-title">Histórico de operações</h1>
  <div v-else-if="mode==='operations'" class="personnel-summary"><span>{{data.missions.filter((m:any)=>ongoingMissionStatuses.includes(m.status)).length}} / {{data.capacity||1}} operações simultâneas</span><span>{{data.decisions.length}} decisões pendentes</span></div>
- <SectionNav :game-id="game.id" scope="operations" v-if="mode==='operations'&&!viewingHistory" v-model="operationSection" label="Seções de operações" :disabled="locked" :items="[['missions','Em andamento'],['decisions','Decisões ('+data.decisions.length+')'],['history','Histórico']]" />
- <p v-if="mode==='contracts'&&data.decisions.length" class="batch-result">{{data.decisions.length}} decisão(ões) pendente(s). Consulte Operações → Decisões.</p>
- <template v-if="mode==='operations'&&operationSection==='decisions'">
-  <p v-if="!data.decisions.length" class="empty">Nenhuma decisão pendente.</p>
-  <OperationDecision :game="game" v-for="d in data.decisions" :key="d.id" data-action-card tabindex="-1" :id="'operations-d-'+d.id"
-   :decision="d" :orders="scheduled(d.id)" :disabled="locked" @choose="resolveDecision(d.id,$event)" @remove-order="run('/orders/'+$event+'/cancel')" />
- </template><template v-if="mode==='contracts'">
+ <SectionNav :game-id="game.id" scope="operations" v-if="mode==='operations'&&!viewingHistory" v-model="operationSection" label="Seções de operações" :disabled="locked" :items="[['missions','Em andamento'],['history','Histórico']]" />
+ <p v-if="mode==='contracts'&&data.decisions.length" class="batch-result">{{data.decisions.length}} decisão(ões) pendente(s). Consulte a decisão no card da missão em andamento.</p>
+ <template v-if="mode==='contracts'">
   <section v-if="selectedContract&&!agendaContract" ref="plannerElement" class="panel mission-planner">
    <div class="planner-heading">
     <button type="button" class="planner-back secondary" :disabled="locked" @click="backToContracts">← Contratos</button>
@@ -790,7 +791,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     </template>
    </FocusDialog>
  </template>
- <template v-else-if="operationSection!=='decisions'">
+ <template v-else>
   <section v-if="!visibleMissions.length&&(viewingHistory||!(data.pendingOrders??[]).some((o:any)=>o.kind==='start'))" class="empty action-empty">
    <p v-if="viewingHistory">Nenhuma operação encerrada.</p>
    <template v-else><h3>Prepare sua próxima operação</h3><p>Escolha um contrato e prepare a equipe antes de iniciar a mobilização.</p><button class="primary" :disabled="locked" @click="emit('navigate','contracts')">Encontrar contrato →</button></template>
@@ -825,6 +826,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
  Retorno · {{m.returnPlan.objective.kind==='cargo'?m.returnPlan.capacity.load.reserved+' de carga reservada':m.returnPlan.capacity.seats.reserved+' lugares reservados'}} para o objetivo.
 </p>
 <OperationDecision :game="game" v-if="missionDecisions.has(m.id)" inline
+ :id="'operations-d-'+missionDecisions.get(m.id).id" tabindex="-1"
  :decision="missionDecisions.get(m.id)" :orders="scheduled(missionDecisions.get(m.id).id)" :disabled="locked"
  @choose="resolveDecision(missionDecisions.get(m.id).id,$event)" @remove-order="run('/orders/'+$event+'/cancel')" />
 <MissionTurnBrief :mission="m" :game="game" :current-turn="data.currentTurn" />

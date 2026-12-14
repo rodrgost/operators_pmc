@@ -140,10 +140,10 @@ function openOperationCard(section:string,id:string,report=false){
  navigate('operations',section)
 }
 function openInterruptedDecision(){
- if(interruptedDecision.value)openOperationCard('decisions','operations-d-'+interruptedDecision.value.id)
+ if(interruptedDecision.value)openOperationCard('missions','operations-d-'+interruptedDecision.value.id)
 }
 function openCommandOperation(operation:CommandOperation){
- if(operation.decision)return openOperationCard('decisions','operations-d-'+operation.decision.id)
+ if(operation.decision)return openOperationCard('missions','operations-d-'+operation.decision.id)
  if(operation.tone==='preparation'){
   navigate('contracts')
   agendaContractId.value=operation.id
@@ -178,7 +178,7 @@ function focusAgendaCard(id:string){
 function openAgendaItem(item:AgendaItem){
  const target=item.targetId
  if(item.tab==='operations'){
-  if(item.id.startsWith('decision-'))return openOperationCard('decisions','operations-d-'+item.id)
+  if(item.id.startsWith('decision-'))return openOperationCard('missions','operations-d-'+item.id)
   if(item.id.startsWith('mission-'))return openOperationCard('missions','operations-m-'+(target??item.id.slice('mission-'.length)))
  }
  if(item.tab==='contracts'&&(target||item.id.startsWith('mobilization-'))){
@@ -336,7 +336,7 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
   </button>
  </nav>
  <nav v-if="showAreaTabs" class="title-nav campaign-area-nav" aria-label="Áreas da seção"><div v-for="item in areaTabs" :key="item[0]" class="title-nav-item" :role="tab===item[0]?'heading':undefined" :aria-level="tab===item[0]?1:undefined"><button type="button" :class="{active:tab===item[0]}" :aria-current="tab===item[0]?'page':undefined" :disabled="busy||personnelWorking" @click="navigate(item[0])">{{item[1]}}<NavigationBadge v-if="game" :status="navigationNews.status(game.id,item[0])" /></button></div></nav>
- <main ref="scrollContainer" class="campaign-scroll" :class="{'campaign-scroll--command-map-expanded':tab==='overview'&&commandMapExpanded,'personnel-scroll-snap':tab==='operators'&&!agendaOpen,'operations-scroll-snap':tab==='operations'&&!agendaOpen,'world-scroll-snap':tab==='world'&&!agendaOpen}" tabindex="0" aria-label="Área da campanha">
+ <main ref="scrollContainer" class="campaign-scroll" :class="{'campaign-scroll--command-map-expanded':tab==='overview'&&commandMapExpanded,'personnel-scroll-snap':tab==='operators'&&!agendaOpen,'world-scroll-snap':tab==='world'&&!agendaOpen}" tabindex="0" aria-label="Área da campanha">
  <section v-if="tab==='overview'&&world.length" class="command-workspace" :class="{'command-workspace--map-expanded':commandMapExpanded}">
   <h1 class="sr-only">Comando</h1>
   <div class="command-map command-map--workspace">
@@ -346,7 +346,7 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
    <CommandCountryContext v-if="commandCountry" :name="commandCountry.name" :counts="commandCountryScope.counts" :disabled="busy||personnelWorking" @close="selectCommandCountry('')" @contracts="openCountryContracts(commandCountry.id)" @dossier="commandDossierOpen=true" />
    <section class="command-activity" aria-label="Resumo de operações">
     <button v-for="operation in commandCards.alerts.slice(0,2)" :key="operation.id" type="button" class="command-activity-line command-activity-line--urgent" :disabled="busy||personnelWorking" @click="openCommandOperation(operation)"><GameIcon name="alert" /><span>{{operation.team||operation.title}} aguarda uma decisão</span></button>
-    <button v-if="commandCards.alerts.length>2" type="button" class="command-activity-line" :disabled="busy||personnelWorking" @click="navigate('operations','decisions')">Ver todas as decisões · {{commandCards.alerts.length}}</button>
+    <button v-if="commandCards.alerts.length>2" type="button" class="command-activity-line" :disabled="busy||personnelWorking" @click="navigate('operations','missions')">Ver todas as decisões · {{commandCards.alerts.length}}</button>
     <button v-if="activeOperations.length" type="button" class="command-activity-line" :disabled="busy||personnelWorking" @click="navigate('operations','missions')"><span><strong>{{activeOperations.length}}</strong> {{activeOperations.length===1?'operação em curso':'operações em curso'}}</span><span class="command-activity-link">Acompanhar</span></button>
     <p v-else class="command-activity-empty">Nenhuma operação em curso.</p>
     <button v-if="mapSummary.global.counts.preparations" type="button" class="command-activity-line" :disabled="busy||personnelWorking" @click="contractRegion='';agendaContractId='';navigate('contracts')">{{mapSummary.global.counts.preparations}} em preparação</button>
@@ -463,7 +463,7 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
 }
 @media(max-width:759px){
  .personnel-scroll-snap,
- .operations-scroll-snap,.world-scroll-snap{
+ .world-scroll-snap{
   container-type:size;
   scroll-snap-type:y proximity;
  }
@@ -474,7 +474,6 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
   scroll-snap-align:start;
  }
  .personnel-scroll-snap :deep(.personnel-directory .operator-card[data-action-card]),
- .operations-scroll-snap :deep(.active-operation-cards>.operation-card),
  .world-scroll-snap :deep(.world-region-snap){
   scroll-snap-align:center;
  }
@@ -483,7 +482,6 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
   scroll-margin-block-start:var(--space-1);
  }
  /* Give the final centered card room to reach its snap position. */
- .operations-scroll-snap :deep(.active-operation-cards:has(.operation-card))::after,
  .world-scroll-snap :deep(.country-view:has(.world-region-snap))::after{
   content:"";
   display:block;
