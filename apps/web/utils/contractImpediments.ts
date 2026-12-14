@@ -35,7 +35,7 @@ export function contractImpediments(contract:any,logistics:any,orders:any[]=[]):
   })
   if(!fits){
    const modes=goal.modes.filter((mode:string)=>mode!=='foot').map((mode:keyof typeof transportModeLabels)=>transportModeLabels[mode]).join(' / ')
-   reasons.push(!options.length?'Sem transporte disponível · '+modes:'Transporte sem capacidade para equipe e carga obrigatória')
+   reasons.push(!options.length?'Sem transporte disponível · '+modes:'Transporte sem capacidade')
   }
  }
  return reasons

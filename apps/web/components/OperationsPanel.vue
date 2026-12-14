@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {campaignDayOffset,campaignTimeAt} from '../../../packages/rules/campaign-time.ts'
 type ReturnObjective = import('../../../packages/engine/return-transport.ts').ReturnObjective
 type VehicleFamily = import('../../../packages/engine/garage.ts').VehicleFamily
 const {feedbackTarget,captureAction}=useActionFeedback()
@@ -326,7 +327,12 @@ function actOnContract(contract:any){
 }
 function contractDeadline(contract:any){
  if(contract.status==='accepted')return 'Mobilizar até '+dateAt(contract.mobilizationDueTurn??contract.expiresTurn)
- if(contract.status==='available')return 'Aceitar até '+dateAt(contract.expiresTurn)
+ if(contract.status==='available'){
+  if(contract.expiresTurn==null)return 'Prazo indisponível'
+  const days=campaignDayOffset(campaignTimeAt(props.game.date,props.game.currentTurn,contract.expiresTurn,props.game.dailyFromTurn),new Date(props.game.date))
+  if(days<=0)return days===0?'Vence hoje':'Prazo encerrado'
+  return `Vence em ${days} ${days===1?'dia':'dias'}`
+ }
 }
 function openContract(contract:any){
  navigationNews.markRead(props.game.id,'contracts.'+contract.id+'.offer:new')
@@ -709,7 +715,12 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
       </div>
       <p><GameLabel kind="mission" :code="c.type" /><template v-if="c.countryName"> · {{c.countryName}}</template></p>
       <strong class="contract-list-pay">Até {{money(c.rewardCents)}}</strong>
-      <p v-if="c.minimumOperators>2||contractDeadline(c)"><template v-if="c.minimumOperators>2">{{c.minimumOperators}} operadores<template v-if="contractDeadline(c)"> · </template></template>{{contractDeadline(c)}}</p>
+      <p class="contract-list-requirements">
+       <span v-if="contractDeadline(c)">{{contractDeadline(c)}}</span>
+       <span v-for="category in c.requiredEquipment" :key="category"><GameLabel kind="kit" :code="category" /></span>
+       <span v-if="!c.requiredEquipment?.length">Sem kit obrigatório</span>
+      </p>
+      <p v-if="c.minimumOperators>2">{{c.minimumOperators}} operadores</p>
       <p v-if="impediments(c).length" class="contract-impediment"><span aria-hidden="true">&#128274;</span> {{impediments(c)[0]}}<span v-if="impediments(c).length>1"> · +{{impediments(c).length-1}} {{impediments(c).length===2?'impedimento':'impedimentos'}}</span></p>
       <StateBadge v-if="(c.status!=='available'&&c.status!=='rival_active')||scheduled(c.id).length" :status="scheduled(c.id).length?'planned':c.status" :label="scheduled(c.id).length?'Ação agendada':statusNames[c.status]||c.status" />
       <NavigationBadge :status="navigationNews.status(game.id,'contracts.'+c.id+'.intelligence')" />
@@ -971,6 +982,8 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .contract-list-copy{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
 .contract-list-copy p{margin:0;color:var(--mobile-text,#c4ced0);font-size:var(--text-caption);line-height:1.22}
 .contract-list-copy>.state-badge{justify-self:start}
+.contract-list-requirements{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px var(--space-2)}
+.contract-list-requirements>span{max-width:100%}
 .contract-list-heading{display:flex;align-items:start;gap:4px}
 .contract-list-heading h2{margin:0;font-size:var(--text-subtitle);line-height:1.05}
 .contract-card-open{padding:0;min-height:0;min-width:0;border:0;background:none;color:inherit;font:inherit;text-align:start}
