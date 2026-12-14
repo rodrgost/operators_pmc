@@ -13,14 +13,46 @@ it('saldo da missão soma as movimentações da própria missão, incluindo devo
  expect(missionCashImpact('abc-other',ledger)).toBeNull()
 })
 
-it('explains the change caused by the roll before considering other factors',()=>{
- expect(missionStageReason({assessment:{baseOutcome:'partial',rolledOutcome:'failure'},decisiveFactor:'condition'}))
-  .toBe('O sorteio mudou o resultado de parcial para falha.')
+it('narra a etapa usando contribuições reais sem expor o sorteio ou inventar incidentes',()=>{
+ const report={id:'mission:1',title:'Conferir os evacuados · falha',turn:4,
+  assessment:{baseOutcome:'partial',rolledOutcome:'failure',conditionImpact:-9.7,leadershipImpact:4,leaderName:'Jonas Tavares',approachImpact:-3}}
+ const narrative=missionStageReason(report)
+ expect(narrative).toContain('conferência dos evacuados')
+ expect(narrative).toContain('A condição da equipe limitou')
+ expect(narrative).toContain('liderança de Jonas Tavares')
+ expect(narrative).toContain('dificuldades além do previsto')
+ expect(narrative).not.toMatch(/sorteio|pontuação|emboscada|pane|morreu|ritmo/)
+ expect(missionStageReason(report)).toBe(narrative)
 })
 
-it('identifies the decisive factor when the roll leaves the result unchanged',()=>{
- expect(missionStageReason({assessment:{baseOutcome:'partial',rolledOutcome:'partial'},decisiveFactor:'condition'}))
-  .toContain('A condição da equipe')
+it('reconhece melhora em campo mesmo quando o desfecho continua parcial',()=>{
+ const narrative=missionStageReason({assessment:{baseOutcome:'failure',rolledOutcome:'partial'}})
+ expect(narrative).toContain('melhor do que a avaliação inicial')
+ expect(narrative).not.toContain('dificuldades além do previsto')
+})
+
+it('não inventa fatores para relatórios antigos sem contribuições registradas',()=>{
+ const narrative=missionStageReason({decisiveFactor:'condition',assessment:{baseOutcome:'partial',rolledOutcome:'partial'}})
+ expect(narrative).toContain('por completo')
+ expect(narrative).not.toMatch(/condição|liderança|kits/)
+ expect(missionStageReason({})).toBe('')
+})
+
+it('distingue atraso, complicação e ferimento sem prometer conclusão da missão',()=>{
+ expect(missionStageReason({title:'Localizar o item · atraso',assessment:{baseOutcome:'delay',rolledOutcome:'delay'}})).toContain('próximo dia')
+ const report={title:'Recuperar o item · complicação',assessment:{baseOutcome:'success',rolledOutcome:'success',complication:true}}
+ expect(missionStageReason(report)).toContain('sem novos ferimentos')
+ expect(missionStageReason({...report,injury:{damage:11}})).not.toContain('sem novos ferimentos')
+ expect(missionStageReason(report)).not.toContain('contrato concluído')
+})
+
+it('usa contexto de cobertura e preserva a continuação após abalo',()=>{
+ const narrative=missionStageReason({title:'Cobertura do posto · 2/4 · sucesso',
+  description:'Abordagem cautelosa. A equipe continuou com cautela após o abalo.',
+  assessment:{baseOutcome:'success',rolledOutcome:'success',conditionImpact:0,kitImpact:0}})
+ expect(narrative).toContain('cobertura prevista para este período')
+ expect(narrative).toContain('continuou com cautela após o abalo')
+ expect(narrative).not.toContain('kits')
 })
 
 it('explains a completed mission whose execution stage failed',()=>{
