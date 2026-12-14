@@ -1,7 +1,7 @@
 import {rules} from '../../../packages/rules/index.ts'
 import type {GameLabelIcon} from './gameLabels.ts'
 
-type Milestone = {id?:string;title?:string;tab?:string;dueTurn?:number|null;requiresAction?:boolean;labelIcon?:GameLabelIcon}
+type Milestone = {id?:string;title?:string;tab?:string;dueTurn?:number|null;requiresAction?:boolean;labelIcon?:GameLabelIcon;scope?:string;kind?:string}
 type AdvanceSuggestion = {turns:number;item?:Milestone;beforeDeadline?:boolean}
 
 export function nextAdvance(currentTurn:number,command:{agenda?:Milestone[];pendingOrders?:Milestone[]}|null|undefined):AdvanceSuggestion {
@@ -9,6 +9,7 @@ export function nextAdvance(currentTurn:number,command:{agenda?:Milestone[];pend
 
  let next:{turns:number;item:Milestone;beforeDeadline:boolean}|undefined
  for(const item of [...(command?.agenda??[]),...pending]){
+  if(item.scope==='logistics'&&['maintenance','resupply','refurbish'].includes(item.kind??''))continue
   if(item.dueTurn==null)continue
   const remaining=item.dueTurn-currentTurn
   if(!Number.isFinite(remaining)||remaining<=0)continue
