@@ -360,7 +360,7 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
     <span><GameLabel v-bind="item.labelIcon" :label="item.title" /></span><strong>Até {{dateAt(item.dueTurn)}}</strong>
    </button>
    <button v-if="commandDeadlines.length>3||command?.pendingOrders?.length" type="button" class="agenda-item" @click="agendaOpen=true">
-    <span>{{command?.pendingOrders?.length?command.pendingOrders.length+' '+(command.pendingOrders.length===1?'ordem para confirmar':'ordens para confirmar'):'Ver todas as pendências'}}</span><strong>Abrir agenda →</strong>
+    <span>{{command?.pendingOrders?.length?command.pendingOrders.length+' '+(command.pendingOrders.length===1?'ação agendada':'ações agendadas'):'Ver todas as pendências'}}</span><strong>Abrir agenda →</strong>
    </button>
    <details v-if="companyAlerts.length" :open="companyAlerts.some((alert:any)=>alert.severity==='critical')" class="command-details">
     <summary>{{companyAlerts.length}} {{companyAlerts.length===1?'alerta da companhia':'alertas da companhia'}}</summary>
