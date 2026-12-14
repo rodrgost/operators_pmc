@@ -4,6 +4,9 @@ import type {AgendaItem} from '../utils/agendaItem'
 import {campaignDateTime} from '../../../packages/rules/campaign-time'
 import {commandOperations,type CommandOperation} from '../utils/commandOperations'
 import {commandMapSummary} from '../utils/commandMapSummary'
+import {commandMobilization} from '../utils/commandMobilization'
+const logisticsSummary=ref<any>(null)
+const mobilizationRows=computed(()=>commandMobilization(personnelSummary.value,logisticsSummary.value,operationsSummary.value.missions??[],command.value?.pendingOrders??[]))
 const browserStorage=useRuntimeConfig().public.storageMode==='browser'
 const games=ref<any[]>([]),game=ref<any>(null),events=ref<any[]>([]),world=ref<any[]>([]),ledger=ref<any[]>([])
 const companyInitials=computed(()=>(game.value?.name?.match(/[\p{L}\p{N}]+/gu)??[])
@@ -223,7 +226,7 @@ async function load(){
   authState.value='error';throw e;
  }finally{loadingCampaign.value=false}
 }
-async function select(id:string){const entering=!game.value;busy.value=true;error.value='';try{await api('/games/'+id+'/logistics');await api('/games/'+id+'/intelligence');const selected=await api('/games/'+id);const [nextEvents,nextWorld,nextLedger,nextPersonnel,nextOperations,nextCommand]=await Promise.all([api(`/games/${id}/timeline`),api(`/games/${id}/world/countries`),api(`/games/${id}/finances/ledger`),api(`/games/${id}/finances/summary`),api(`/games/${id}/operations`),api(`/games/${id}/command-center`)]);game.value=selected;events.value=nextEvents;world.value=nextWorld;ledger.value=nextLedger;personnelSummary.value=nextPersonnel;operationsSummary.value=nextOperations;command.value=nextCommand;navigationNews.sync(id,nextCommand.navigationNews??{},nextCommand.latestAdvance?.startTurn??selected.currentTurn);localStorage.setItem('operators-game',id);result.value=command.value?.latestAdvance??null;pendingAdvance.value=result.value?.status==='processing'?result.value.command:null;if(entering&&scrollContainer.value)scrollContainer.value.scrollTop=0;return true}catch(e:any){error.value=e.data?.message||'Não foi possível abrir a partida.';return false}finally{busy.value=false}}
+async function select(id:string){const entering=!game.value;busy.value=true;error.value='';try{const nextLogistics=await api('/games/'+id+'/logistics');await api('/games/'+id+'/intelligence');const selected=await api('/games/'+id);const [nextEvents,nextWorld,nextLedger,nextPersonnel,nextOperations,nextCommand]=await Promise.all([api(`/games/${id}/timeline`),api(`/games/${id}/world/countries`),api(`/games/${id}/finances/ledger`),api(`/games/${id}/finances/summary`),api(`/games/${id}/operations`),api(`/games/${id}/command-center`)]);logisticsSummary.value=nextLogistics;game.value=selected;events.value=nextEvents;world.value=nextWorld;ledger.value=nextLedger;personnelSummary.value=nextPersonnel;operationsSummary.value=nextOperations;command.value=nextCommand;navigationNews.sync(id,nextCommand.navigationNews??{},nextCommand.latestAdvance?.startTurn??selected.currentTurn);localStorage.setItem('operators-game',id);result.value=command.value?.latestAdvance??null;pendingAdvance.value=result.value?.status==='processing'?result.value.command:null;if(entering&&scrollContainer.value)scrollContainer.value.scrollTop=0;return true}catch(e:any){error.value=e.data?.message||'Não foi possível abrir a partida.';return false}finally{busy.value=false}}
 function requestDelete(company:any){deletingCompany.value=company;deleteName.value='';error.value=''}
 async function removeCompany(){
  if(busy.value||!deletingCompany.value||deleteName.value!==deletingCompany.value.name)return;
@@ -353,6 +356,7 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
     <button type="button" class="command-activity-line" :disabled="busy||personnelWorking" @click="contractRegion='';agendaContractId='';navigate('contracts')"><span><strong>{{mapSummary.global.counts.available}}</strong> {{mapSummary.global.counts.available===1?'contrato disponível':'contratos disponíveis'}}</span><span class="command-activity-link">Consultar</span></button>
    </section>
    <FirstMissionGuide :command="command" :employed="personnelSummary.employed||0" concise :disabled="busy||personnelWorking" @navigate="navigate" />
+   <CommandMobilization :rows="mobilizationRows" :disabled="busy||personnelWorking" @navigate="navigate" />
    <details class="command-secondary"><summary>Resumo da companhia</summary><div class="command-overview">
   <section v-if="commandDeadlines.length||command?.pendingOrders?.length||companyAlerts.length" class="panel command-attention">
    <h2>Pendências</h2>
@@ -490,19 +494,19 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
  }
 }
 .command-overview{display:grid;gap:var(--space-3)}
-.command-workspace{width:100%;max-width:1080px;min-height:0;margin:0 auto}
+.command-workspace{--command-content-inset:16px;width:100%;max-width:1080px;min-height:0;margin:0 auto}
 .command-map--workspace{display:block;width:100%;margin:0;padding:0}
 .campaign-scroll--command-map-expanded{overflow:hidden!important}
 .command-workspace--map-expanded,.command-workspace--map-expanded>.command-map--workspace{height:100%}
-.command-activity{padding:8px 16px}
+.command-activity{padding:8px var(--command-content-inset)}
 .command-activity-line{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:48px;padding:10px 0;border:0;border-bottom:1px solid var(--command-line);background:transparent;color:inherit;text-align:left;font:inherit;font-size:var(--text-body)}
 .command-activity-line--urgent{justify-content:flex-start;color:var(--command-warning,#edc18a)}
 .command-activity-line .game-icon{width:18px;height:18px;flex-shrink:0}
 .command-activity-link{color:var(--command-accent)}
 .command-activity-empty{margin:0;padding:8px 0;color:#b7bfb4;font-size:var(--text-body)}
-.command-secondary{margin:0 16px 20px;border:0;border-top:1px solid var(--command-line)}
+.command-secondary{margin:0 var(--command-content-inset) 20px;border:0;border-top:1px solid var(--command-line)}
 .command-secondary>summary{min-height:48px;padding:12px 0;cursor:pointer;font-size:var(--text-body)}
-.command-workspace :deep(.first-mission){margin:0 16px 12px;padding:8px 0;border:0;background:transparent}
+.command-workspace :deep(.first-mission){margin:0 var(--command-content-inset) 12px;padding:8px 0;border:0;background:transparent}
 .command-workspace :deep(.command-overview .panel){border:0;background:transparent}
 .command-overview .panel{margin:0;padding:var(--space-3) var(--space-4)}
 .command-attention h2,.command-overview .command-alerts h2{margin-bottom:var(--space-2)}
