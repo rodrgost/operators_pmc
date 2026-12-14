@@ -99,11 +99,6 @@ watch(()=>props.busy,busy=>{if(!busy&&!props.pending)emit('update:turns',suggest
   <p v-else-if="!busy&&!pending&&!error&&result?.status==='interrupted'" class="dock-result" role="status">Avanço interrompido após {{formatCampaignInterval(game,result.currentTurn-result.processedTurns,result.currentTurn)}}.</p>
   <p v-if="error||command?.planningError" class="dock-error" role="alert">{{error||command.planningError}}</p>
   <p v-else-if="!busy&&!pending&&result?.status==='failed'" class="dock-error" role="alert">O avanço falhou. Retome o lote para continuar.</p>
-  <label class="dock-period">Período
-   <select :value="turns" :disabled="busy||locked||pending||result?.status==='failed'" @change="setTurns">
-    <option v-for="n in turnOptions" :key="n" :value="n">{{turnLabel(n)}}</option>
-   </select>
-  </label>
   <div class="dock-row action-row">
    <button type="button" class="secondary dock-agenda" aria-haspopup="dialog" :aria-expanded="agendaOpen" @click="agendaOpen=true">
     Agenda <NavigationBadge v-if="agendaNeedsAttention" status="attention" class="dock-agenda-indicator" />
@@ -134,6 +129,11 @@ watch(()=>props.busy,busy=>{if(!busy&&!props.pending)emit('update:turns',suggest
     </article>
    </section>
    <section class="agenda-settings" aria-label="Avanço do tempo">
+  <label class="personnel-label">Período
+   <select :value="turns" :disabled="busy||locked||pending||result?.status==='failed'" @change="setTurns">
+    <option v-for="n in turnOptions" :key="n" :value="n">{{turnLabel(n)}}</option>
+   </select>
+  </label>
     <p v-if="advanceReason&&!pending&&result?.status!=='failed'" class="agenda-help"><GameLabel v-bind="advanceReasonIcon" :label="advanceReason" /></p>
     <label class="check"><input type="checkbox" :checked="stop" :disabled="busy||locked||pending" @change="emit('update:stop',($event.target as HTMLInputElement).checked)"> Interromper em ocorrência importante de missão</label>
    </section>
@@ -177,8 +177,6 @@ watch(()=>props.busy,busy=>{if(!busy&&!props.pending)emit('update:turns',suggest
 .turn-dock{padding-top:6px;padding-bottom:6px}
 .dock-row{display:flex;align-items:stretch;justify-content:space-between;gap:var(--space-2)}
 .dock-row .primary{min-width:0;min-height:48px;padding:8px 12px}
-.dock-period{display:flex;align-items:center;gap:var(--space-2);margin:0 0 6px;font-size:var(--text-body)}
-.dock-period select{flex:1;min-width:0;width:auto;min-height:44px;margin:0;font-size:var(--text-body)}
 .dock-advance{display:flex;flex:1;flex-direction:column;align-items:center;justify-content:center;gap:2px}
 .dock-advance small{font-size:var(--text-caption);font-weight:400}
 .dock-result{margin:0 0 4px;color:var(--command-accent);font-size:var(--text-caption)}
