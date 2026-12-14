@@ -30,9 +30,9 @@ export async function commandCenter(db:Database,g:Campaign,digest:Digest){const 
  if(total>0&&g.state.cashCents-debt<total)alert('runway','Caixa abaixo de uma mês de despesas','A estimativa considera salários, infraestrutura e dívida, sem receitas futuras ou despesas pontuais.','finance','critical');
  if(p)for(const r of p.reservations.filter(r=>r.kind!=='mission'))agenda.push({id:'activity-'+r.operator_id,title:JSON.parse(p.operators.find(op=>op.id===r.operator_id)!.profile_json).name+' · '+({rest:'descanso',training:'treino',recovery:'tratamento'} as any)[r.kind],dueTurn:r.end_turn,firstPeriodPending:r.start_turn===g.state.turn,tab:'operators',targetId:r.operator_id});
  for(const c of active){const name=JSON.parse(p!.operators.find(op=>op.id===c.operator_id)!.profile_json).name;agenda.push({id:'salary-'+c.id,title:'Salário · '+name,dueTurn:c.next_pay_turn,tab:'finance'});}
- if(l){for(const k of l.equipment.filter(k=>k.due_turn!==null&&itemType(k).category!=='logistics')){
+ if(l){for(const k of l.equipment.filter(k=>k.due_turn!==null&&k.task==='delivery'&&itemType(k).category!=='logistics')){
   const kit=itemType(k);
-  agenda.push({id:k.id,title:'Kit '+kit.name+' · '+(k.task==='delivery'?'entrega':k.task==='resupply'?'reposição':k.task==='refurbish'?'reparo e reposição':'reparo'),dueTurn:k.due_turn,tab:'infrastructure',targetId:k.id,labelIcon:{kind:'kit',code:kit.category}});
+  agenda.push({id:k.id,title:'Kit '+kit.name+' · entrega',dueTurn:k.due_turn,tab:'infrastructure',targetId:k.id,labelIcon:{kind:'kit',code:kit.category}});
  }for(const m of l.modules.filter(m=>m.due_turn!==null))agenda.push({id:'module-'+m.type,title:'Melhoria · '+logisticsConfig.modules.find(rule=>rule.id===m.type)!.name,dueTurn:m.due_turn,tab:'infrastructure',targetId:m.type});agenda.push({id:'hq-maintenance',title:'Pagamento mensal da infraestrutura',dueTurn:(Math.floor(g.state.turn/rules.turnsPerMonth)+1)*rules.turnsPerMonth,tab:'finance'});}
  if(o)for(const m of o.missions.filter(m=>['active','returning'].includes(m.status))){
   const contract=o.contracts.find(c=>c.id===m.contract_id);

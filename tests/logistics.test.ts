@@ -366,3 +366,18 @@ it('resgate conta reforços e passageiros, aceita avião na pista e registra ret
   });
  }finally{s.db.close()}
 });
+
+it('agenda mantém entregas e exclui reparo, reposição e recuperação de kits',async()=>{
+ const s=await fixture();
+ try{
+  await s.action('/equipment/purchases','buy',{catalogId:'medical-1',quantity:1});
+  const kit=(await s.view()).inventory[0];
+  const agenda=async()=>(await s.call(s.path+'/command-center')).data.agenda;
+  expect(await agenda()).toContainEqual(expect.objectContaining({id:kit.id,title:expect.stringContaining('entrega')}));
+  for(const task of ['maintenance','resupply','refurbish']){
+   s.db.prepare("UPDATE online_equipment SET status='maintenance',task=?,due_turn=5,condition=50,supplies=20 WHERE id=?").run(task,kit.id);
+   expect(await agenda()).not.toContainEqual(expect.objectContaining({id:kit.id}));
+   expect((await s.view()).inventory[0]).toMatchObject({id:kit.id,task,status:'maintenance'});
+  }
+ }finally{s.db.close()}
+});

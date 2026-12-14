@@ -27,3 +27,11 @@ it('explica a parada antes do prazo e só associa eventos alcançáveis',()=>{
  expect(nextAdvance(0,{agenda:[{dueTurn:29,title:'Entrega'}]})).toEqual({turns:28});
  expect(nextAdvance(7,{agenda:[deadline]})).toEqual({turns:1,item:deadline,beforeDeadline:false});
 });
+
+it('serviços de kits agendados não determinam a próxima parada; entregas continuam válidas',()=>{
+ const services=['maintenance','resupply','refurbish'].map((kind,index)=>({id:kind,scope:'logistics',kind,dueTurn:index+1}));
+ const delivery={id:'delivery',scope:'logistics',kind:'purchase',dueTurn:5};
+ expect(nextTurnCount(0,{pendingOrders:services,agenda:[{dueTurn:7}]})).toBe(7);
+ expect(nextTurnCount(0,{pendingOrders:services})).toBe(1);
+ expect(nextTurnCount(0,{pendingOrders:[...services,delivery],agenda:[{dueTurn:7}]})).toBe(5);
+});
