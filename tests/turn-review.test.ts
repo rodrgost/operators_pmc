@@ -35,7 +35,7 @@ it('filtra compromissos financeiros e restaura a preferência ao abrir outra cam
  const first=fixture({command,turns:2},storage)
  expect(first.h.agenda.value).toEqual([mission])
  expect(first.h.suggestion.value.item).toEqual(salary)
- expect(first.h.turnLabel(2)).toBe('Até sáb, 2 fev')
+ expect(first.h.turnLabel(2)).toBe('2 dias · próximo compromisso')
  expect(first.h.advanceReason.value).toBe('')
  first.h.setShowFinancialEvents(true)
  expect(first.h.agenda.value).toEqual([salary,mission])
@@ -82,9 +82,9 @@ it('avança diretamente pela agenda, sem confirmação adicional',()=>{
  expect(f.h.agendaOpen.value).toBe(false)
  expect(f.events).toEqual([['advance']])
 })
-it('mostra a data no seletor mesmo quando a sugestão coincide com uma semana',()=>{
+it('mostra a duração e identifica o próximo compromisso no seletor',()=>{
  const f=fixture({command:{agenda:[{dueTurn:7,title:'Entrega'}]},turns:7})
- expect(f.h.turnLabel(7)).toBe('Até qui, 7 fev')
+ expect(f.h.turnLabel(7)).toBe('1 semana · próximo compromisso')
  expect(f.h.advanceReason.value).toBe('Próximo compromisso · Entrega')
  expect([0,7,27,28].map(nextCampaignMonth)).toEqual([28,28,28,56])
  expect(f.h.turnLabel(28)).toBe('1 mês · 28 dias')
