@@ -218,6 +218,12 @@ it('operações: fracasso devolve adiantamento e mantém custo, sem recompensa',
    .reduce((sum:number,entry:any)=>sum+entry.amountCents,0);
   expect((await s.call(s.path)).data.cashCents).toBe(initial-60000+serviceCosts);
   expect(ledger.filter((e:any)=>e.entryType==='mission_completion')).toHaveLength(0);
+  const failed=(await s.call(s.path+'/missions/'+m+'/reports')).data.find((report:any)=>report.outcome==='failed');
+  const people=(await s.call(s.path+'/personnel')).data;
+  expect(failed.familiarityGain).toBe(3);
+  expect(people.familiarity).toHaveLength(3);
+  expect(people.familiarity.every((pair:any)=>pair.score===3)).toBe(true);
+  for(const op of people.operators)expect(failed.progression.find((item:any)=>item.operatorId===op.id).xpGained).toBe(op.xp);
  }finally{s.db.close()}
 });
 it('operações: inícios concorrentes com mesmo ID criam somente uma missão e um adiantamento',async()=>{
