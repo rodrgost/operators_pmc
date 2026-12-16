@@ -1,9 +1,18 @@
 const normalizedName=(name:string)=>name.trim().toLocaleLowerCase('pt-BR').normalize('NFD').replace(/\p{Diacritic}/gu,'')
+const specialtyNames:Record<string,string>={general:'Geral',recon:'Reconhecimento',assault:'Assalto',medic:'Médico',technical:'Técnico',leader:'Liderança'}
+export function sortPersonnelBySpecialty<T extends {specialization?:string;name?:string}>(people:T[]):T[]{
+ return [...people].sort((a,b)=>{
+  const aName=specialtyNames[a.specialization??''],bName=specialtyNames[b.specialization??'']
+  if(!aName||!bName){if(aName)return -1;if(bName)return 1}
+  return (aName??a.specialization??'').localeCompare(bName??b.specialization??'','pt-BR')||(a.name??'').localeCompare(b.name??'','pt-BR')
+ })
+}
 export function matchesPersonnel(person:{name?:string;callsign?:string;specialization?:string},specialty='',search=''){
  return (!specialty||person.specialization===specialty)&&normalizedName([person.name,person.callsign].join(' ')).includes(normalizedName(search))
 }
 export function candidateList(candidates:any[],specialty='',sort='salary',search=''){
  const values=candidates.filter(candidate=>matchesPersonnel(candidate,specialty,search))
+ if(sort==='specialty')return sortPersonnelBySpecialty(values)
  return [...values].sort((a,b)=>sort==='level'?b.level-a.level||a.salaryCents-b.salaryCents:sort==='bonus'?a.signingBonusCents-b.signingBonusCents:sort==='leadership'?(b.attributes?.leadership??0)-(a.attributes?.leadership??0):a.salaryCents-b.salaryCents)
 }
 export function kitCatalogGroups(catalog:any[],category=''){
