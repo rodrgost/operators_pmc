@@ -199,3 +199,41 @@ it('aceite administrativo atualiza o contrato imediatamente e não ocupa a fila'
 it('compras adicionais permanecem permitidas e visíveis na logística',async()=>{const s=await fixture();try{for(const id of ['buy-one','buy-two'])expect((await s.action('/equipment/purchases',id,{catalogId:'combat-1',quantity:1})).data.queued).toBe(true);expect((await s.call(s.path+'/logistics')).data.pendingOrders.filter((o:any)=>o.kind==='purchase')).toHaveLength(2);}finally{s.db.close()}});
 
 it('livro-razão descreve compra e contratação confirmadas sem mudar valores ou misturar campanhas',async()=>{const s=await fixture();try{const person=(await s.call(s.path+'/personnel')).data.candidates[0];await s.action('/recruitment/hire','ledger-hire',{candidateId:person.id,weeks:4});await s.action('/equipment/purchases','ledger-kit',{catalogId:'combat-1',quantity:1});expect((await s.call(s.path+'/finances/ledger')).data).toHaveLength(1);await s.pass();const rows=(await s.call(s.path+'/finances/ledger')).data;const hire=rows.find((r:any)=>r.entryType==='signing_bonus'),purchase=rows.find((r:any)=>r.entryType==='equipment_purchase');expect(hire.description).toBe('Bônus de contratação');expect(hire.detail).toContain(person.name);expect(hire.date).toBe('2030-01-07T00:00:00.000Z');expect(purchase.detail).toContain('Comprar 1 kit');expect(purchase.amountCents).toBe(-180000);expect(rows.reduce((n:number,r:any)=>n+r.amountCents,0)).toBe((await s.call(s.path)).data.cashCents);expect((await s.call(s.path+'/finances/ledger',undefined,'intruder')).status).toBe(404);}finally{s.db.close()}});
+
+it('vendas: agenda kit e veículo, credita o caixa uma vez e preserva o histórico',async()=>{
+ const s=await fixture();try{
+  await s.action('/equipment/purchases','sale-buy-kit',{catalogId:'combat-1',quantity:1});
+  await s.action('/garage/purchases','sale-buy-vehicle',{catalogId:'car-1'});
+  expect((await s.pass('sale-delivery',4)).data.status).toBe('completed');
+  s.db.prepare("UPDATE online_equipment SET condition=80,supplies=80,status='available',task=NULL,due_turn=NULL WHERE id='kit-sale-buy-kit-0'").run();
+  s.db.prepare("UPDATE online_vehicles SET condition=80,status='available',due_turn=NULL WHERE id='vehicle-sale-buy-vehicle'").run();
+  const before=(await s.call(s.path)).data.cashCents;
+  const kit=await s.action('/equipment/kit-sale-buy-kit-0/sell','sell-kit');
+  const vehicle=await s.action('/garage/vehicle-sale-buy-vehicle/sell','sell-vehicle');
+  expect(kit.data).toMatchObject({queued:true,costCents:-72000});
+  expect(vehicle.data).toMatchObject({queued:true,costCents:-100000});
+  expect((await s.action('/equipment/kit-sale-buy-kit-0/sell','sell-again')).data.code).toBe('ORDER_ALREADY_PENDING');
+  expect((await s.call(s.path)).data.cashCents).toBe(before);
+  expect((await s.pass('sale-complete')).data.status).toBe('completed');
+  const view=(await s.call(s.path+'/logistics')).data;
+  expect(view.inventory).toHaveLength(0);expect(view.garage.fleet).toHaveLength(0);
+  expect((await s.call(s.path)).data.cashCents).toBe(before+172000);
+  const ledger=(await s.call(s.path+'/finances/ledger')).data;
+  expect(ledger.filter((e:any)=>['equipment_sale','vehicle_sale'].includes(e.entryType))).toHaveLength(2);
+  expect(s.db.prepare("SELECT count(*) n FROM online_equipment WHERE id='kit-sale-buy-kit-0'").get()).toMatchObject({n:1});
+  expect(s.db.prepare("SELECT count(*) n FROM online_vehicles WHERE id='vehicle-sale-buy-vehicle'").get()).toMatchObject({n:1});
+ }finally{s.db.close()}
+});
+
+it('vendas: não permite vender itens em entrega e permite cancelar venda planejada',async()=>{
+ const s=await fixture();try{
+  await s.action('/equipment/purchases','sale-wait-kit',{catalogId:'combat-1',quantity:1});
+  await s.pass('sale-start-delivery');
+  expect((await s.action('/equipment/kit-sale-wait-kit-0/sell','sale-too-early')).data.code).toBe('KIT_UNAVAILABLE');
+  await s.pass('sale-finish-delivery',3);
+  expect((await s.action('/equipment/kit-sale-wait-kit-0/sell','sale-cancelled')).data.queued).toBe(true);
+  await s.action('/orders/sale-cancelled/cancel','sale-cancel-order');
+  await s.pass('sale-after-cancel');
+  expect((await s.call(s.path+'/logistics')).data.inventory).toHaveLength(1);
+ }finally{s.db.close()}
+});

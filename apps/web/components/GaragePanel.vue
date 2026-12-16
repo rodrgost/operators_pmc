@@ -28,6 +28,7 @@ const props=defineProps<{
 }>()
 const emit=defineEmits<{
  purchase:[model:Model]
+ sell:[vehicle:FleetVehicle]
  cancel:[id:string]
 }>()
 function compatibleMissions(model:Model){
@@ -38,7 +39,7 @@ const pendingPurchases=computed(()=>props.orders.filter(order=>order.kind==='veh
 const ownedCount=(id:string)=>props.garage.fleet.filter(vehicle=>vehicle.catalogId===id).length
 const statuses={available:'Disponível',in_delivery:'Em entrega',maintenance:'Em manutenção',in_mission:'Em missão'}
 const purchases=(id:string)=>props.orders.filter(order=>order.kind==='vehicle_purchase'&&order.command.catalogId===id)
-const maintenance=(id:string)=>props.orders.filter(order=>order.kind==='vehicle_maintenance'&&order.target===id)
+const maintenance=(id:string)=>props.orders.filter(order=>['vehicle_maintenance','vehicle_sale'].includes(order.kind)&&order.target===id)
 const spendable=computed(()=>props.cashCents-props.orders.reduce((total,order)=>total+order.costCents,0))
 </script>
 
@@ -60,17 +61,25 @@ const spendable=computed(()=>props.cashCents-props.orders.reduce((total,order)=>
   <template v-else>
   <p class="service-note">Manutenção cobrada por dia trabalhado. Veículos com pelo menos 20% de condição podem interromper o serviço para uma missão.</p>
   <div class="personnel-grid">
-   <article v-for="vehicle in garage.fleet" :key="vehicle.id" :id="'garage-fleet-'+vehicle.id" class="panel" data-action-card>
-    <GarageVehicleHeader :catalog-id="vehicle.catalogId" :name="vehicle.name"
-     :body-style="vehicle.bodyStyle" :description="vehicle.description" />
-    <p class="garage-status"><span class="state-badge" :class="vehicle.status==='available'&&vehicle.condition>=20?'ready':vehicle.status==='in_mission'?'active':'attention'">{{vehicle.status==='available'&&vehicle.condition===0?'Requer manutenção':statuses[vehicle.status]}}</span><span>Condição {{vehicle.condition}}%</span></p>
-    <p>Até {{vehicle.operatorCapacity}} operadores · carga {{transportLoadCapacity(vehicle.catalogId)}}</p>
-    <p v-if="vehicle.dueTurn!==null">{{vehicle.status==='maintenance'?'Conclusão estimada do serviço':'Entrega prevista'}} em {{dateAt(vehicle.dueTurn)}}</p>
-    <PendingOrderNotice :orders="maintenance(vehicle.id)" :disabled="locked" @remove="emit('cancel',$event)" />
-    <p v-if="vehicle.status==='available'&&vehicle.condition<100&&!maintenance(vehicle.id).length">
-     Aguardando manutenção automática · estimativa {{money(vehicle.maintenanceCostCents)}}
-    </p>
-   </article>
+   <ResourceCard v-for="vehicle in garage.fleet" :id="'garage-fleet-'+vehicle.id" :key="vehicle.id"
+    :status="vehicle.status==='available'?(vehicle.condition>=20?'ready':'unready'):vehicle.status==='in_mission'?'in_use':vehicle.status"
+    :status-label="vehicle.status==='available'&&vehicle.condition===0?'Requer manutenção':statuses[vehicle.status]">
+    <template #identity><GarageVehicleHeader :catalog-id="vehicle.catalogId" :name="vehicle.name"
+     :body-style="vehicle.bodyStyle" :description="vehicle.description" /></template>
+    <template #metrics>
+     <div><dt>Condição</dt><dd>{{vehicle.condition}}%</dd></div>
+     <div><dt>Operadores</dt><dd>Até {{vehicle.operatorCapacity}}</dd></div>
+     <div><dt>Capacidade de carga</dt><dd>{{transportLoadCapacity(vehicle.catalogId)}}</dd></div>
+    </template>
+    <template #details>
+     <p v-if="vehicle.dueTurn!==null">{{vehicle.status==='maintenance'?'Conclusão estimada do serviço':'Entrega prevista'}} em {{dateAt(vehicle.dueTurn)}}</p>
+     <p v-else-if="vehicle.status==='available'&&vehicle.condition<100&&!maintenance(vehicle.id).length">Aguardando manutenção automática · estimativa {{money(vehicle.maintenanceCostCents)}}</p>
+    </template>
+    <template #actions>
+     <button type="button" class="secondary action-block" :disabled="locked||vehicle.status!=='available'||!!maintenance(vehicle.id).length" @click="emit('sell',vehicle)">Vender · {{money(Math.floor(vehicle.priceCents*vehicle.condition/200))}}</button>
+     <PendingOrderNotice :orders="maintenance(vehicle.id)" :disabled="locked" @remove="emit('cancel',$event)" />
+    </template>
+   </ResourceCard>
   </div>
   </template>
  </section>
@@ -101,8 +110,8 @@ const spendable=computed(()=>props.cashCents-props.orders.reduce((total,order)=>
 .garage-tabs button span{font-size:var(--text-caption);font-variant-numeric:tabular-nums}
 .garage-empty{padding:var(--space-4) 0;color:#bccbd2}
 .garage-empty h3{color:var(--command-accent)}
-.garage-status{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2)}
 .garage-owned{color:var(--command-accent);font-weight:600}
 .garage-fleet,.service-note{margin:0 0 var(--space-4)}
 .service-note{color:#bccbd2}
 </style>
+
