@@ -15,6 +15,8 @@ export function orderRoute(path:string[],method:string){
  const [,,area,target,action,sub]=path;let scope='',kind='',id='',schema:any;
  if(method==='POST'&&area==='equipment'&&target==='purchases'){scope='logistics';kind='purchase';schema=purchaseSchema;}
  else if(method==='POST'&&area==='garage'&&target==='purchases'){scope='logistics';kind='vehicle_purchase';schema=vehiclePurchaseSchema;}
+ else if(method==='POST'&&area==='garage'&&target&&action==='sell'){scope='logistics';kind='vehicle_sale';id=target;schema=commandSchema;}
+ else if(method==='POST'&&area==='equipment'&&target&&action==='sell'){scope='logistics';kind='equipment_sale';id=target;schema=commandSchema;}
  else if(method==='POST'&&area==='garage'&&target&&action==='maintenance'){scope='logistics';kind='vehicle_maintenance';id=target;schema=commandSchema;}
  else if(method==='POST'&&area==='equipment'&&isEquipmentService(action)){scope='logistics';kind=action;id=target;schema=commandSchema;}
  else if(method==='POST'&&area==='headquarters'&&target==='modules'&&sub==='upgrade'){scope='logistics';kind='upgrade';id=action;schema=commandSchema;}
@@ -82,6 +84,8 @@ export async function applyOrder(context:any,order:Order,digest:Digest,replaying
 export async function prepareOrders(db:Database,g:Campaign,digest:Digest,pending?:Order[]){const list=pending??await orders(db,g.id),context=await planContext(db,g);for(const order of list){try{await applyOrder(context,order,digest,true);order.dueTurn=dueTurn(order,context);order.previewText=preview(order,context);}catch(e){if(e instanceof ApiError)throw new ApiError(422,'PENDING_ORDER_INVALID',order.title+': '+e.message);throw e;}}return {context,list};}
 function label(order:Order,context:any){const names:any={hire:'Contratar operador',renew:'Renovar vínculo',squad_create:'Criar equipe',squad_update:'Editar equipe',squad_member_add:'Adicionar integrante',squad_member_remove:'Remover integrante',activity:'Iniciar atividade',activity_cancel:'Interromper atividade',squad_training:'Treinar equipe',purchase:'Comprar kits',upgrade:'Melhorar módulo',maintenance:'Reparar kit',resupply:'Repor suprimentos',refurbish:'Reparar e repor kit',accept:'Aceitar contrato',cancel:'Cancelar contrato',start:'Iniciar missão',withdraw:'Retirar equipe',decision:'Responder decisão'};
  if(order.kind==='purchase')return `Comprar ${order.command.quantity} ${order.command.quantity===1?'kit':'kits'} ${catalog.find(c=>c.id===order.command.catalogId)?.name??''}`;
+ if(order.kind==='equipment_sale'){const kit=context.l?.equipment.find((k:any)=>k.id===order.target);return 'Vender '+(catalog.find(c=>c.id===kit?.catalog_id)?.name??'kit');}
+ if(order.kind==='vehicle_sale'){const vehicle=context.l?.vehicles.find((v:any)=>v.id===order.target);return 'Vender '+(vehicleType(vehicle?.catalog_id)?.name??'veículo');}
  if(order.kind==='vehicle_purchase')return 'Comprar '+(vehicleType(order.command.catalogId)?.name??'veículo');
  if(order.kind==='vehicle_maintenance'){
   const vehicle=context.l?.vehicles.find((v:any)=>v.id===order.target);
@@ -126,3 +130,4 @@ export async function cancelOrder(db:Database,id:string,owner:string,orderId:str
 // from each staged command are retained here (ledger, history and idempotency records).
 export function plannedFacts(context:any,guard:string,args:any[],turn:number):Statement[]{return context.builders.flatMap((build:any)=>build(guard,args).filter((s:any)=>/^INSERT INTO online_(ledger|personnel_history|actions)\b/.test(s.planningSql)).map((s:any)=>s.materialize(turn)));}
 export function orderCommitWrites(db:Database,g:Campaign,list:Order[],guard:string,args:any[],turn:number){return list.length?[db.prepare(`UPDATE online_pending_orders SET status='committed',committed_turn=? WHERE game_id=? AND id IN(SELECT value FROM json_each(?)) AND status='pending' AND ${guard}`).bind(turn,g.id,JSON.stringify(list.map(o=>o.id)),...args)]:[];}
+

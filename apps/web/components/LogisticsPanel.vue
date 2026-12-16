@@ -3,6 +3,9 @@ const {feedbackTarget,captureAction}=useActionFeedback()
 const props=defineProps<{game:any;section?:string;kitNavigation?:{category:string;catalogId?:string}|null}>(),emit=defineEmits(['changed','processing','update:section'])
 const dateAt=(turn:number|null|undefined,includeYear=false)=>formatCampaignTurn(props.game,turn,includeYear)
 const data=ref<any>(null),busy=ref(false),error=ref(''),notice=ref(''),quantity=ref<number|string>(1)
+const sale=ref<{type:'equipment'|'garage';item:any}|null>(null)
+const saleValue=computed(()=>sale.value?Math.floor(sale.value.item.priceCents*sale.value.item.condition/200):0)
+async function scheduleSale(){if(!sale.value)return;const target=sale.value;await run('/'+target.type+'/'+target.item.id+'/sell');if(!error.value&&!pending.value)sale.value=null}
 const mode=computed(()=>props.section==='catalog'?'inventory':props.section==='inventory'||props.section==='garage'?props.section:'headquarters')
 const depotButton=()=>document.getElementById('logistics-m-depot')
 const sectionHeading=ref<HTMLElement|null>(null)
@@ -315,6 +318,7 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
   <GaragePanel :garage="data.garage" :orders="data.pendingOrders" :locked="locked"
    :arrears="!!data.headquarters.arrearsCents" :cash-cents="game.cashCents" :money="money" :date-at="dateAt"
    @purchase="model=>run('/garage/purchases',{catalogId:model.id})"
+   @sell="vehicle=>sale={type:'garage',item:vehicle}"
    @cancel="cancelQueued" />
  </template>
  <template v-else-if="!facilityDetail">
@@ -358,24 +362,39 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
   </FocusDialog>
   <p v-if="!data.inventory.length" class="empty">Estoque vazio.</p>
   <div v-else class="personnel-grid">
-   <article v-for="kit in data.inventory" :key="kit.id" :id="'logistics-k-'+kit.id" data-action-card tabindex="-1" class="panel">
-    <StateBadge :status="kit.ready?'ready':kit.status" :label="kitStatus(kit)" />
-    <h3><GameLabel kind="kit" :code="kit.category" :label="'Kit '+kit.name" /></h3>
-    <p>Condição {{kit.condition}} / 100<br>Suprimentos {{kit.supplies}} / 100<br>Carga em missão {{kit.missionWeight}} · Armazenagem {{kit.weight}}</p>
-    <p v-if="kit.dueTurn!=null">{{kit.status==='maintenance'?'Conclusão estimada do serviço':'Entrega prevista'}} para {{dateAt(kit.dueTurn)}}</p>
-    <template v-else-if="kit.status==='available'&&kit.condition>0&&(kit.maintenanceCostCents||kit.resupplyCostCents)">
-     <p>Aguardando serviço automático</p>
-     <ul class="logistics-service-costs" aria-label="Custos dos serviços disponíveis">
-      <li v-if="kit.maintenanceCostCents">Reparo · estimativa {{money(kit.maintenanceCostCents)}}</li>
-      <li v-if="kit.resupplyCostCents">Reposição · estimativa {{money(kit.resupplyCostCents)}}</li>
-      <li v-if="kit.maintenanceCostCents&&kit.resupplyCostCents">Reparo e reposição · estimativa {{money(kit.refurbishCostCents)}}</li>
-     </ul>
+   <ResourceCard v-for="kit in data.inventory" :id="'logistics-k-'+kit.id" :key="kit.id" :status="kit.ready?'ready':kit.status" :status-label="kitStatus(kit)">
+    <template #identity><h3><GameLabel kind="kit" :code="kit.category" :label="'Kit '+kit.name" /></h3></template>
+    <template #metrics>
+     <div><dt>Condição</dt><dd>{{kit.condition}}%</dd></div>
+     <div><dt>Suprimentos</dt><dd>{{kit.supplies}}%</dd></div>
+     <div><dt>Carga em missão</dt><dd>{{kit.missionWeight}}</dd></div>
+     <div><dt>Armazenagem</dt><dd>{{kit.weight}}</dd></div>
     </template>
-    <PendingOrderNotice :orders="scheduled(kit.id)" label-kind="kit" :label-code="kit.category" :disabled="locked" @remove="cancelQueued" />
-   </article>
+    <template #details>
+     <p v-if="kit.dueTurn!=null">{{kit.status==='maintenance'?'Conclusão estimada do serviço':'Entrega prevista'}} para {{dateAt(kit.dueTurn)}}</p>
+     <template v-else-if="kit.status==='available'&&kit.condition>0&&(kit.maintenanceCostCents||kit.resupplyCostCents)">
+      <p>Aguardando serviço automático</p>
+      <ul class="logistics-service-costs" aria-label="Custos dos serviços disponíveis">
+       <li v-if="kit.maintenanceCostCents">Reparo · estimativa {{money(kit.maintenanceCostCents)}}</li>
+       <li v-if="kit.resupplyCostCents">Reposição · estimativa {{money(kit.resupplyCostCents)}}</li>
+       <li v-if="kit.maintenanceCostCents&&kit.resupplyCostCents">Reparo e reposição · estimativa {{money(kit.refurbishCostCents)}}</li>
+      </ul>
+     </template>
+    </template>
+    <template #actions>
+     <button type="button" class="secondary action-block" :disabled="locked||kit.status!=='available'||!!kit.missionId||!!scheduled(kit.id).length" @click="sale={type:'equipment',item:kit}">Vender · {{money(Math.floor(kit.priceCents*kit.condition/200))}}</button>
+     <PendingOrderNotice :orders="scheduled(kit.id)" label-kind="kit" :label-code="kit.category" :disabled="locked" @remove="cancelQueued" />
+    </template>
+   </ResourceCard>
   </div>
  </template>
- </template><p v-else>Carregando infraestrutura…</p></div></template>
+ </template><p v-else>Carregando infraestrutura…</p>
+ <FocusDialog v-if="sale" title="Confirmar venda" :busy="busy" :error="error" @close="sale=null">
+  <p>Vender {{sale.item.name}} por {{money(saleValue)}}?</p>
+  <p>O valor corresponde a 50% do preço de compra, ajustado à condição de {{sale.item.condition}}%. A venda será executada ao avançar o dia.</p>
+  <template #footer><button type="button" class="primary action-block" :disabled="locked" @click="scheduleSale">Agendar venda · {{money(saleValue)}}</button></template>
+ </FocusDialog>
+ </div></template>
 
 <style scoped>
 .logistics-panel{min-width:0;padding-bottom:var(--space-3)}
@@ -471,3 +490,4 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
 .kit-buy-form p{margin:0}
 .service-note{color:var(--color-text-muted);margin:0 0 var(--space-4)}
 </style>
+

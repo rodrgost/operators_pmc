@@ -220,9 +220,10 @@ export async function handleApi(request:Request,env:{DB:Database},execution:'que
    }
    if(request.method==='POST'&&path[2]==='garage'){
     if(path[3]==='purchases')return json(await logisticsAction(db,id,owner,'vehicle_purchase','',vehiclePurchaseSchema.parse(await request.json()),digest),201);
+    if(path[4]==='sell')return json(await logisticsAction(db,id,owner,'vehicle_sale',path[3],commandSchema.parse(await request.json()),digest));
     if(path[4]==='maintenance')return json(await logisticsAction(db,id,owner,'vehicle_maintenance',path[3],commandSchema.parse(await request.json()),digest));
    }
-   if(request.method==='POST'){const body=await request.json();if(path[2]==='equipment'&&path[3]==='purchases')return json(await logisticsAction(db,id,owner,'purchase','',purchaseSchema.parse(body),digest),201);if(path[2]==='equipment'&&isEquipmentService(path[4]))return json(await logisticsAction(db,id,owner,path[4],path[3],commandSchema.parse(body),digest));if(path[2]==='headquarters'&&path[3]==='modules'&&path[5]==='upgrade')return json(await logisticsAction(db,id,owner,'upgrade',path[4],commandSchema.parse(body),digest));}
+   if(request.method==='POST'){const body=await request.json();if(path[2]==='equipment'&&path[3]==='purchases')return json(await logisticsAction(db,id,owner,'purchase','',purchaseSchema.parse(body),digest),201);if(path[2]==='equipment'&&path[4]==='sell')return json(await logisticsAction(db,id,owner,'equipment_sale',path[3],commandSchema.parse(body),digest));if(path[2]==='equipment'&&isEquipmentService(path[4]))return json(await logisticsAction(db,id,owner,path[4],path[3],commandSchema.parse(body),digest));if(path[2]==='headquarters'&&path[3]==='modules'&&path[5]==='upgrade')return json(await logisticsAction(db,id,owner,'upgrade',path[4],commandSchema.parse(body),digest));}
   }
   if(['contracts','missions','decisions','operations'].includes(path[2])){
    await ensureOperations(db,id,owner,digest);const current=await getGame(db,id,owner);
@@ -319,3 +320,4 @@ export async function handleApi(request:Request,env:{DB:Database},execution:'que
   console.error('API failure',e);return json({code:'INTERNAL_ERROR',message:'Não foi possível concluir a operação. Os avanços confirmados permanecem salvos.'},500);
  }
 }
+
