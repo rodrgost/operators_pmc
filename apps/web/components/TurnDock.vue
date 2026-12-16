@@ -75,6 +75,7 @@ function turnLabel(turns:number){
 const advanceReason=computed(()=>{
  const next=suggestion.value
  if(next.turns!==props.turns||!next.item?.title)return ''
+ if(next.item.kind==='hire')return 'Confirmar contratação · '+next.item.title.replace(/^Contratar\s+/,'')
  if(!showFinancialEvents.value&&next.item.tab==='finance')return ''
  if(next.beforeDeadline)return 'Você terá '+campaignDuration(1)+' para agir · '+next.item.title
  if(next.item.requiresAction)return 'Prazo para agir · '+next.item.title
@@ -108,6 +109,7 @@ watch(()=>props.busy,busy=>{if(!busy&&!props.pending)emit('update:turns',suggest
     <small v-if="!busy&&!locked&&!pending&&result?.status!=='failed'">Até {{dateAt(game.currentTurn+turns)}}</small>
    </button>
   </div>
+  <p v-if="advanceReason&&suggestion.item?.kind==='hire'&&!busy&&!pending&&result?.status!=='failed'" class="agenda-help" role="status">{{advanceReason}}</p>
  </div>
  <FocusDialog v-if="agendaOpen" title="Agenda" :error="error" @close="agendaOpen=false">
   <div class="agenda-screen">

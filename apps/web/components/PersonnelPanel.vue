@@ -22,7 +22,7 @@ function squadRole(operator:any,squad:any){
  return [squad?.leaderId===operator.id?'Líder':squad?.deputyId===operator.id?'Substituto':'',specs[operator.specialization]].filter(Boolean).join(' · ')
 }
 const squadToDisband=ref<{id:string;name:string}|null>(null)
-const specialty=ref(''),candidateSort=ref('salary'),search=ref(''),comparisonIds=ref<string[]>([])
+const specialty=ref(''),candidateSort=ref('specialty'),search=ref(''),comparisonIds=ref<string[]>([])
 const candidates=computed(()=>candidateList(data.value.candidates,specialty.value,candidateSort.value,search.value))
 const routes=useState<Record<string,string>>('campaign-sections',()=>({}))
 const activeScope=useState('campaign-active-scope',()=> 'overview')
@@ -73,8 +73,9 @@ const rosterGroups=computed(()=>{
   groups.push({key:squad.id,name:squad.name,squad,total:squad.memberIds.length,operators})
  }
  if(operatorsById.size)groups.push({key:'unassigned',name:'Sem equipe',squad:null,total:operatorsById.size,operators:[...operatorsById.values()]})
- if(!specialty.value&&!search.value.trim())return groups
- return groups.map(group=>({...group,operators:group.operators.filter(operator=>matchesPersonnel(operator,specialty.value,search.value))})).filter(group=>group.operators.length)
+ const sorted=groups.map(group=>({...group,operators:sortPersonnelBySpecialty(group.operators)}))
+ if(!specialty.value&&!search.value.trim())return sorted
+ return sorted.map(group=>({...group,operators:group.operators.filter(operator=>matchesPersonnel(operator,specialty.value,search.value))})).filter(group=>group.operators.length)
 })
 const visibleRosterGroups=computed(()=>showingSquads.value?rosterGroups.value.filter(group=>group.squad):rosterGroups.value)
 const assignedTeams=computed(()=>{
@@ -257,7 +258,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
  </div>
  <div class="company-filters">
   <label class="personnel-label">Especialidade<select v-model="specialty"><option value="">Todas</option><option v-for="(label,key) in specs" :key="key" :value="key">{{label}}</option></select></label>
-  <label v-if="onlyCandidates" class="personnel-label">Ordenar candidatos<select v-model="candidateSort"><option value="salary">Menor salário</option><option value="bonus">Menor bônus</option><option value="level">Maior nível</option><option value="leadership">Maior liderança</option></select></label>
+  <label v-if="onlyCandidates" class="personnel-label">Ordenar candidatos<select v-model="candidateSort"><option value="specialty">Especialidade</option><option value="salary">Menor salário</option><option value="bonus">Menor bônus</option><option value="level">Maior nível</option><option value="leadership">Maior liderança</option></select></label>
   <button v-if="specialty||search.trim()" type="button" class="secondary action-block" @click="search='';specialty=''">Limpar busca e filtros</button>
  </div>
  </details>

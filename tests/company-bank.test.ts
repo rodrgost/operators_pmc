@@ -17,6 +17,16 @@ it('agrupa apenas despesas e mantém tipos desconhecidos no extrato', () => {
   expect(spending.map(({ id, share }) => [id, share])).toEqual([['salary',75],['other',25]])
 })
 
+it('separa compras e manutenção de equipamentos e veículos, inclusive no histórico', () => {
+  const spending = bankSpending([
+    entry(1, 'equipment_purchase', -600), entry(2, 'equipment_resupply', -100),
+    entry(1, 'vehicle_purchase', -2_000), entry(3, 'vehicle_maintenance', -300),
+    entry(4, 'vehicle_sale', 500),
+  ])
+  expect(spending.map(({ id, amount }) => [id, amount])).toEqual([['equipment', 700], ['vehicles', 2_300]])
+  expect(spending.reduce((total, item) => total + item.share, 0)).toBeCloseTo(100)
+})
+
 it('decompõe a projeção acumulada sem duplicar dívidas e ordens pendentes', () => {
   const first = { turns: 1, throughTurn: 9, salaryCents: 0, headquartersCents: 0, debtCents: 200, refundCents: 0, obligationsCents: 200, cashAfterObligationsCents: 9_500 }
   const second = { ...first, turns: 2, throughTurn: 10, salaryCents: 800, obligationsCents: 1_000, cashAfterObligationsCents: 8_700 }

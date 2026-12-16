@@ -8,6 +8,11 @@ it('ordens instantâneas não ocultam o próximo compromisso; agenda vazia usa u
  expect(nextTurnCount(1,{pendingOrders:[{id:'hire'}],agenda:[{dueTurn:4}]})).toBe(3);
  expect(nextTurnCount(1,{agenda:[]})).toBe(1);
 });
+it('sugere um dia para confirmar contratações pendentes',()=>{
+ const hire={id:'h',kind:'hire',title:'Contratar Ana'}
+ expect(nextAdvance(2,{pendingOrders:[hire],agenda:[{dueTurn:8,title:'Entrega'}]})).toEqual({turns:1,item:hire,beforeDeadline:false})
+ expect(nextTurnCount(2,{pendingOrders:[{...hire,id:'h2'},hire]})).toBe(1)
+});
 it('ignora prazos vencidos e respeita o limite do lote',()=>{
  expect(nextTurnCount(5,{agenda:[{dueTurn:4},{dueTurn:5},{dueTurn:9}]})).toBe(4);
  expect(nextTurnCount(0,{agenda:[{dueTurn:60}]})).toBe(28);

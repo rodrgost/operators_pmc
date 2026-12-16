@@ -10,6 +10,10 @@ export function nextAdvance(currentTurn:number,command:{agenda?:Milestone[];pend
  let next:{turns:number;item:Milestone;beforeDeadline:boolean}|undefined
  for(const item of [...(command?.agenda??[]),...pending]){
   if(item.scope==='logistics'&&['maintenance','resupply','refurbish'].includes(item.kind??''))continue
+  if(item.kind==='hire'){
+   if(!next||next.turns>1||(next.turns===1&&!next.item.requiresAction&&next.item.kind!=='hire'))next={turns:1,item,beforeDeadline:false}
+   continue
+  }
   if(item.dueTurn==null)continue
   const remaining=item.dueTurn-currentTurn
   if(!Number.isFinite(remaining)||remaining<=0)continue
