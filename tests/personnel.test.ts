@@ -60,9 +60,9 @@ it('pessoal: salários reconciliam ledger, vínculo permanece ativo e mercado ex
  const s=await campaign();try{
   const old=await view(s);const hired=await hire(s);expect(hired.status).toBe(201);
   const initial=(await view(s)).operators[0],salary=initial.employment.salary_cents;
-  expect((await advance(s,28)).data.status).toBe('completed');
+  expect((await advance(s,28)).data.status).toBe('completed');await advance(s,3,'month-start');
   const current=await view(s);expect(current.candidates.some((c:any)=>c.id===old.candidates[1].id)).toBe(false);
-  expect(current.operators[0].employment.next_pay_turn).toBe(56);
+  expect(current.operators[0].employment.next_pay_turn).toBe(59);
   const ledger=(await s.call(s.path+'/finances/ledger')).data;
   expect(ledger.reduce((n:number,e:any)=>n+e.amountCents,0)).toBe((await s.call(s.path)).data.cashCents);
   expect(ledger.filter((e:any)=>e.entryType==='salary_payment').map((e:any)=>e.amountCents)).toEqual([-salary]);
@@ -76,14 +76,14 @@ it('pessoal: salário segue após o prazo legado e a dispensa encerra novas cobr
  const s=await campaign();try{
   await hire(s);s.db.prepare('UPDATE online_employment SET end_turn=1 WHERE game_id=?').run(s.g.id);for(let i=0;i<4;i++)expect((await advance(s,28,'week-'+i)).data.status).toBe('completed');
   const p=await view(s),op=p.operators[0];expect(op.employment.end_turn).toBeNull();
-  expect((await s.call(s.path+'/finances/ledger')).data.filter((e:any)=>e.entryType==='salary_payment')).toHaveLength(4);
+  expect((await s.call(s.path+'/finances/ledger')).data.filter((e:any)=>e.entryType==='salary_payment')).toHaveLength(3);
   const url=s.path+'/operators/'+op.id+'/dismiss',command={requestId:'dismiss',expectedVersion:p.stateVersion};
   const result=await s.call(url,command);
   expect(result.data).toMatchObject({action:'dismiss',operatorId:op.id,currentTurn:112});
   expect((await s.call(url,command)).data).toEqual(result.data);
   expect(await view(s)).toMatchObject({employed:0,monthlySalaryCents:0,operators:[{employment:null,lastEmployment:{status:'dismissed'}}]});
   await advance(s,28,'after-dismiss');
-  expect((await s.call(s.path+'/finances/ledger')).data.filter((e:any)=>e.entryType==='salary_payment')).toHaveLength(4);
+  expect((await s.call(s.path+'/finances/ledger')).data.filter((e:any)=>e.entryType==='salary_payment')).toHaveLength(3);
  }finally{s.db.close()}
 });
 it('pessoal: falta de caixa cria dívida sem débito fictício; quitação posterior é única',async()=>{
@@ -93,11 +93,11 @@ it('pessoal: falta de caixa cria dívida sem débito fictício; quitação poste
   const cash=(await s.call(s.path)).data.cashCents;
   s.db.prepare('INSERT INTO online_ledger VALUES(?,?,?,?,?)').run(s.g.id,'fixture-expense','expense',0,-cash);
   s.db.prepare('UPDATE online_games SET cash_cents=0 WHERE id=?').run(s.g.id);
-  await advance(s,28);const p=await view(s);expect(p.arrearsCents).toBe(op.employment.salary_cents);expect(p.operators[0].morale).toBe(70);
+  await advance(s,28);await advance(s,3,'month-start');const p=await view(s);expect(p.arrearsCents).toBe(op.employment.salary_cents);expect(p.operators[0].morale).toBe(70);
   expect((await s.call(s.path)).data.status).toBe('financial_crisis');
   expect((await s.call(s.path+'/finances/ledger')).data.filter((e:any)=>e.entryType==='salary_payment')).toHaveLength(0);
   const credit=op.employment.salary_cents;
-  s.db.prepare('INSERT INTO online_ledger VALUES(?,?,?,?,?)').run(s.g.id,'fixture-income','income',28,credit);
+  s.db.prepare('INSERT INTO online_ledger VALUES(?,?,?,?,?)').run(s.g.id,'fixture-income','income',31,credit);
   s.db.prepare('UPDATE online_games SET cash_cents=? WHERE id=?').run(credit,s.g.id);
   await advance(s,1,'settle');expect((await view(s)).arrearsCents).toBe(0);
   expect((await s.call(s.path+'/finances/ledger')).data.reduce((n:number,e:any)=>n+e.amountCents,0)).toBe(0);
@@ -139,7 +139,7 @@ it('pessoal: avanço individual e lote produzem mesmos salários, condições e 
 
 it('pessoal: oferta expirada, dinheiro e capacidade são validados antes de contratar',async()=>{
  const s=await campaign();try{
-  const p=await view(s),expired=p.candidates[0];await advance(s,28);
+  const p=await view(s),expired=p.candidates[0];await advance(s,28);await advance(s,3,'month-start');
   let version=(await view(s)).stateVersion;
   expect((await s.call(s.path+'/recruitment/hire',{requestId:'expired',expectedVersion:version,candidateId:expired.id,weeks:4})).data.code).toBe('CANDIDATE_UNAVAILABLE');
   s.db.prepare('UPDATE online_games SET cash_cents=0 WHERE id=?').run(s.g.id);
@@ -185,13 +185,13 @@ it('pessoal: falha no ledger desfaz contratação e retry continua sem duplicar'
 });
 
 it('pessoal: falha no fechamento salarial faz rollback e retomada paga uma única vez',async()=>{
- let fail=false;const s=await campaign((sql,args)=>{if(fail&&sql.startsWith('INSERT INTO online_turn_summaries')&&args[1]===28)throw Error('payroll fault');});
+ let fail=false;const s=await campaign((sql,args)=>{if(fail&&sql.startsWith('INSERT INTO online_turn_summaries')&&args[1]===31)throw Error('payroll fault');});
  try{
-  await hire(s);const initial=(await s.call(s.path)).data.cashCents;fail=true;
-  const failed=await advance(s,28,'payroll');expect(failed.data).toMatchObject({status:'failed',currentTurn:27,processedTurns:27});
-  expect((await s.call(s.path)).data.cashCents).toBe(initial);expect((await view(s)).operators[0].employment.next_pay_turn).toBe(28);
+  await hire(s);const initial=(await s.call(s.path)).data.cashCents;await advance(s,28,'before-payroll');fail=true;
+  const failed=await advance(s,3,'payroll');expect(failed.data).toMatchObject({status:'failed',currentTurn:30,processedTurns:2});
+  expect((await s.call(s.path)).data.cashCents).toBe(initial);expect((await view(s)).operators[0].employment.next_pay_turn).toBe(31);
   fail=false;const g=(await s.call(s.path)).data;
-  expect((await s.call(s.path+'/advances/payroll/resume',{expectedVersion:g.stateVersion})).data).toMatchObject({status:'completed',currentTurn:28});
+  expect((await s.call(s.path+'/advances/payroll/resume',{expectedVersion:g.stateVersion})).data).toMatchObject({status:'completed',currentTurn:31});
   expect((await s.call(s.path+'/finances/ledger')).data.filter((e:any)=>e.entryType==='salary_payment')).toHaveLength(1);
  }finally{s.db.close()}
 });
@@ -214,9 +214,9 @@ it('recrutamento: cinco especializações e renovação no primeiro dia do mês'
  const s=await campaign();try{
   const initial=await view(s);
   const coverage=(p:any)=>expect(new Set(p.candidates.map((c:any)=>c.specialization))).toEqual(new Set(['recon','assault','medic','technical','leader']));
-  coverage(initial);expect(initial.nextRecruitmentTurn).toBe(26);
-  await advance(s,25,'before-month');expect((await view(s)).candidates).toEqual(initial.candidates);
-  await advance(s,1,'new-month');const renewed=await view(s);coverage(renewed);expect(renewed.candidates).toHaveLength(6);expect(renewed.nextRecruitmentTurn).toBe(54);
+  coverage(initial);expect(initial.nextRecruitmentTurn).toBe(31);
+  await advance(s,28,'before-month');await advance(s,2,'before-month-2');expect((await view(s)).candidates).toEqual(initial.candidates);
+  await advance(s,1,'new-month');const renewed=await view(s);coverage(renewed);expect(renewed.candidates).toHaveLength(6);expect(renewed.nextRecruitmentTurn).toBe(59);
   expect(renewed.candidates.some((c:any)=>initial.candidates.some((old:any)=>old.id===c.id))).toBe(false);
   await advance(s,2,'old-boundary');expect((await view(s)).candidates).toEqual(renewed.candidates);
  }finally{s.db.close()}
