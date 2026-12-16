@@ -9,8 +9,6 @@ const logisticsSummary=ref<any>(null)
 const mobilizationRows=computed(()=>commandMobilization(personnelSummary.value,logisticsSummary.value,operationsSummary.value.missions??[],command.value?.pendingOrders??[]))
 const browserStorage=useRuntimeConfig().public.storageMode==='browser'
 const games=ref<any[]>([]),game=ref<any>(null),events=ref<any[]>([]),world=ref<any[]>([]),ledger=ref<any[]>([])
-const companyInitials=computed(()=>(game.value?.name?.match(/[\p{L}\p{N}]+/gu)??[])
- .slice(0,2).map((word:string)=>[...word][0]).join('').toLocaleUpperCase('pt-BR'))
 const tab=ref('overview'),busy=ref(false),error=ref(''),name=ref('Vanguard Security'),seed=ref(''),batch=ref(1),stop=ref(true),result=ref<any>(null),showCreate=ref(false)
 const advanceDuration=computed(()=>{
  const last=result.value
@@ -297,8 +295,7 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
      <span class="desktop-company-name">{{game.name}}</span>
      <span class="mobile-company">
       <span class="mobile-company-crest" aria-hidden="true">
-       <GameIcon :name="companyInitials?'company-shield':'operator-shield'" />
-       <span v-if="companyInitials">{{companyInitials}}</span>
+       <img src="/icons/icon-192.png?v=shield" alt="" width="28" height="28">
       </span>
       <strong>{{game.name}}</strong>
       <span class="mobile-company-chevron" aria-hidden="true">⌄</span>
@@ -348,10 +345,11 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
   <template v-if="!commandMapExpanded">
    <CommandCountryContext v-if="commandCountry" :name="commandCountry.name" :counts="commandCountryScope.counts" :disabled="busy||personnelWorking" @close="selectCommandCountry('')" @contracts="openCountryContracts(commandCountry.id)" @dossier="commandDossierOpen=true" />
    <section class="command-activity" aria-label="Resumo de operações">
-    <button v-for="operation in commandCards.alerts.slice(0,2)" :key="operation.id" type="button" class="command-activity-line command-activity-line--urgent" :disabled="busy||personnelWorking" @click="openCommandOperation(operation)"><GameIcon name="alert" /><span>{{operation.team||operation.title}} aguarda uma decisão</span></button>
-    <button v-if="commandCards.alerts.length>2" type="button" class="command-activity-line" :disabled="busy||personnelWorking" @click="navigate('operations','missions')">Ver todas as decisões · {{commandCards.alerts.length}}</button>
     <button v-if="activeOperations.length" type="button" class="command-activity-line" :disabled="busy||personnelWorking" @click="navigate('operations','missions')"><span><strong>{{activeOperations.length}}</strong> {{activeOperations.length===1?'operação em curso':'operações em curso'}}</span><span class="command-activity-link">Acompanhar</span></button>
     <p v-else class="command-activity-empty">Nenhuma operação em curso.</p>
+    <div v-if="activeOperations.length" class="command-operation-list">
+     <CommandOperationCard v-for="operation in commandCards.current.filter(item=>item.tone!=='preparation')" :key="operation.id" :operation="operation" :current-turn="game.currentTurn" :disabled="busy||personnelWorking" @open="openCommandOperation(operation)" />
+    </div>
     <button v-if="mapSummary.global.counts.preparations" type="button" class="command-activity-line" :disabled="busy||personnelWorking" @click="contractRegion='';agendaContractId='';navigate('contracts')">{{mapSummary.global.counts.preparations}} em preparação</button>
     <button type="button" class="command-activity-line" :disabled="busy||personnelWorking" @click="contractRegion='';agendaContractId='';navigate('contracts')"><span><strong>{{mapSummary.global.counts.available}}</strong> {{mapSummary.global.counts.available===1?'contrato disponível':'contratos disponíveis'}}</span><span class="command-activity-link">Consultar</span></button>
    </section>
@@ -520,4 +518,5 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
 .preparation-return-link strong{white-space:nowrap}
 .preparation-return-link>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--command-info)}
 </style>
+
 

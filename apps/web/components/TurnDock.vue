@@ -109,7 +109,6 @@ watch(()=>props.busy,busy=>{if(!busy&&!props.pending)emit('update:turns',suggest
     <small v-if="!busy&&!locked&&!pending&&result?.status!=='failed'">Até {{dateAt(game.currentTurn+turns)}}</small>
    </button>
   </div>
-  <p v-if="advanceReason&&suggestion.item?.kind==='hire'&&!busy&&!pending&&result?.status!=='failed'" class="agenda-help" role="status">{{advanceReason}}</p>
  </div>
  <FocusDialog v-if="agendaOpen" title="Agenda" :error="error" @close="agendaOpen=false">
   <div class="agenda-screen">
@@ -238,3 +237,4 @@ watch(()=>props.busy,busy=>{if(!busy&&!props.pending)emit('update:turns',suggest
  .dock-agenda{padding-inline:12px}
 }
 </style>
+

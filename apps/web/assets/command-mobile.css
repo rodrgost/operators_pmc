@@ -85,20 +85,10 @@
     border-right: 1px solid var(--command-line);
   }
 
-  .pmc-mobile .mobile-company-crest > * {
-    grid-area: 1 / 1;
-  }
-
-  .pmc-mobile .mobile-company-crest .game-icon {
+  .pmc-mobile .mobile-company-crest img {
     width: 28px;
     height: 28px;
-    color: #b6b587;
-  }
-
-  .pmc-mobile .company-details summary .mobile-company-crest > span {
-    color: var(--mobile-gold);
-    font: 700 11px/1 var(--ui-numeric-font);
-    letter-spacing: .03em;
+    object-fit: contain;
   }
 
   .pmc-mobile .mobile-company strong {
@@ -512,3 +502,4 @@
 .campaign-scroll .section-title-nav button:hover {
   color: #edf2f3;
 }
+

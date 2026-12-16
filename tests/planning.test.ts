@@ -237,3 +237,24 @@ it('vendas: não permite vender itens em entrega e permite cancelar venda planej
   expect((await s.call(s.path+'/logistics')).data.inventory).toHaveLength(1);
  }finally{s.db.close()}
 });
+
+it.each(['maintenance','resupply','refurbish'])('vende kit em serviço de %s e libera a vaga sem cobrança posterior',async(task)=>{
+ const s=await fixture();try{
+  await s.action('/equipment/purchases','service-sale-buy',{catalogId:'combat-1',quantity:1});
+  await s.pass('service-sale-delivery',4);
+  s.db.prepare("UPDATE online_equipment SET condition=80,supplies=80,status='available',task=NULL,due_turn=NULL WHERE id='kit-service-sale-buy-0'").run();
+  await s.action('/equipment/kit-service-sale-buy-0/'+task,'service-sale-start');
+  await s.pass('service-sale-service');
+  const before=(await s.call(s.path+'/logistics')).data;
+  const kit=before.inventory.find((k:any)=>k.id==='kit-service-sale-buy-0');
+  expect(kit.status).toBe('maintenance');
+  const price=Math.floor(kit.priceCents*kit.condition/200);
+  expect((await s.action('/equipment/'+kit.id+'/sell','service-sale')).data).toMatchObject({queued:true,costCents:-price});
+  const cash=(await s.call(s.path)).data.cashCents;
+  await s.pass('service-sale-complete');
+  const after=(await s.call(s.path+'/logistics')).data;
+  expect(after.inventory.some((k:any)=>k.id===kit.id)).toBe(false);
+  expect((await s.call(s.path)).data.cashCents).toBe(cash+price);
+  expect(after.preparationCapacity).toBe(before.preparationCapacity);
+ }finally{s.db.close()}
+});
