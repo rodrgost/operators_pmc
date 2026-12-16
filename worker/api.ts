@@ -165,8 +165,8 @@ export async function handleApi(request:Request,env:{DB:Database},execution:'que
    // Existing queued commands retain their original protocol, including retries after commit.
    const queued=await db.prepare('SELECT id FROM online_pending_orders WHERE game_id=? AND id=?').bind(id,body.requestId).first();
    const previous=await db.prepare('SELECT request_id FROM online_actions WHERE game_id=? AND request_id=?').bind(id,body.requestId).first();
-   if(!queued&&!previous&&(route.kind==='squad_training'||(route.kind==='activity'&&body.type==='training'))){
-    throw new ApiError(422,'TRAINING_AUTOMATIC','O treino em equipe acontece automaticamente ao avançar o tempo.');
+   if(!previous&&(route.kind==='squad_training'||(route.kind==='activity'&&body.type==='training'))){
+    throw new ApiError(422,'TRAINING_REMOVED','O treinamento foi removido. Os operadores evoluem em missões.');
    }
    const pending=await orders(db,id);
    const futureHire=['renew','activity'].includes(route.kind)&&pending.some(o=>o.kind==='hire'&&'operator-'+o.command.candidateId===route.target);

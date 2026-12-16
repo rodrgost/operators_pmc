@@ -575,10 +575,10 @@ it.each([false,true])('segurança estendida reserva a equipe e registra toda a c
  }finally{s.db.close()}
 });
 
-it('mobilização interrompe descanso, treino e tratamento aptos, liberando vagas sem apagar progresso',async()=>{
+it('mobilização interrompe descanso e tratamento aptos, liberando vagas',async()=>{
  const s=await fixture();try{
   s.db.prepare('UPDATE online_operators SET fatigue=10,health=90 WHERE game_id=?').run(s.g.id);
-  for(const [i,type] of ['rest','training','recovery'].entries()){
+  for(const [i,type] of ['rest','recovery'].entries()){
    expect((await s.action('/operators/'+s.ids[i]+'/activities','activity-'+i,{type,attribute:'combat'})).status).toBe(200);
   }
   const before=(await s.call(s.path+'/personnel')).data;
@@ -591,7 +591,7 @@ it('mobilização interrompe descanso, treino e tratamento aptos, liberando vaga
    .run(JSON.stringify({remaining:4,budget:400,prepaid:false}),s.plan.vehicleId);
   expect((await s.start()).status).toBe(201);
   expect(s.db.prepare("SELECT kind FROM online_reservations WHERE game_id=?").all(s.g.id)).toEqual(s.ids.map(()=>({kind:'mission'})));
-  expect(s.db.prepare("SELECT status FROM online_facility_activities WHERE game_id=?").all(s.g.id)).toEqual(s.ids.map(()=>({status:'cancelled'})));
+  expect(s.db.prepare("SELECT status FROM online_facility_activities WHERE game_id=?").all(s.g.id)).toEqual([0,1].map(()=>({status:'cancelled'})));
   expect(s.db.prepare("SELECT progress FROM online_training_progress WHERE game_id=?").get(s.g.id)).toEqual({progress:45});
   expect(s.db.prepare('SELECT condition,supplies,service_json FROM online_equipment WHERE id=?').get(s.plan.equipmentIds[0])).toEqual({condition:60,supplies:60,service_json:null});
   expect(s.db.prepare('SELECT condition,service_json FROM online_vehicles WHERE id=?').get(s.plan.vehicleId)).toEqual({condition:40,service_json:null});

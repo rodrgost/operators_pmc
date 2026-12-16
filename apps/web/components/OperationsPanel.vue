@@ -353,7 +353,6 @@ function planningAvailability(operator:any){
  const contract=selectedContract.value
  const deadline=contract?.mobilizationDueTurn??contract?.expiresTurn
  if(!reservation){
-  if(operator.baseActivity==='team_training')return label+' · Treino em equipe'
   if(operator.baseActivity==='rest')return label+' · Descanso automático'
   return label
  }

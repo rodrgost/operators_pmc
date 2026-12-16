@@ -110,20 +110,16 @@ export function missionEligible(p:Personnel,op:any,turn:number,activities:any[]=
 }
 export function baseRoutine(p:Personnel,turn:number){
  const resting:string[]=[];
- const training:string[][]=[];
  for(const squad of p.squads){
   if(JSON.parse(squad.directives_json).disbanded)continue;
-  const participants:string[]=[];
   for(const member of p.members.filter(m=>m.squad_id===squad.id)){
    const op=p.operators.find(o=>o.id===member.operator_id);
    if(!op)continue;
    const status=availability(p,op,turn);
    if(status==='exhausted'||(status==='available'&&op.fatigue>0))resting.push(op.id);
-   else if(status==='available')participants.push(op.id);
   }
-  if(participants.length>=2)training.push(participants.sort());
  }
- return {resting,training};
+ return {resting,training:[] as string[][]};
 }
 export function gainFamiliarity(p:Personnel,sortedIds:string[],gain:number){
  for(let i=0;i<sortedIds.length;i++)for(let j=i+1;j<sortedIds.length;j++){
@@ -170,19 +166,12 @@ export async function personnelTurn(original:Personnel,turn:number,cash:number,s
  }
  const ended=p.reservations.filter(r=>r.kind!=='mission'&&r.end_turn<=turn);
  for(const r of ended){const op=p.operators.find(o=>o.id===r.operator_id);if(!op)continue;
-  if(!managedIds.includes(op.id)&&r.kind==='training')op.fatigue=clamp(op.fatigue+balance.trainingFatigue);
   record('activity:'+r.source_id+':'+op.id,'activity_completed','Atividade concluída',{operatorId:op.id,kind:r.kind});
- }
- const groups=[...new Set(ended.filter(r=>r.kind==='training').map(r=>r.source_id))];
- for(const group of groups){
-  const ids=ended.filter(r=>r.kind==='training'&&r.source_id===group).map(r=>r.operator_id).sort();
-  gainFamiliarity(p,ids,balance.familiarityGain);
  }
  for(const id of routine.resting){
   const op=p.operators.find(o=>o.id===id);
   if(op)op.fatigue=clamp(op.fatigue-restFatiguePerTurn);
  }
- for(const ids of routine.training)gainFamiliarity(p,ids,balance.routineFamiliarityGain);
  if(ended.length)add('activity_completed','Atividades concluídas',ended.length+' operador(es) concluíram atividades.');
  p.reservations=p.reservations.filter(r=>!ended.includes(r));
  if(recruitmentMonth(campaignTimeAt(startDate,0,turn,dailyFromTurn))!==recruitmentMonth(campaignTimeAt(startDate,0,turn-1,dailyFromTurn))){p.candidates=await market(seed,recruitmentCycleOffset+turn,reputation,digest,p.operators);add('recruitment_refreshed','Mercado renovado','Novos candidatos disponíveis para contratação.');}

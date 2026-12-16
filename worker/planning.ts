@@ -5,7 +5,7 @@ import {readPersonnel,personnelAction,ensurePersonnel,hireSchema,renewSchema,act
 import {readLogistics,logisticsAction,ensureLogistics,purchaseSchema,vehiclePurchaseSchema} from './logistics.ts';
 import {readOperations,operationAction,ensureOperations,startSchema,decisionSchema} from './operations.ts';
 import {readIntelligence,analysisAction,ensureIntelligence,analysisSchema,normalizeAnalysis} from './intelligence.ts';
-import {catalog,isEquipmentService,trainingEstimate,config as logisticsConfig} from '../packages/engine/logistics.ts';
+import {catalog,isEquipmentService,config as logisticsConfig} from '../packages/engine/logistics.ts';
 import type {Digest} from '../packages/engine/personnel.ts';
 import {analysisTitle} from '../packages/rules/intelligence-labels.ts';
 import {gameDate} from '../packages/engine/core.ts';
@@ -63,10 +63,6 @@ function preview(order:Order,context:any){
   return `Fadiga no primeiro avanço: ${op.fatigue} → ${Math.max(0,op.fatigue-logisticsConfig.restFatiguePerTurn)}. Recuperação prevista para ${timing} (${duration}).`;
  }
  if(order.kind==='activity'&&order.command.type==='recovery')return `Tratamento até saúde 100. Conclusão prevista para ${timing}. Ferimentos graves exigem pelo menos ${campaignDuration(logisticsConfig.seriousRecoveryTurns)}.`;
- if(order.kind==='activity'&&order.command.type==='training'&&context.l){
-  const op=context.p.operators.find((o:any)=>o.id===order.target),estimate=trainingEstimate(context.l,op,order.command.attribute??'combat',turn);
-  return `Sessão de ${campaignDuration(estimate.turns)}, até ${timing}. Atributo ${estimate.attributeBefore} → ${estimate.attributeAfter}. Progresso ${estimate.progressBefore}/100 → ${estimate.progressAfter}/100. O progresso é preservado ao interromper.`;
- }
  return `${order.kind==='start'?'Próxima etapa prevista':'Conclusão prevista'} para ${timing} (${duration}).`;
 }
 export async function planContext(db:Database,g:Campaign){

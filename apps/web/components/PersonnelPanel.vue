@@ -99,7 +99,6 @@ const actionLabels:Record<OperatorView,string>={reactivate:'Reativar vínculo',d
 const activityLabels:Record<string,string>={rest:'Descanso',recovery:'Tratamento',training:'Treino',mission:'Missão'}
 function currentOperatorActivity(operator:any){
  if(operator.reservation)return activityLabels[operator.reservation.kind]
- if(operator.baseActivity==='team_training')return 'Treino em equipe'
  if(operator.baseActivity==='rest')return 'Descanso automático'
 }
 function recoveryDuration(operator:any){
@@ -129,12 +128,7 @@ function candidateStatus(candidate:any){
  return {tone:'available',label:'Disponível para contratação'}
 }
 const canUndo=(operator:any)=>operator.reservation?.start_turn===data.value.currentTurn&&!!operator.reservation
-function isJointTraining(operator:any){
- return operator.reservation?.kind==='training'&&data.value.operators.some((other:any)=>other.id!==operator.id&&other.reservation?.source_id===operator.reservation.source_id)
-}
-function undoTrainingMember(squad:any){
- return data.value.operators.find((o:any)=>squad.memberIds.includes(o.id)&&canUndo(o)&&isJointTraining(o)&&!scheduled(o.id).length)?.id
-}
+
 const hireOrders=(candidateId:string)=>(data.value.pendingOrders??[]).filter((o:any)=>o.kind==='hire'&&o.command.candidateId===candidateId)
 const operatorName=(id:string)=>formation.value.operators.find((o:any)=>o.id===id)?.name||'Não designado'
 const leadershipLabel=(id:string)=>{const op=formation.value.operators.find((o:any)=>o.id===id);return `${operatorName(id)} · Liderança ${op?.attributes?.leadership??'—'}`}
@@ -369,7 +363,6 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
    <div v-if="showingSquads&&group.squad" class="squad-footer">
      <div class="dossier-actions action-row">
       <button type="button" class="primary" :disabled="locked" @click="edit(group.squad)">Editar formação</button>
-      <button v-if="undoTrainingMember(group.squad)" type="button" class="secondary" :disabled="locked" @click="run('/operators/'+undoTrainingMember(group.squad)+'/activities/cancel',{})">Desfazer treino conjunto</button>
       <button type="button" class="secondary" :disabled="locked" @click="error='';squadToDisband={id:group.squad.id,name:group.squad.name}">Desfazer equipe</button>
      </div>
      <PendingOrderNotice :orders="scheduled(group.squad.id)" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
@@ -417,7 +410,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     <button v-if="operatorView==='dismiss'" type="button" class="primary" :disabled="locked||!!selected.reservation||!!scheduled(selected.id).length" @click="run('/operators/'+selected.id+'/dismiss',{})">Confirmar dispensa</button>
     <button v-else-if="operatorView==='reactivate'" type="button" class="primary" :disabled="locked||!!selected.arrearsCents||data.employed>=data.capacity" @click="run('/operators/'+selected.id+'/renew-contract',{})">Confirmar reativação</button>
     <button v-else-if="operatorView==='rest'||operatorView==='recovery'" type="button" class="primary" :disabled="locked||!!selected.reservation||!!scheduled(selected.id).length" @click="run('/operators/'+selected.id+'/activities',{type:operatorView})">{{operatorView==='rest'?'Confirmar descanso':'Confirmar tratamento'}}</button>
-    <button v-else-if="operatorView==='cancel'&&selected.reservation" type="button" class="primary" :disabled="locked||!!scheduled(selected.id).length||(!canUndo(selected)&&(selected.minimumTreatmentEndTurn??0)>data.currentTurn)" @click="run('/operators/'+selected.id+'/activities/cancel',{})">{{canUndo(selected)?(isJointTraining(selected)?'Desfazer treino conjunto':'Desfazer atividade'):'Interromper atividade'}}</button>
+    <button v-else-if="operatorView==='cancel'&&selected.reservation" type="button" class="primary" :disabled="locked||!!scheduled(selected.id).length||(!canUndo(selected)&&(selected.minimumTreatmentEndTurn??0)>data.currentTurn)" @click="run('/operators/'+selected.id+'/activities/cancel',{})">{{canUndo(selected)?'Desfazer atividade':'Interromper atividade'}}</button>
     <button type="button" class="secondary" :disabled="busy" @click="selected=null">Voltar à ficha</button>
    </div>
   </template>

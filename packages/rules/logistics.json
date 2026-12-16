@@ -32,20 +32,6 @@
   ],
   "modules": [
     {
-      "id": "training",
-      "name": "Centro de treinamento",
-      "capacities": [
-        2,
-        4,
-        6,
-        8,
-        10
-      ],
-      "upgradeBaseCents": 250000,
-      "upgradeTurns": 8,
-      "monthlyBaseCents": 10000
-    },
-    {
       "id": "infirmary",
       "name": "Enfermaria",
       "capacities": [
@@ -111,7 +97,13 @@
     {
       "id": "garage",
       "name": "Garagem",
-      "capacities": [1, 2, 3, 4, 5],
+      "capacities": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
       "upgradeBaseCents": 200000,
       "upgradeTurns": 6,
       "monthlyBaseCents": 0

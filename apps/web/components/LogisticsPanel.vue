@@ -17,7 +17,6 @@ const facilities={
  administration:{icon:'company',capacityLabel:'Operadores com vínculo'},
  operations:{icon:'command',capacityLabel:'Operações simultâneas'},
  depot:{icon:'kit-logistics',capacityLabel:'Armazenagem'},
- training:{icon:'kit-combat',capacityLabel:'Vagas de treinamento'},
  intelligence:{icon:'command',capacityLabel:'Vagas mensais de análise'},
  infirmary:{icon:'kit-medical',capacityLabel:'Vagas de tratamento'},
  garage:{icon:'kit-technical',capacityLabel:'Vagas de conserto'},
@@ -207,7 +206,7 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
   </button>
   <h2 ref="sectionHeading" tabindex="-1">{{mode==='garage'?'Garagem':'Depósito'}}</h2>
  </div>
- <div v-if="data.headquarters.arrearsCents" class="error">Manutenção em atraso: {{money(data.headquarters.arrearsCents)}}. Compras, serviços, melhorias, novas missões e treinos suspensos. A quitação ocorre ao avançar com caixa suficiente após os salários.</div>
+ <div v-if="data.headquarters.arrearsCents" class="error">Manutenção em atraso: {{money(data.headquarters.arrearsCents)}}. Compras, serviços, melhorias, novas missões suspensas. A quitação ocorre ao avançar com caixa suficiente após os salários.</div>
 
   <section v-if="facilityDetail" class="facility-dossier" aria-labelledby="facility-heading">
    <div class="facility-dossier-heading">

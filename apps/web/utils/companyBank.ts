@@ -27,7 +27,7 @@ const categories = [
   { id: 'vehicles', title: 'Veículos', color: '#4b86a7', types: ['vehicle_purchase', 'vehicle_sale', 'vehicle_maintenance'] },
   { id: 'headquarters', title: 'Sede', color: '#b97f32', types: ['headquarters_upgrade', 'headquarters_maintenance'] },
   { id: 'operations', title: 'Operações e inteligência', color: '#456ec2', types: ['mission_mobilization', 'intelligence_analysis', 'advance_refund'] },
-  { id: 'activities', title: 'Treinamento e tratamento', color: '#a35377', types: ['operator_training', 'operator_treatment'] },
+  { id: 'activities', title: 'Tratamentos e treinos anteriores', color: '#a35377', types: ['operator_training', 'operator_treatment'] },
   { id: 'debt', title: 'Dívidas em atraso', color: '#a35377', types: [] },
   { id: 'orders', title: 'Ordens pendentes (líquido)', color: '#60708b', types: [] },
   { id: 'other', title: 'Outras despesas', color: '#60708b', types: [] },
