@@ -65,7 +65,7 @@ export async function logisticsAction(db:Database,id:string,owner:string,kind:st
  }
  else if(kind==='equipment_sale'){
   const index=l.equipment.findIndex(item=>item.id===target),kit=l.equipment[index];
-  assert(kit&&kit.status==='available'&&!kit.mission_id&&itemType(kit).category!=='logistics','KIT_UNAVAILABLE','O kit precisa estar no depósito, sem missão ou serviço em andamento, para ser vendido.');
+  assert(kit&&['available','maintenance'].includes(kit.status)&&!kit.mission_id&&itemType(kit).category!=='logistics','KIT_UNAVAILABLE','O kit precisa estar no depósito e sem missão para ser vendido.');
   cost=-Math.floor(itemType(kit).priceCents*kit.condition/200);entryType='equipment_sale';l.equipment.splice(index,1);
  }
  else if(kind==='vehicle_sale'){
@@ -87,4 +87,5 @@ export async function logisticsAction(db:Database,id:string,owner:string,kind:st
  assert(cost<=0||g.state.cashCents>=cost,'INSUFFICIENT_CASH','Caixa insuficiente para esta ação.');next.state.cashCents-=cost;const response={...projection(next),action:kind,entityId,costCents:cost};
  if(await mutate(db,g,next,(guard,args)=>[...logisticsWrites(db,g,l,guard,args),...(cost?[db.prepare(`INSERT INTO online_ledger SELECT ?,?,?,?,? WHERE ${guard}`).bind(id,'logistics:'+command.requestId,entryType,g.state.turn,-cost,...args)]:[]),db.prepare(`INSERT INTO online_actions SELECT ?,?,?,? WHERE ${guard}`).bind(id,command.requestId,payload,JSON.stringify(response),...args)]))return response;
  }throw new ApiError(409,'BUSY','Tente novamente com o mesmo comando.');}
+
 
