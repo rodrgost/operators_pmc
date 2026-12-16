@@ -100,7 +100,7 @@ export async function personnelAction(db:Database,id:string,owner:string,kind:st
   // Legacy SQL requires end_turn > start_turn; active employment is governed by status.
   if(kind==='hire'){
    const c=p.candidates.find(c=>c.id===command.candidateId&&!c.hired);assert(c,'CANDIDATE_UNAVAILABLE','Candidato indisponível ou oferta expirada.');
-   assert(p.contracts.filter(c=>c.status==='active').length<moduleCapacity(l,'administration'),'CAPACITY','Capacidade administrativa atingida.');
+   assert(p.contracts.filter(c=>c.status==='active').length<moduleCapacity(l,'administration'),'CAPACITY','Capacidade do alojamento atingida.');
    assert(g.state.cashCents>=c.bonus_cents,'INSUFFICIENT_CASH','Caixa insuficiente para o bônus de assinatura.');
    c.hired=1;entityId='operator-'+c.id;
    const profile=JSON.parse(c.profile_json);
@@ -113,7 +113,7 @@ export async function personnelAction(db:Database,id:string,owner:string,kind:st
    op(target!);assert(!p.contracts.some(c=>c.operator_id===target&&c.arrears_cents>0),'SALARY_ARREARS','Quite as dívidas salariais antes de renovar.');
    const existing=employment(p,target!,g.state.turn);
    if(!existing){const previous=p.contracts.filter(c=>c.operator_id===target).sort((a,b)=>b.start_turn-a.start_turn)[0];assert(previous?.status==='expired','EMPLOYMENT_REQUIRED','Somente vínculos expirados no sistema anterior podem ser reativados.');
-    assert(p.contracts.filter(c=>c.status==='active').length<moduleCapacity(l,'administration'),'CAPACITY','Capacidade administrativa atingida.');
+    assert(p.contracts.filter(c=>c.status==='active').length<moduleCapacity(l,'administration'),'CAPACITY','Capacidade do alojamento atingida.');
     p.contracts.push({id:'employment-'+command.requestId,operator_id:target,salary_cents:previous.salary_cents,start_turn:g.state.turn,end_turn:g.state.turn+1,next_pay_turn:nextRecruitmentTurn(g.startDate,g.state.turn,g.dailyFromTurn),arrears_cents:0,status:'active'});
    }
   }else if(kind==='dismiss'){
