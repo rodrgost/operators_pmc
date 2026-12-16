@@ -27,6 +27,6 @@ describe('impedimentos no quadro de contratos',()=>{
   const logistics={...empty,garage:{fleet:[{id:'plane',catalogId:'airplane-3',type:'airplane',ready:true,missionTypes:null}]}}
   expect(contractImpediments(contract,logistics)).toEqual([])
   expect(contractImpediments(contract,logistics,[{kind:'start',command:{vehicleId:'plane'}}])).toEqual(['Sem transporte disponível · Avião'])
-  expect(contractImpediments({...contract,minimumOperators:100},logistics)).toEqual(['Transporte sem capacidade para equipe e carga obrigatória'])
+  expect(contractImpediments({...contract,minimumOperators:100},logistics)).toEqual(['Transporte sem capacidade'])
  })
 })

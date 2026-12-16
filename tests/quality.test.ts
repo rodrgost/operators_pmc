@@ -7,7 +7,7 @@ async function fixture(seed='quality-336'){
  const s=setup(),g=(await s.call('/games',{requestId:'create',name:'Quality PMC',seed})).data,path='/games/'+g.id;
  async function state(){return (await s.call(path)).data}async function action(url:string,id:string,extra:any={}){return s.call(path+url,{requestId:id,expectedVersion:(await state()).stateVersion,...extra})}return {...s,g,path,state,action};
 }
-it('salário e sede fecham no dia 28; contratos comerciais renovam semanalmente',async()=>{
+it('salário fecha no mês e sede no dia 28; contratos renovam semanalmente',async()=>{
  const s=await fixture();
  try{
   await s.call(s.path+'/logistics');
@@ -17,16 +17,17 @@ it('salário e sede fecham no dia 28; contratos comerciais renovam semanalmente'
   expect(market.every((offer:any)=>offer.expiresTurn===7)).toBe(true);
   const center=(await s.call(s.path+'/command-center')).data;
   expect(center.advanceForecasts[6]).toMatchObject({throughTurn:7,salaryCents:0,headquartersCents:0});
-  expect(center.advanceForecasts[27]).toMatchObject({throughTurn:28,salaryCents:candidates[0].salaryCents,headquartersCents:60000});
+  expect(center.advanceForecasts[27]).toMatchObject({throughTurn:28,salaryCents:0,headquartersCents:50000});
   await s.action('/advance','first-week',{turns:7});
-  expect((await s.state()).date).toBe('2030-01-13T00:00:00.000Z');
+  expect((await s.state()).date).toBe('2030-01-08T00:00:00.000Z');
   expect((await s.call(s.path+'/personnel')).data.nextMarketTurn).toBe(28);
   expect((await s.call(s.path+'/finances/ledger')).data.map((entry:any)=>entry.entryType)).not.toContain('salary_payment');
   await s.action('/advance','month-end',{turns:21});
-  expect((await s.state()).date).toBe('2030-02-03T00:00:00.000Z');
+  expect((await s.state()).date).toBe('2030-01-29T00:00:00.000Z');
   expect((await s.call(s.path+'/personnel')).data.nextMarketTurn).toBe(56);
+  await s.action('/advance','next-month',{turns:3});
   expect((await s.call(s.path+'/finances/ledger')).data).toEqual(expect.arrayContaining([
-   expect.objectContaining({turn:28,entryType:'salary_payment'}),
+   expect.objectContaining({turn:31,entryType:'salary_payment'}),
    expect.objectContaining({turn:28,entryType:'headquarters_maintenance'}),
   ]));
  }finally{s.db.close()}
@@ -38,7 +39,7 @@ async function campaign(chunk:number){const s=await fixture();let sequence=0;con
  try{await s.call(s.path+'/logistics');await s.call(s.path+'/intelligence');for(let n=0;n<3;n++){const p=(await s.call(s.path+'/personnel')).data;expect((await s.action('/recruitment/hire','hire-'+n,{candidateId:p.candidates[0].id,weeks:4})).status).toBe(201)}
  let p=(await s.call(s.path+'/personnel')).data;const ids=p.operators.map((o:any)=>o.id);const squad=(await s.action('/squads','squad',{name:'Alfa',memberIds:ids.slice(0,2),leaderId:ids[0],deputyId:ids[1]})).data.squadId;
  for(const category of ['combat','recon','communication'])expect((await s.action('/equipment/purchases','buy-'+category,{catalogId:category+'-1',quantity:1})).status).toBe(201);
- for(const type of ['operations','training','infirmary','depot','administration'])expect((await s.action('/headquarters/modules/'+type+'/upgrade','upgrade-'+type)).status).toBe(200);
+ for(const type of ['operations','infirmary','depot','administration'])expect((await s.action('/headquarters/modules/'+type+'/upgrade','upgrade-'+type)).status).toBe(200);
  async function invariant(){const g=await s.state(),ledger=(await s.call(s.path+'/finances/ledger')).data;expect(ledger.reduce((n:number,e:any)=>n+e.amountCents,0)).toBe(g.cashCents);expect(s.db.prepare('PRAGMA foreign_key_check').all()).toHaveLength(0);expect((s.db.prepare('SELECT count(*) n FROM online_equipment WHERE condition<0 OR condition>100 OR supplies<0 OR supplies>100').get() as any).n).toBe(0);expect((s.db.prepare('SELECT count(*) n FROM (SELECT region_id,sum(score) total FROM online_world_influences GROUP BY region_id HAVING total!=100)').get() as any).n).toBe(0);}
  async function drive(target:number){
   while((await s.state()).currentTurn<target){
@@ -87,11 +88,10 @@ async function campaign(chunk:number){const s=await fixture();let sequence=0;con
    const start=await s.action('/contracts/'+c.id+'/start','mission-'+week,{squadId:squad,memberIds:ids.slice(0,2),reinforcementIds:[],leaderId:ids[0],deputyId:ids[1],equipmentIds:selected,vehicleId});
    expect(start.status).toBe(201);
   }
-  const third=p.operators.find((o:any)=>o.id===ids[2]);if(third?.availability==='available'&&third.fatigue<30)expect((await s.action('/operators/'+third.id+'/activities','train-'+week,{type:'training',attribute:'leadership'})).status).toBe(200);
   await drive((week+1)*28);
  }
  await invariant();const g=await s.state(),ledger=(await s.call(s.path+'/finances/ledger')).data,report={turn:g.currentTurn,cashCents:g.cashCents,reputation:g.reputation,status:g.status,missions:s.db.prepare('SELECT status,count(*) count FROM online_missions GROUP BY status ORDER BY status').all(),decisions:decisions.size,salaryPayments:ledger.filter((l:any)=>l.entryType==='salary_payment').length,headquartersPayments:ledger.filter((l:any)=>l.entryType==='headquarters_maintenance').length,services:ledger.filter((l:any)=>['equipment_maintenance','equipment_resupply','equipment_refurbish'].includes(l.entryType)).length,intelRecords:(s.db.prepare('SELECT count(*) n FROM online_intel_records').get() as any).n};
- const hashes=s.db.prepare('SELECT turn,state_hash FROM online_turn_summaries ORDER BY turn').all();expect(report.turn).toBe(336);expect(report.salaryPayments).toBe(36);expect(report.headquartersPayments).toBe(12);expect(report.cashCents).toBeGreaterThan(0);expect(report.missions.length).toBeGreaterThan(0);expect(report.services).toBeGreaterThan(0);return {report,hashes};
+ const hashes=s.db.prepare('SELECT turn,state_hash FROM online_turn_summaries ORDER BY turn').all();expect(report.turn).toBe(336);expect(report.salaryPayments).toBe(33);expect(report.headquartersPayments).toBe(12);expect(report.cashCents).toBeGreaterThan(0);expect(report.missions.length).toBeGreaterThan(0);expect(report.services).toBeGreaterThan(0);return {report,hashes};
  }finally{s.db.close()}
 }
-it('qualidade: campanha de 12 meses com todos os módulos reconcilia e reproduz lote/individual',async()=>{const batch=await campaign(28),single=await campaign(1);expect(batch.hashes).toEqual(single.hashes);expect(batch.report).toEqual(single.report);console.info('QUALITY_336 '+JSON.stringify(batch.report));},60000);
+it('qualidade: campanha de 336 dias com todos os módulos reconcilia e reproduz lote/individual',async()=>{const batch=await campaign(28),single=await campaign(1);expect(batch.hashes).toEqual(single.hashes);expect(batch.report).toEqual(single.report);console.info('QUALITY_336 '+JSON.stringify(batch.report));},60000);

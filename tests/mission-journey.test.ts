@@ -17,7 +17,7 @@ function fixture(requiredEquipment:string[]=[]){
   if(path.endsWith('/personnel'))return staff
   return {contracts:[contract()],missions,decisions:[],stateVersion:1,logistics:{inventory},pendingOrders}
  }}
- const source=readFileSync('apps/web/components/OperationsPanel.vue','utf8').split('<script setup lang="ts">')[1].split('</script>')[0]
+ const source=readFileSync('apps/web/components/OperationsPanel.vue','utf8').split('<script setup lang="ts">')[1].split('</script>')[0].replace(/^import .*$/gm,'')
  runInNewContext(ts.transpileModule(source+';globalThis.h={refresh,plan,run,planBody,equipmentIds,selectedContract,missionContext,preparationStep,preview,availableSquads};',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,context)
  staff.squads.unshift({...staff.squads[0],id:'unready',ready:false})
  return {h:context.h,contract,setMissions:(value:any[])=>missions=value,setStatus:(value:string)=>status=value,
@@ -33,7 +33,7 @@ it('jornada: contrato expirado encerra o rascunho e remove o atalho de retorno',
  expect(h.selectedContract.value).toBeNull();expect(h.missionContext.value).toBeNull()
 })
 it('relatórios: resposta tardia não substitui a missão selecionada',async()=>{
- const requests:any[]=[],source=readFileSync('apps/web/components/OperationsPanel.vue','utf8').split('<script setup lang="ts">')[1].split('</script>')[0]
+ const requests:any[]=[],source=readFileSync('apps/web/components/OperationsPanel.vue','utf8').split('<script setup lang="ts">')[1].split('</script>')[0].replace(/^import .*$/gm,'')
  const ctx:any={useNavigationNews:()=>({markRead:()=>{}}),useActionFeedback:()=>({feedbackTarget:{value:''},captureAction:()=>{}}),defineProps:()=>({game:{id:'g'},mode:'operations'}),defineEmits:()=>()=>{},ref:(value:any)=>({value}),computed:(x:any)=>typeof x==='function'?{get value(){return x()}}:{get value(){return x.get()},set value(v){x.set(v)}},useState:(_k:string,init:any)=>({value:init()}),watch:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{},$fetch:()=>new Promise(resolve=>requests.push(resolve))}
  runInNewContext(ts.transpileModule(source+';globalThis.h={details,reports,departure,reportsLoading}',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,ctx)
  const a=ctx.h.details({id:'a'}),b=ctx.h.details({id:'b'})
