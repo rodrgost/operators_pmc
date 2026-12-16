@@ -382,7 +382,7 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
      </template>
     </template>
     <template #actions>
-     <button type="button" class="secondary action-block" :disabled="locked||kit.status!=='available'||!!kit.missionId||!!scheduled(kit.id).length" @click="sale={type:'equipment',item:kit}">Vender · {{money(Math.floor(kit.priceCents*kit.condition/200))}}</button>
+     <button type="button" class="secondary action-block" :disabled="locked||!['available','maintenance'].includes(kit.status)||!!kit.missionId||!!scheduled(kit.id).length" @click="sale={type:'equipment',item:kit}">Vender · {{money(Math.floor(kit.priceCents*kit.condition/200))}}</button>
      <PendingOrderNotice :orders="scheduled(kit.id)" label-kind="kit" :label-code="kit.category" :disabled="locked" @remove="cancelQueued" />
     </template>
    </ResourceCard>
@@ -392,6 +392,7 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
  <FocusDialog v-if="sale" title="Confirmar venda" :busy="busy" :error="error" @close="sale=null">
   <p>Vender {{sale.item.name}} por {{money(saleValue)}}?</p>
   <p>O valor corresponde a 50% do preço de compra, ajustado à condição de {{sale.item.condition}}%. A venda será executada ao avançar o dia.</p>
+  <p v-if="sale.type==='equipment'&&sale.item.status==='maintenance'">O serviço em andamento será interrompido quando a venda for executada.</p>
   <template #footer><button type="button" class="primary action-block" :disabled="locked" @click="scheduleSale">Agendar venda · {{money(saleValue)}}</button></template>
  </FocusDialog>
  </div></template>
@@ -490,4 +491,5 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
 .kit-buy-form p{margin:0}
 .service-note{color:var(--color-text-muted);margin:0 0 var(--space-4)}
 </style>
+
 
