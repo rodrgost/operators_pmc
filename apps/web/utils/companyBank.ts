@@ -1,4 +1,4 @@
-import {rules} from '../../../packages/rules/index.ts'
+import {campaignTimeAt} from '../../../packages/rules/campaign-time.ts'
 
 export interface BankLedgerEntry {
   turn: number
@@ -36,8 +36,7 @@ export function bankLedgerNewest<T extends { turn: number }>(ledger: T[]) {
   return [...ledger].sort((a, b) => b.turn - a.turn)
 }
 
-export function bankHistory(ledger: BankLedgerEntry[], currentTurn: number, cashCents: number) {
-  const startTurn = Math.max(0, currentTurn - rules.turnsPerMonth)
+export function bankHistory(ledger: BankLedgerEntry[], currentTurn: number, cashCents: number, startTurn: number) {
   const movements = new Map<number, number>()
   for (const entry of ledger) {
     if (entry.turn <= startTurn || entry.turn > currentTurn) continue
@@ -93,3 +92,25 @@ export function bankSchedule(forecasts: BankForecast[], cashCents: number) {
   return { spending: breakdown(amounts), entries }
 }
 
+
+export function bankMonthStart(date:string,currentTurn:number,dailyFromTurn=0) {
+  const current=campaignTimeAt(date,currentTurn,currentTurn,dailyFromTurn)
+  let turn=currentTurn
+  while(turn>0) {
+    const previous=campaignTimeAt(date,currentTurn,turn-1,dailyFromTurn)
+    if(previous.getUTCFullYear()!==current.getUTCFullYear()||previous.getUTCMonth()!==current.getUTCMonth())break
+    turn--
+  }
+  return turn
+}
+
+export function bankMonthlyTotals(ledger:BankLedgerEntry[],date:string) {
+  const current=new Date(date)
+  return ledger.reduce((totals,entry)=>{
+    const day=new Date(entry.date)
+    if(day.getUTCFullYear()!==current.getUTCFullYear()||day.getUTCMonth()!==current.getUTCMonth()||day>current)return totals
+    if(entry.amountCents>0)totals.income+=entry.amountCents
+    else totals.expenses-=entry.amountCents
+    return totals
+  },{income:0,expenses:0})
+}

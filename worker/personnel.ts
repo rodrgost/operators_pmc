@@ -33,6 +33,7 @@ export async function readPersonnel(db:Database,id:string,owner:string):Promise<
  if(!rows[0].results[0])throw new ApiError(404,'NOT_FOUND','Partida não encontrada.');
  const g=rowGame(rows[0].results[0]);
  const p:Personnel={operators:clean(rows[1].results),contracts:clean(rows[2].results),candidates:clean(rows[3].results),squads:clean(rows[4].results),members:clean(rows[5].results),familiarity:clean(rows[6].results),reservations:clean(rows[7].results)};
+ for(const contract of p.contracts)if(contract.status==='active')contract.next_pay_turn=nextRecruitmentTurn(g.startDate,g.state.turn,g.dailyFromTurn);
  p.candidates=uniqueCandidateNames(p.candidates,p.operators);
  return {g,p};
 }
@@ -106,14 +107,14 @@ export async function personnelAction(db:Database,id:string,owner:string,kind:st
    profile.level=Math.min(profile.level,maximumCandidateLevel);
    profile.xp=0;
    p.operators.push({id:entityId,profile_json:JSON.stringify(profile),health:balance.initialHealth,fatigue:balance.initialFatigue,morale:balance.initialMorale,loyalty:balance.initialLoyalty,hired_turn:g.state.turn});
-   p.contracts.push({id:'employment-'+command.requestId,operator_id:entityId,salary_cents:c.salary_cents,start_turn:g.state.turn,end_turn:g.state.turn+1,next_pay_turn:g.state.turn+rules.turnsPerMonth,arrears_cents:0,status:'active'});
+   p.contracts.push({id:'employment-'+command.requestId,operator_id:entityId,salary_cents:c.salary_cents,start_turn:g.state.turn,end_turn:g.state.turn+1,next_pay_turn:nextRecruitmentTurn(g.startDate,g.state.turn,g.dailyFromTurn),arrears_cents:0,status:'active'});
    next.state.cashCents-=c.bonus_cents;ledger.push({sourceId:'hire:'+command.requestId,entryType:'signing_bonus',turn:g.state.turn,amountCents:-c.bonus_cents});
   }else if(kind==='renew'){
    op(target!);assert(!p.contracts.some(c=>c.operator_id===target&&c.arrears_cents>0),'SALARY_ARREARS','Quite as dívidas salariais antes de renovar.');
    const existing=employment(p,target!,g.state.turn);
    if(!existing){const previous=p.contracts.filter(c=>c.operator_id===target).sort((a,b)=>b.start_turn-a.start_turn)[0];assert(previous?.status==='expired','EMPLOYMENT_REQUIRED','Somente vínculos expirados no sistema anterior podem ser reativados.');
     assert(p.contracts.filter(c=>c.status==='active').length<moduleCapacity(l,'administration'),'CAPACITY','Capacidade administrativa atingida.');
-    p.contracts.push({id:'employment-'+command.requestId,operator_id:target,salary_cents:previous.salary_cents,start_turn:g.state.turn,end_turn:g.state.turn+1,next_pay_turn:g.state.turn+rules.turnsPerMonth,arrears_cents:0,status:'active'});
+    p.contracts.push({id:'employment-'+command.requestId,operator_id:target,salary_cents:previous.salary_cents,start_turn:g.state.turn,end_turn:g.state.turn+1,next_pay_turn:nextRecruitmentTurn(g.startDate,g.state.turn,g.dailyFromTurn),arrears_cents:0,status:'active'});
    }
   }else if(kind==='dismiss'){
    active(target!);

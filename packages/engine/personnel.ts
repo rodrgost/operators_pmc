@@ -150,7 +150,7 @@ export async function personnelTurn(original:Personnel,turn:number,cash:number,s
  for(const c of p.contracts){
   const op=p.operators.find(o=>o.id===c.operator_id);if(!op)continue;
   const due=c.status==='active'&&c.next_pay_turn<=turn;
-  if(due){c.arrears_cents+=c.salary_cents;c.next_pay_turn+=rules.turnsPerMonth;}
+  if(due){c.arrears_cents+=c.salary_cents;c.next_pay_turn=nextRecruitmentTurn(startDate,turn,dailyFromTurn);}
   if(c.arrears_cents>0&&cash>=c.arrears_cents){
    const amount=c.arrears_cents;cash-=amount;c.arrears_cents=0;
    ledger.push({sourceId:'salary:'+c.id+':'+turn,entryType:'salary_payment',turn,amountCents:-amount});
