@@ -81,18 +81,26 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
   p.reservations=p.reservations.filter(r=>!(r.kind==='mission'&&r.source_id===m.id));
   for(const d of o.decisions.filter(d=>d.mission_id===m.id&&d.status==='pending')){d.status='cancelled';d.resolved_turn=turn;}
   const promotions:{operatorId:string;name:string;level:number}[]=[];
+  const progression:{operatorId:string;name:string;xpGained:number;level:number;xp:number}[]=[];
   for(const id of ids){
    const op=p.operators.find(o=>o.id===id);if(!op)continue;
    const profile=JSON.parse(op.profile_json);
+   const previousLevel=profile.level;
    if(profile.level<config.maximumLevel){
     if(status==='completed')profile.xp+=config.xpCompletion;
-    if(profile.xp>=config.xpToNextLevel[profile.level-1]){
+    while(profile.level<config.maximumLevel&&profile.xp>=config.xpToNextLevel[profile.level-1]){
+     profile.xp-=config.xpToNextLevel[profile.level-1];
      profile.level++;
-     profile.xp=0;
-     promotions.push({operatorId:id,name:profile.name,level:profile.level});
      for(const key of Object.keys(profile.attributes))profile.attributes[key]=clamp(profile.attributes[key]+config.levelAttributeGain);
     }
     op.profile_json=JSON.stringify(profile);
+   }
+   if(profile.level>previousLevel)promotions.push({operatorId:id,name:profile.name,level:profile.level});
+   const initial=crew.find(a=>a.operator_id===id);
+   const start=initial?JSON.parse(initial.snapshot_json):null;
+   if(Number.isInteger(start?.level)&&Number.isFinite(start?.xp)){
+    const spent=config.xpToNextLevel.slice(start.level-1,profile.level-1).reduce((total,threshold)=>total+threshold,0);
+    progression.push({operatorId:id,name:profile.name,xpGained:Math.max(0,profile.xp+spent-start.xp),level:profile.level,xp:profile.xp});
    }
    history.push({id:'mission:'+m.id+':'+id,turn,event_type:'mission_'+status,title:'Missão '+(status==='completed'?'concluída':status==='withdrawn'?'retirada':'fracassada'),data_json:JSON.stringify({operatorId:id,missionId:m.id})});
   }
@@ -113,7 +121,7 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
   const delivered=status==='completed'&&!earlyPartial&&(objective?.kind!=='survey'||surveyedSites===objective.sites);
   const returnObjective=objective?{...objective,delivered,returned,surveyedSites}:undefined;
   const shockWithdrawal=o.decisions.some(d=>d.mission_id===m.id&&isShockDecision(d)&&d.chosen_action==='withdraw'&&d.status==='resolved');
-  report(m,status,earlyPartial?'Missão encerrada com sucesso parcial':status==='completed'?'Missão concluída':status==='withdrawn'?'Retirada concluída':'Missão fracassada',earlyPartial?'A equipe encerrou a evacuação com parte do objetivo cumprida.':reportNarrative(status,[m.id,turn,'final']),{}, {earlyPartial,successPoints:m.success_points,requiredSuccessPoints:operationMinimumSuccess(totalStages),maximumSuccessPoints:totalStages*2,coverage:coverageResult,rewardCents:c.reward_cents,paymentCents:payment,reputationDelta:reputation-previousReputation,reputationAfter:reputation,totalPaidCents:m.paid_cents,advanceCents:m.advance_cents,crewAtReturn,evacuationChoice,shockWithdrawal,returnObjective,returnFailure,promotions:promotions.length?promotions:undefined});
+  report(m,status,earlyPartial?'Missão encerrada com sucesso parcial':status==='completed'?'Missão concluída':status==='withdrawn'?'Retirada concluída':'Missão fracassada',earlyPartial?'A equipe encerrou a evacuação com parte do objetivo cumprida.':reportNarrative(status,[m.id,turn,'final']),{}, {earlyPartial,successPoints:m.success_points,requiredSuccessPoints:operationMinimumSuccess(totalStages),maximumSuccessPoints:totalStages*2,coverage:coverageResult,rewardCents:c.reward_cents,paymentCents:payment,reputationDelta:reputation-previousReputation,reputationAfter:reputation,totalPaidCents:m.paid_cents,advanceCents:m.advance_cents,crewAtReturn,evacuationChoice,shockWithdrawal,returnObjective,returnFailure,progression:progression.length?progression:undefined,familiarityGain:ids.length>=2?config.missionFamiliarity:undefined,promotions:promotions.length?promotions:undefined});
   event('mission_'+status,status==='completed'?'Missão concluída':status==='withdrawn'?'Equipe retornou':'Missão fracassada',c.title+' · consulte o relatório.',true);
  }
  for(const c of o.contracts)if(['available','accepted'].includes(c.status)&&contractDeadline(c)<=turn){const accepted=c.status==='accepted';c.status='expired';event('contract_expired',accepted?'Prazo de mobilização encerrado':'Oferta expirada',c.title);}

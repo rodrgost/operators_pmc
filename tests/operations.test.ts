@@ -69,10 +69,12 @@ it('operações: aceitar, planejar sem reservar e executar gera relatório e led
   for(const operator of before){
    const promoted=after.find((o:any)=>o.id===operator.id);
    expect(promoted.level).toBe(before.indexOf(operator)+2);
-   expect(promoted.xp).toBe(0);
+   expect(promoted.xp).toBe(before.indexOf(operator)===0?0:59);
    expect(reports.find((r:any)=>r.outcome==='completed').promotions).toContainEqual({operatorId:operator.id,name:operator.name,level:promoted.level});
    expect(promoted.attributes).toEqual(Object.fromEntries(Object.entries<number>(operator.attributes).map(([attribute,value])=>[attribute,value+3])));
   }
+  expect(reports.find((r:any)=>r.outcome==='completed').progression).toEqual(expect.arrayContaining(before.map((operator:any)=>expect.objectContaining({operatorId:operator.id,xpGained:60}))));
+  expect(reports.find((r:any)=>r.outcome==='completed').familiarityGain).toBe(3);
   expect((s.db.prepare('SELECT count(*) AS n FROM online_reservations').get() as any).n).toBe(0);
   await s.advance(1,'after');
   const operation=(await s.call(s.path+'/operations')).data.missions.find((m:any)=>m.id===mission.id);
@@ -82,6 +84,21 @@ it('operações: aceitar, planejar sem reservar e executar gera relatório e led
   expect(Object.values(operation.recentReports[1].assessment.skillSpecialists)).toHaveLength(3);
   expect(JSON.stringify(operation.recentReports)).not.toMatch(/difficulty|complicationDraw|capacity|audit_json/);
   expect((await s.call(s.path+'/finances/ledger')).data.filter((e:any)=>e.entryType==='mission_completion')).toHaveLength(1);
+ }finally{s.db.close()}
+});
+it('promoção preserva XP excedente mesmo ao subir vários níveis e chegar ao nível máximo',async()=>{
+ const s=await fixture();try{
+  const id=s.ids[0];
+  s.db.prepare("UPDATE online_operators SET profile_json=json_set(profile_json,'$.level',1,'$.xp',2020) WHERE game_id=? AND id=?").run(s.g.id,id);
+  const before=(await s.call(s.path+'/personnel')).data.operators.find((o:any)=>o.id===id);
+  const started=await s.start();expect(started.status).toBe(201);
+  await s.advance(4,'finish-overflow');
+  const after=(await s.call(s.path+'/personnel')).data.operators.find((o:any)=>o.id===id);
+  expect(after).toMatchObject({level:4,xp:100});
+  expect(after.attributes).toEqual(Object.fromEntries(Object.entries<number>(before.attributes).map(([key,value])=>[key,Math.min(100,value+9)])));
+  const closing=(await s.call(s.path+'/missions/'+started.data.missionId+'/reports')).data.find((r:any)=>r.outcome==='completed');
+  expect(closing.progression).toContainEqual(expect.objectContaining({operatorId:id,xpGained:60,level:4,xp:100}));
+  expect(closing.promotions.filter((r:any)=>r.operatorId===id)).toHaveLength(1);
  }finally{s.db.close()}
 });
 it('operações: Elite mantém nível e XP depois de participar de outra missão',async()=>{
