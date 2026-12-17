@@ -10,7 +10,7 @@ export const catalog=config.categories.flatMap(category=>[1,2,3].map(quality=>({
  category:category.id,
  name:category.name+' '+['I','II','III'][quality-1],
  quality,
- weight:category.weight,
+ weight:category.weight+quality-1,
  missionWeight:category.weight+quality-1,
  priceCents:category.priceCents*quality*quality,
  deliveryTurns:config.deliveryTurns,

@@ -36,6 +36,19 @@ it('logística: agendamento reserva a vaga do Depósito até a conclusão ou rem
  }finally{s.db.close()}
 });
 async function fixture(hook?: (sql:string,args:any[])=>void,activate=true){const s=setup(hook),g=(await s.call('/games',{requestId:'create',name:'Logistics PMC',seed:'logistics-qa'})).data,path='/games/'+g.id;if(activate)expect((await s.call(path+'/logistics')).status).toBe(200);async function action(url:string,id:string,extra:any={}){const g=(await s.call(path)).data;return s.call(path+url,{requestId:id,expectedVersion:g.stateVersion,...extra})}const advance=(turns:number,id='advance')=>action('/advance',id,{turns,stopOnImportant:false});const view=async()=>(await s.call(path+'/logistics')).data;return {...s,g,path,action,advance,view};}
+it('depósito: kits de nível superior respeitam a capacidade incluindo compras agendadas',async()=>{
+ const s=setupQueued();
+ try{
+  const game=(await s.call('/games',{requestId:'create',name:'Depot PMC',seed:'depot'})).data,path='/games/'+game.id;
+  const view=async()=>(await s.call(path+'/logistics')).data;
+  const action=async(route:string,requestId:string,body:any={})=>s.call(path+route,{requestId,expectedVersion:(await view()).stateVersion,...body});
+  expect((await action('/equipment/purchases','advanced',{catalogId:'combat-3',quantity:1})).data.queued).toBe(true);
+  expect((await action('/equipment/purchases','too-much',{catalogId:'medical-1',quantity:1})).data.code).toBe('DEPOT_CAPACITY');
+  expect((await action('/equipment/purchases','fits',{catalogId:'communication-1',quantity:1})).data.queued).toBe(true);
+  await action('/advance','confirm',{turns:1,stopOnImportant:false});
+  expect(await view()).toMatchObject({load:6,loadCapacity:6});
+ }finally{s.db.close()}
+});
 async function crew(s:Awaited<ReturnType<typeof fixture>>,size=2){for(let i=0;i<size;i++){const p=(await s.call(s.path+'/personnel')).data;expect((await s.action('/recruitment/hire','hire-'+i,{candidateId:p.candidates[0].id,weeks:4})).status).toBe(201)}const p=(await s.call(s.path+'/personnel')).data,ids=p.operators.map((o:any)=>o.id);const squad=(await s.action('/squads','squad',{name:'Alfa',memberIds:ids,leaderId:ids[0],deputyId:ids[1]})).data.squadId;return {ids,squad,plan:{squadId:squad,memberIds:ids,reinforcementIds:[],leaderId:ids[0],deputyId:ids[1]}};}
 async function mission(s:Awaited<ReturnType<typeof fixture>>){const formation=await crew(s);await s.action('/equipment/purchases','buy',{catalogId:'combat-1',quantity:1});await s.advance(4,'delivery');const kit=(await s.view()).inventory[0],c=(await s.call(s.path+'/contracts')).data.find((c:any)=>c.type==='security');s.db.prepare('UPDATE online_contracts SET difficulty=1,risk=1 WHERE id=?').run(c.id);await s.action('/contracts/'+c.id+'/accept','accept');return {...formation,c,kit,plan:{...formation.plan,equipmentIds:[kit.id]}};}
 it('logística: inicializa uma sede, seis módulos e catálogo 5×3; owner isolado',async()=>{const s=await fixture();try{const v=await s.view();expect(v.modules).toHaveLength(6);expect(v.facilityOccupancy).toEqual({administration:0,operations:0,training:0,infirmary:0});expect(v.catalog).toHaveLength(15);expect(v.inventory).toHaveLength(0);expect(v.modules.every((m:any)=>m.level===(m.type==='intelligence'?0:1))).toBe(true);expect((await s.call(s.path+'/equipment/catalog')).data).toHaveLength(15);expect((await s.call(s.path+'/logistics',undefined,'intruder')).status).toBe(404);expect(v.loadCapacity).toBe(6);expect((await s.call(s.path+'/personnel')).data).toMatchObject({capacity:4,recoveryCapacity:2});}finally{s.db.close()}});
@@ -97,10 +110,10 @@ it('save antigo abre a sede e instala Inteligência sem alterar os módulos exis
   expect(after.find((module:any)=>module.type==='depot')).toEqual(before.find((module:any)=>module.type==='depot'));
  }finally{s.db.close();}
 });
-it('kits: cada nível acrescenta uma unidade à carga de missão',()=>{
+it('kits: cada nível acrescenta uma unidade à carga de armazenamento e de missão',()=>{
  for(const category of config.categories){
   const variants=catalog.filter(kit=>kit.category===category.id);
-  expect(variants.map(kit=>kit.weight)).toEqual(Array(3).fill(category.weight));
+  expect(variants.map(kit=>kit.weight)).toEqual([category.weight,category.weight+1,category.weight+2]);
   expect(variants.map(kit=>missionLoad([{catalog_id:kit.id}]))).toEqual([
    category.weight,category.weight+1,category.weight+2,
   ]);
@@ -110,6 +123,7 @@ it('kits: cada nível acrescenta uma unidade à carga de missão',()=>{
 it('transporte: permite reforço a pé e aplica os limites de carga',async()=>{
  const s=await fixture();
  try{
+  s.db.prepare("UPDATE online_hq_modules SET level=2 WHERE game_id=? AND type='depot'").run(s.g.id);
   expect((await s.action('/garage/purchases','car',{catalogId:'car-1'})).status).toBe(201);
   expect((await s.action('/equipment/purchases','second-combat',{catalogId:'combat-3',quantity:1})).status).toBe(201);
   const f=await mission(s),url='/contracts/'+f.c.id,vehicleId='vehicle-car';
@@ -124,7 +138,7 @@ it('transporte: permite reforço a pé e aplica os limites de carga',async()=>{
   const inventory=(await s.view()).inventory;
   const basicKit=inventory.find((kit:any)=>kit.catalogId==='combat-1');
   const advancedKit=inventory.find((kit:any)=>kit.catalogId==='combat-3');
-  expect(advancedKit).toMatchObject({weight:3,missionWeight:5});
+  expect(advancedKit).toMatchObject({weight:5,missionWeight:5});
   const onFoot={...f.plan,equipmentIds:[advancedKit.id]};
   expect((await s.call(s.path+url+'/plan',onFoot)).data.code).toBe('MISSION_LOAD');
   expect((await s.action(url+'/start','overload-on-foot',onFoot)).data.code).toBe('MISSION_LOAD');
