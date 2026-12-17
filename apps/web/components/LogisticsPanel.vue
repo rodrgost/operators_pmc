@@ -26,6 +26,8 @@ interface Facility {
  type:FacilityType
  name:string
  level:number
+ speedPercent:number|null
+ nextSpeedPercent:number|null
  capacity:number
  monthlyCostCents:number
  targetLevel:number|null
@@ -217,6 +219,7 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
     <p v-if="notice" role="status">{{notice}}</p>
     <dl class="facility-facts">
      <div><dt>Nível atual</dt><dd>{{facilityDetail.level}} / 5</dd></div>
+     <div v-if="facilityDetail.speedPercent!==null"><dt>Velocidade do serviço</dt><dd>+{{facilityDetail.speedPercent}}%</dd></div>
      <div v-if="facilityDetail.type==='intelligence'"><dt>Renovação das vagas</dt><dd>{{dateAt(data.intelligenceContacts.renewalTurn)}}</dd></div>
      <div>
       <dt>{{facilityDetail.type==='depot'?'Armazenagem comprometida':facilityDetail.type==='intelligence'?'Vagas de análise restantes':facilities[facilityDetail.type].capacityLabel}}</dt>
@@ -247,6 +250,7 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
        <dt>Prazo</dt><dd>{{formatCampaignDuration(facilityDetail.upgradeTurns)}}</dd>
       </div>
       <div><dt>{{facilities[facilityDetail.type].capacityLabel}}</dt><dd>{{facilityDetail.capacity}} → {{facilityDetail.nextCapacity}}</dd></div>
+      <div v-if="facilityDetail.nextSpeedPercent!==null"><dt>Velocidade do serviço</dt><dd>+{{facilityDetail.speedPercent}}% → +{{facilityDetail.nextSpeedPercent}}%</dd></div>
       <div v-if="facilityDetail.type==='depot'">
        <dt>Vagas de serviço</dt><dd>{{data.preparationCapacity}} → {{data.nextPreparationCapacity}}</dd>
       </div>

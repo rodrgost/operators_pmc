@@ -238,7 +238,7 @@ it('o avanço inicia serviços automáticos com caixa e vagas e contabiliza cada
   expect(advanceResult.data.status).toBe('completed');
   expect((await s.call(path+'/advance',command)).data).toEqual(advanceResult.data);
   expect(await view()).toMatchObject({
-   inventory:[{status:'maintenance',task:'refurbish',dueTurn:10}],
+   inventory:[{status:'maintenance',task:'refurbish',dueTurn:9}],
    garage:{fleet:[{status:'maintenance',dueTurn:10},{status:'available'}]},
    pendingOrders:[],
   });

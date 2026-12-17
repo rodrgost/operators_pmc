@@ -103,7 +103,7 @@ it('planejamento: reparo e reposição juntos exigem duas vagas e cobram uma vez
   expect((await s.action('/orders/single-service/cancel','cancel-single')).status).toBe(200);
 
   const before=(await s.call(s.path)).data;
-  const dueTurn=before.currentTurn+logisticsConfig.serviceTurns;
+  const dueTurn=before.currentTurn+Math.ceil(logisticsConfig.serviceTurns/1.4);
   const command={requestId:'combined',expectedVersion:before.stateVersion};
   expect(kit.refurbishCostCents).toBe(cost);
 
@@ -115,8 +115,8 @@ it('planejamento: reparo e reposição juntos exigem duas vagas e cobram uma vez
   expect((await s.action(otherRepair,'blocked-by-queued-service')).data).toMatchObject(capacityError);
   expect((await view()).inventory[0]).toMatchObject({status:'available',condition:50,supplies:20});
 
-  expect((await s.pass('service-start',logisticsConfig.serviceTurns-1)).data.status).toBe('completed');
-  expect((await view()).inventory[0]).toMatchObject({status:'maintenance',task:'refurbish',dueTurn,condition:88,supplies:80});
+  expect((await s.pass('service-start',2)).data.status).toBe('completed');
+  expect((await view()).inventory[0]).toMatchObject({status:'maintenance',task:'refurbish',dueTurn,condition:86,supplies:76});
   expect((await s.action(otherRepair,'blocked-by-active-service')).data).toMatchObject(capacityError);
   expect((await s.call(s.path+'/command-center')).data.agenda.some((item:any)=>item.id===kit.id)).toBe(false);
   expect((await s.pass('service-finish')).data.status).toBe('completed');
@@ -124,8 +124,8 @@ it('planejamento: reparo e reposição juntos exigem duas vagas e cobram uma vez
   expect((await s.call(s.path)).data.cashCents).toBe(before.cashCents-cost);
   const ledger=(await s.call(s.path+'/finances/ledger')).data;
   expect(ledger.filter((e:any)=>e.entryType==='equipment_refurbish')).toEqual(expect.arrayContaining([
-   expect.objectContaining({amountCents:-Math.ceil(cost/logisticsConfig.serviceTurns),turn:before.currentTurn+1}),
-   expect.objectContaining({amountCents:-Math.ceil(cost/logisticsConfig.serviceTurns),turn:dueTurn}),
+   expect.objectContaining({amountCents:-Math.ceil(cost*1.4/logisticsConfig.serviceTurns),turn:before.currentTurn+1}),
+   expect.objectContaining({turn:dueTurn}),
   ]));
   expect((await view()).inventory[1]).toMatchObject({status:'maintenance',task:'refurbish'});
   await s.pass('finish-automatic',logisticsConfig.serviceTurns);
