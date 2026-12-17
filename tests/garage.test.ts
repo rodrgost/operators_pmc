@@ -115,7 +115,7 @@ it('aeronaves têm prazos de entrega e manutenção próprios no fluxo de ordens
    const selected=(await garage()).fleet.find((vehicle:{type:string})=>vehicle.type===type)
    expect(selected).toMatchObject({status:'available',maintenanceTurns:model.maintenanceTurns})
    const service=await action('/garage/'+selected.id+'/maintenance','service-'+type)
-   expect(service.data).toMatchObject({queued:true,dueTurn:44+model.maintenanceTurns,costCents:0})
+   expect(service.data).toMatchObject({queued:true,dueTurn:44+Math.ceil(model.maintenanceTurns/2.4),costCents:0})
   }
   await advance(1,'start-services')
   expect(await garage()).toMatchObject({occupiedServiceSlots:2})

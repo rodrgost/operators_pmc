@@ -5,7 +5,7 @@ import operationsRules from '../rules/operations.json' with { type:'json' };
 import {rules} from '../rules/index.ts';
 export { balance };
 export const restFatiguePerTurn=balance.restFatigue/balance.activityTurns;
-export const restTurns=(fatigue:number)=>Math.max(1,Math.ceil(fatigue/restFatiguePerTurn));
+export const restTurns=(fatigue:number,rate=restFatiguePerTurn)=>Math.max(1,Math.ceil(fatigue/rate));
 export const recoveryHealthPerTurn=balance.recoveryHealth/balance.activityTurns;
 export const maximumCandidateLevel=operationsRules.maximumLevel-1;
 export const attributes=['combat','stealth','technical','perception','endurance','leadership'] as const;
@@ -139,7 +139,7 @@ export function squadProjection(p:Personnel,s:any,turn:number,activities:any[]=[
  return {id:s.id,name:s.name,specialization:s.specialization,leaderId:s.leader_id,deputyId:s.deputy_id,effectiveLeaderId:leader,memberIds:ids,directives:JSON.parse(s.directives_json),familiarity:scores.length?Math.round(scores.reduce((a,b)=>a+b,0)/scores.length):0,missionReady:ids.length>=balance.squadMin&&!!missionLeader&&ids.every(missionApt),missionLeaderId:missionLeader,ready:ids.length>=balance.squadMin&&!!leader&&ids.every(apt)};
 }
 export function canonical(p:Personnel){return Object.fromEntries(Object.entries(p).map(([key,rows])=>[key,[...rows].sort((a:any,b:any)=>JSON.stringify(a).localeCompare(JSON.stringify(b),'en'))]));}
-export async function personnelTurn(original:Personnel,turn:number,cash:number,seed:string,reputation:number,digest:Digest,managedIds:string[]=[],routine=baseRoutine(original,turn),startDate:string=rules.startDate,dailyFromTurn=0){
+export async function personnelTurn(original:Personnel,turn:number,cash:number,seed:string,reputation:number,digest:Digest,managedIds:string[]=[],routine=baseRoutine(original,turn),startDate:string=rules.startDate,dailyFromTurn=0,restRate=restFatiguePerTurn){
  const p:Personnel=structuredClone(original),ledger:any[]=[],events:any[]=[],history:any[]=[];
  const add=(type:string,title:string,description:string,important=false)=>{events.push({type,title,description,important});};
  const record=(id:string,type:string,title:string,data:any)=>history.push({id,turn,event_type:type,title,data_json:JSON.stringify(data)});
@@ -156,8 +156,8 @@ export async function personnelTurn(original:Personnel,turn:number,cash:number,s
  }
  for(const r of p.reservations.filter(r=>r.kind==='rest')){
   const op=p.operators.find(o=>o.id===r.operator_id);if(!op)continue;
-  if(!managedIds.includes(op.id))op.fatigue=clamp(op.fatigue-restFatiguePerTurn);
-  r.end_turn=turn+(op.fatigue>0?restTurns(op.fatigue):0);
+  if(!managedIds.includes(op.id))op.fatigue=clamp(op.fatigue-restRate);
+  r.end_turn=turn+(op.fatigue>0?restTurns(op.fatigue,restRate):0);
  }
  for(const r of p.reservations.filter(r=>r.kind==='recovery'&&!managedIds.includes(r.operator_id))){
   const op=p.operators.find(o=>o.id===r.operator_id);if(!op)continue;
@@ -170,7 +170,7 @@ export async function personnelTurn(original:Personnel,turn:number,cash:number,s
  }
  for(const id of routine.resting){
   const op=p.operators.find(o=>o.id===id);
-  if(op)op.fatigue=clamp(op.fatigue-restFatiguePerTurn);
+  if(op)op.fatigue=clamp(op.fatigue-restRate);
  }
  if(ended.length)add('activity_completed','Atividades concluídas',ended.length+' operador(es) concluíram atividades.');
  p.reservations=p.reservations.filter(r=>!ended.includes(r));

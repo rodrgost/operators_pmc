@@ -18,6 +18,9 @@ export const catalog=config.categories.flatMap(category=>[1,2,3].map(quality=>({
 export const purchasableKits=catalog.filter(kit=>kit.category!=='logistics');
 export const itemType=(item:any)=>catalog.find(c=>c.id===item.catalog_id)!;
 export function moduleLevel(l:Logistics|undefined,type:string){return l?.modules.find(m=>m.type===type)?.level??(type==='intelligence'?0:1)}
+export function facilitySpeed(l:Logistics|undefined,type:string){return config.facilitySpeedPercent[moduleLevel(l,type)-1]/100}
+export function facilityRestRate(l:Logistics|undefined){return config.restFatiguePerTurn*facilitySpeed(l,'administration')}
+export function facilityHealingRate(l:Logistics|undefined){return config.infirmaryHealing[0]*facilitySpeed(l,'infirmary')}
 export function moduleCapacity(l:Logistics|undefined,type:string){return config.modules.find(m=>m.id===type)!.capacities[moduleLevel(l,type)-(type==='intelligence'?0:1)]}
 export function equipmentLoad(l:Logistics){return l.equipment.filter(k=>k.status!=='destroyed'&&(itemType(k).category!=='logistics'||k.mission_id)).reduce((n,k)=>n+itemType(k).weight,0)}
 export function monthlyMaintenance(l:Logistics){return config.modules.reduce((n,m)=>n+m.monthlyBaseCents*moduleLevel(l,m.id),0)+Math.max(0,equipmentLoad(l)-moduleCapacity(l,'depot'))*config.overflowMonthlyCents}
@@ -88,8 +91,9 @@ export function automaticLogisticsServices(l:Logistics,turn:number,cash:number){
   if(kit.condition<100&&kit.supplies<100)tasks.unshift('refurbish');
   for(const task of tasks){
    const slots=equipmentServiceSlots(task),cost=serviceCost(kit,task);
-   if(slots>depotSlots||cost<=0||Math.ceil(cost/config.serviceTurns)>cash)continue;
+   if(slots>depotSlots||cost<=0||Math.ceil(cost*Math.min(config.serviceTurns,facilitySpeed(l,'depot'))/config.serviceTurns)>cash)continue;
    startEquipmentService(kit,task,turn);
+   kit.due_turn=turn+Math.ceil(config.serviceTurns/facilitySpeed(l,'depot'));
    depotSlots-=slots;
 
    const title={maintenance:'Reparo automático iniciado',resupply:'Reposição automática iniciada',refurbish:'Reparo e reposição automáticos iniciados'}[task];
@@ -104,8 +108,9 @@ export function automaticLogisticsServices(l:Logistics,turn:number,cash:number){
  for(const vehicle of vehicles){
   if(garageSlots<=0)break;
   const cost=vehicleMaintenanceCost(vehicle);
-  if(Math.ceil(cost/vehicleType(vehicle.catalog_id)!.maintenanceTurns)>cash)continue;
+  if(Math.ceil(cost*Math.min(vehicleType(vehicle.catalog_id)!.maintenanceTurns,facilitySpeed(l,'garage'))/vehicleType(vehicle.catalog_id)!.maintenanceTurns)>cash)continue;
   startVehicleMaintenance(vehicle,turn);
+  vehicle.due_turn=turn+Math.ceil(vehicleType(vehicle.catalog_id)!.maintenanceTurns/facilitySpeed(l,'garage'));
   garageSlots--;
 
   events.push({type:'vehicle_service_started',title:'Manutenção automática iniciada',description:vehicleType(vehicle.catalog_id)!.name,important:false});
@@ -133,21 +138,22 @@ export function logisticsServiceTurn(l:Logistics,turn:number,cash:number){
   if(item.mission_id)continue;
   const task=vehicle?'vehicle_maintenance':item.task;
   const quote=vehicle?vehicleMaintenanceCost(item):serviceCost(item,task);
-  const state=serviceState(item,turn,quote),charge=Math.ceil(state.budget/state.remaining);
+  const state=serviceState(item,turn,quote),speed=facilitySpeed(l,vehicle?'garage':'depot');
+  const work=Math.min(state.remaining,speed),charge=Math.min(state.budget,Math.ceil(state.budget*work/state.remaining));
   if(!state.prepaid&&(cash<charge||l.headquarters.arrears_cents>0)){
-   item.due_turn=turn+state.remaining;
+   item.due_turn=turn+Math.ceil(state.remaining/speed);
    item.service_json=JSON.stringify(state);
    continue;
   }
   if(!state.prepaid&&charge){cash-=charge;ledger.push({sourceId:'service:'+turn+':'+item.id,entryType:vehicle?'vehicle_maintenance':'equipment_'+task,turn,amountCents:-charge});}
-  if(vehicle||task==='maintenance'||task==='refurbish')item.condition=Math.min(100,item.condition+Math.ceil((100-item.condition)/state.remaining));
-  if(!vehicle&&(task==='resupply'||task==='refurbish'))item.supplies=Math.min(100,item.supplies+Math.ceil((100-item.supplies)/state.remaining));
-  state.remaining--;state.budget-=charge;
+  if(vehicle||task==='maintenance'||task==='refurbish')item.condition=Math.min(100,item.condition+Math.ceil((100-item.condition)*work/state.remaining));
+  if(!vehicle&&(task==='resupply'||task==='refurbish'))item.supplies=Math.min(100,item.supplies+Math.ceil((100-item.supplies)*work/state.remaining));
+  state.remaining=Math.max(0,Math.round((state.remaining-work)*1000)/1000);state.budget-=charge;
   if(state.remaining===0){
    item.status='available';item.due_turn=null;item.service_json=null;
    if(!vehicle)item.task=null;
    events.push({type:vehicle?'vehicle_maintenance_completed':'equipment_ready',title:vehicle?'Manutenção concluída':'Kit disponível',description:vehicle?vehicleType(item.catalog_id)!.name:itemType(item).name,important:false});
-  }else{item.due_turn=turn+state.remaining;item.service_json=JSON.stringify(state);}
+  }else{item.due_turn=turn+Math.ceil(state.remaining/speed);item.service_json=JSON.stringify(state);}
  }
  return {cash,ledger,events};
 }
@@ -214,7 +220,7 @@ export function automaticOperatorTreatment(l:Logistics,p:Personnel,turn:number,c
   if(slots<=0||cash<config.treatmentCostCents)break;
   const requestId='auto-treatment:'+op.id+':'+turn;
   const minimum=injurySeverity(op.health)==='serious'?config.seriousRecoveryTurns:0;
-  const duration=Math.max(minimum,Math.ceil((100-op.health)/config.infirmaryHealing[moduleLevel(l,'infirmary')-1]));
+  const duration=Math.max(minimum,Math.ceil((100-op.health)/facilityHealingRate(l)));
   for(const activity of l.activities)if(activity.operator_id===op.id&&activity.status==='active')activity.status='cancelled';
   p.reservations=p.reservations.filter(r=>r.operator_id!==op.id);
   p.reservations.push({operator_id:op.id,kind:'recovery',source_id:requestId,start_turn:turn,end_turn:turn+duration});
@@ -230,10 +236,10 @@ export function automaticOperatorTreatment(l:Logistics,p:Personnel,turn:number,c
 }
 export function facilityTurn(l:Logistics,p:Personnel,turn:number){const managed:string[]=[];
  for(const a of l.activities.filter(a=>a.status==='active')){const r=p.reservations.find(r=>r.operator_id===a.operator_id&&r.source_id===a.request_id),op=p.operators.find(o=>o.id===a.operator_id);if(!r||!op){a.status='cancelled';continue;}managed.push(op.id);
-  if(a.kind==='rest')op.fatigue=Math.max(0,op.fatigue-config.restFatiguePerTurn);
-  if(a.kind==='recovery')op.health=Math.min(100,op.health+config.infirmaryHealing[moduleLevel(l,'infirmary')-1]);
-  if(a.kind==='rest')r.end_turn=turn+Math.ceil(op.fatigue/config.restFatiguePerTurn);
-  if(a.kind==='recovery')r.end_turn=Math.max(a.minimum_end_turn??turn,turn+Math.ceil((100-op.health)/config.infirmaryHealing[moduleLevel(l,'infirmary')-1]));
+  if(a.kind==='rest')op.fatigue=Math.max(0,op.fatigue-facilityRestRate(l));
+  if(a.kind==='recovery')op.health=Math.min(100,op.health+facilityHealingRate(l));
+  if(a.kind==='rest')r.end_turn=turn+Math.ceil(op.fatigue/facilityRestRate(l));
+  if(a.kind==='recovery')r.end_turn=Math.max(a.minimum_end_turn??turn,turn+Math.ceil((100-op.health)/facilityHealingRate(l)));
   if(r.end_turn<=turn)a.status='completed';
  }return managed;
 }

@@ -5,7 +5,7 @@ import {commandCenter,advanceSummary} from './command-center.ts';
 import {ensureIntelligence,readIntelligence,intelligenceWrites,intelligenceView,analysisAction,analysisSchema,intelligenceContacts,visibleAnalysesFilter} from './intelligence.ts';
 import {collectSources,resolveAnalyses,collectReconnaissance,intelligenceCanonical,dossier,config as intelligenceConfig} from '../packages/engine/intelligence.ts';
 import {ensureLogistics,readLogistics,logisticsWrites,logisticsView,facilityOccupancy,logisticsAction,purchaseSchema,vehiclePurchaseSchema} from './logistics.ts';
-import {isEquipmentService,logisticsStart,logisticsServiceTurn,facilityTurn,facilitiesFinance,automaticLogisticsServices,automaticOperatorTreatment,logisticsCanonical,retireLogisticsKits,config as logisticsConfig} from '../packages/engine/logistics.ts';
+import {isEquipmentService,logisticsStart,logisticsServiceTurn,facilityTurn,facilityRestRate,facilitiesFinance,automaticLogisticsServices,automaticOperatorTreatment,logisticsCanonical,retireLogisticsKits,config as logisticsConfig} from '../packages/engine/logistics.ts';
 import {ensureWorld,readWorld,worldWrites,worldRoute} from './world.ts';
 import {worldTurn,applyMissionResults,publishWorldContracts,refreshIntel,worldCanonical,worldNotifications,config as worldConfig} from '../packages/engine/world.ts';
 import { createGameSchema, advanceSchema, resumeSchema, paginationSchema } from '../packages/contracts/index.ts';
@@ -87,7 +87,7 @@ async function advance(db:Database,owner:string,id:string,command:any,resume=fal
      if(refunds.length)logisticsEvents.push({type:'logistics_kits_retired',title:'Kits Logísticos reembolsados',description:refunds.length+' kit(s) retirado(s) do estoque. Consulte o extrato.',important:false});
     }
     const managed=logistics?facilityTurn(logistics,turnPersonnel,next.state.turn):[];
-    effects=await personnelTurn(turnPersonnel,next.state.turn,next.state.cashCents,g.seed,next.state.reputation,digest,managed,routine,g.startDate,g.dailyFromTurn);
+    effects=await personnelTurn(turnPersonnel,next.state.turn,next.state.cashCents,g.seed,next.state.reputation,digest,managed,routine,g.startDate,g.dailyFromTurn,logistics?facilityRestRate(logistics):undefined);
     next.state.cashCents=effects.cash;
     if(logistics){
      const finance=facilitiesFinance(logistics,next.state.turn,next.state.cashCents);
