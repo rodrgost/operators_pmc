@@ -25,6 +25,7 @@ function initialModule(type:string){
  return {type,level:moduleLevel(undefined,type),target_level:null,due_turn:null};
 }
 export function ensureLogisticsModules(l:Logistics){
+ l.modules=l.modules.filter(m=>m.type!=='training');
  for(const rule of config.modules){
   if(!l.modules.some(m=>m.type===rule.id))l.modules.push(initialModule(rule.id));
  }
@@ -202,18 +203,6 @@ export function stageEquipment(l:Logistics,missionId:string,stage:number,type:st
  return {...effects,used}
 }
 export function returnEquipment(l:Logistics,missionId:string,turn:number){for(const a of l.assignments.filter(a=>a.mission_id===missionId&&a.status==='assigned')){const k=l.equipment.find(k=>k.id===a.equipment_id)!;a.status='returned';a.returned_turn=turn;k.status=k.condition===0?'destroyed':'available';k.mission_id=null;}}
-function trainingStep(value:number,progress:number,level:number){
- progress+=Math.max(1,Math.floor(config.trainingProgressPerTurn*config.trainingEfficiency[level-1]/100*(1-value/125)));
- while(progress>=100){progress-=100;value=Math.min(100,value+1);}
- return {value,progress};
-}
-export function trainingEstimate(l:Logistics,op:any,attribute:string,turn=0){
- const before=JSON.parse(op.profile_json).attributes[attribute],initial=l.progress.find(p=>p.operator_id===op.id&&p.attribute===attribute)?.progress??0;
- let value=before,progress=initial;
- const module=l.modules.find(m=>m.type==='training');
- for(let n=0;n<config.trainingTurns;n++){const level=module?.target_level&&module.due_turn<=turn+n+1?module.target_level:moduleLevel(l,'training');const next=trainingStep(value,progress,level);value=next.value;progress=next.progress;}
- return {attributeBefore:before,attributeAfter:value,progressBefore:initial,progressAfter:progress,turns:config.trainingTurns};
-}
 // Admit after the day's activities and returns; healing starts on the next day.
 export function automaticOperatorTreatment(l:Logistics,p:Personnel,turn:number,cash:number){
  const ledger:any[]=[],events:any[]=[],history:any[]=[];
@@ -243,9 +232,6 @@ export function facilityTurn(l:Logistics,p:Personnel,turn:number){const managed:
  for(const a of l.activities.filter(a=>a.status==='active')){const r=p.reservations.find(r=>r.operator_id===a.operator_id&&r.source_id===a.request_id),op=p.operators.find(o=>o.id===a.operator_id);if(!r||!op){a.status='cancelled';continue;}managed.push(op.id);
   if(a.kind==='rest')op.fatigue=Math.max(0,op.fatigue-config.restFatiguePerTurn);
   if(a.kind==='recovery')op.health=Math.min(100,op.health+config.infirmaryHealing[moduleLevel(l,'infirmary')-1]);
-  if(a.kind==='training'){const profile=JSON.parse(op.profile_json);let progress=l.progress.find(t=>t.operator_id===op.id&&t.attribute===a.attribute);if(!progress){progress={operator_id:op.id,attribute:a.attribute,progress:0};l.progress.push(progress)}
-   const next=trainingStep(profile.attributes[a.attribute],progress.progress,moduleLevel(l,'training'));progress.progress=next.progress;profile.attributes[a.attribute]=next.value;op.profile_json=JSON.stringify(profile);op.fatigue=Math.min(100,op.fatigue+2);
-  }
   if(a.kind==='rest')r.end_turn=turn+Math.ceil(op.fatigue/config.restFatiguePerTurn);
   if(a.kind==='recovery')r.end_turn=Math.max(a.minimum_end_turn??turn,turn+Math.ceil((100-op.health)/config.infirmaryHealing[moduleLevel(l,'infirmary')-1]));
   if(r.end_turn<=turn)a.status='completed';
@@ -254,7 +240,7 @@ export function facilityTurn(l:Logistics,p:Personnel,turn:number){const managed:
 export function facilitiesFinance(l:Logistics,turn:number,cash:number){const ledger:any[]=[],events:any[]=[];const h=l.headquarters;
  if(turn%rules.turnsPerMonth===0&&turn>h.last_bill_turn&&turn>h.activated_turn){h.arrears_cents+=monthlyMaintenance(l);h.last_bill_turn=turn;}
  if(h.arrears_cents>0&&cash>=h.arrears_cents){const cost=h.arrears_cents;cash-=cost;h.arrears_cents=0;ledger.push({sourceId:'hq:'+turn,entryType:'headquarters_maintenance',turn,amountCents:-cost});events.push({type:'hq_maintenance_paid',title:'Manutenção da sede paga',description:'Custos de infraestrutura quitados.',important:false})}
- else if(turn%rules.turnsPerMonth===0&&h.arrears_cents>0)events.push({type:'hq_maintenance_unpaid',title:'Manutenção da sede em atraso',description:'Dívida acumulada. Novos investimentos, missões e treinos suspensos; retornos e tratamento preservados.',important:false});
+ else if(turn%rules.turnsPerMonth===0&&h.arrears_cents>0)events.push({type:'hq_maintenance_unpaid',title:'Manutenção da sede em atraso',description:'Dívida acumulada. Novos investimentos e missões suspensos; retornos e tratamento preservados.',important:false});
  return {cash,ledger,events};
 }
 export function logisticsCanonical(l:Logistics){return {headquarters:l.headquarters,...Object.fromEntries(['modules','equipment','assignments','progress','activities',...(l.vehicles.length?['vehicles']:[])].map(k=>[k,[...(l as any)[k]].filter((a:any)=>k!=='assignments'||a.status==='assigned').sort((a:any,b:any)=>JSON.stringify(a).localeCompare(JSON.stringify(b),'en'))]))}}

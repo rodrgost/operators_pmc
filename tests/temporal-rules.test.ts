@@ -98,35 +98,6 @@ it('desfazer tratamento grave antes do primeiro período libera a vaga e estorna
   expect((await s.action('/operators/'+s.ids[1]+'/activities','next',{type:'recovery'})).status).toBe(200);
  }finally{s.db.close()}
 });
-it('desfazer treino conjunto estorna a sessão inteira e libera todos os participantes',async()=>{
- const s=await fixture();try{
-  s.db.prepare("UPDATE online_hq_modules SET level=2 WHERE type='training'").run();
-  const before=await s.state();
-  const started=await s.legacyTraining('joint','squad-team',true);
-  expect(started).toMatchObject({action:'squad_training',currentTurn:4,dueTurn:8,cashCents:before.cashCents-4000});
-  expect((await s.people()).operators.map((o:any)=>o.reservation?.source_id)).toEqual(['joint','joint']);
-  const undone=await s.action('/operators/'+s.ids[0]+'/activities/cancel','undo-joint');
-  expect(undone.data).toMatchObject({activityUndone:true,refundedCents:4000,cashCents:before.cashCents});
-  expect((await s.people()).operators.map((o:any)=>o.reservation)).toEqual([null,null]);
-  await s.pass('after-undo');expect((await s.people()).trainingProgress).toEqual([]);
- }finally{s.db.close()}
-});
-it('treino preserva progresso ao interromper imediatamente e mostra resultado estimado da sessão',async()=>{
- const s=await fixture();try{
-  const op=(await s.people()).operators[0],stored=s.db.prepare('SELECT profile_json FROM online_operators WHERE id=?').get(op.id) as any,profile=JSON.parse(stored.profile_json);profile.attributes.combat=50;
-  s.db.prepare('UPDATE online_operators SET profile_json=? WHERE id=?').run(JSON.stringify(profile),op.id);
-  expect((await s.people()).operators[0].trainingEstimates.combat).toMatchObject({attributeBefore:50,attributeAfter:50,progressAfter:64});
-  const started=await s.legacyTraining('train',op.id);
-  expect(started).toMatchObject({action:'activity',currentTurn:4,dueTurn:8});
-  await s.pass('progress');const progress=(await s.people()).trainingProgress[0].progress;expect(progress).toBe(16);
-  const stopBody={requestId:'stop',expectedVersion:(await s.state()).stateVersion};
-  const stopped=await s.call(s.path+'/operators/'+op.id+'/activities/cancel',stopBody);
-  expect(stopped.data).toMatchObject({action:'activity_cancel',currentTurn:5,activityUndone:false,refundedCents:0,cashCents:started.cashCents});
-  expect((await s.call(s.path+'/operators/'+op.id+'/activities/cancel',stopBody)).data).toEqual(stopped.data);
-  expect((await s.people()).trainingProgress[0].progress).toBe(progress);
-  expect((await s.action('/operators/'+op.id+'/activities','again',{type:'training'})).data).toMatchObject({code:'TRAINING_AUTOMATIC'});
- }finally{s.db.close()}
-});
 it('resposta e retirada são registradas agora; execução e devolução do adiantamento exigem tempo',async()=>{
  const s=await fixture();try{
   await s.action('/contracts/'+s.contract.id+'/accept','accept');
@@ -154,7 +125,7 @@ it('comando sugere duração da compra e prevê folha, sede e ordens no interval
   await s.action('/equipment/purchases','extra-kit',{catalogId:'combat-1',quantity:1});
   const before=await s.state(),center=(await s.call(s.path+'/command-center')).data,f=center.advanceForecasts[0];
   expect(nextTurnCount(27,center)).toBe(1); // Payroll and headquarters fall before the delivery.
-  expect(f.salaryCents).toBe((await s.people()).monthlySalaryCents);expect(f.headquartersCents).toBe(60000);
+  expect(f.salaryCents).toBe(0);expect(f.headquartersCents).toBe(50000);
   expect(f.cashAfterObligationsCents).toBe(before.cashCents-180000-f.salaryCents-f.headquartersCents);
   await s.pass('pay');expect((await s.state()).cashCents).toBe(f.cashAfterObligationsCents);
  }finally{s.db.close()}
@@ -165,9 +136,9 @@ it('novas previsões incluem contratação planejada, dívida uma vez e melhoria
   const p=await s.people(),candidate=p.candidates[0];
   await s.action('/recruitment/hire','new-hire',{candidateId:candidate.id,weeks:4});
   s.db.prepare('UPDATE online_employment SET arrears_cents=100 WHERE operator_id=?').run(s.ids[0]);
-  s.db.prepare('UPDATE online_hq_modules SET target_level=2,due_turn=28 WHERE type=?').run('training');
+  s.db.prepare('UPDATE online_hq_modules SET target_level=2,due_turn=28 WHERE type=?').run('depot');
   const center=(await s.call(s.path+'/command-center')).data,a=center.advanceForecasts[0],b=center.advanceForecasts[1];
-  expect(a.debtCents).toBe(100);expect(b.debtCents).toBe(100);expect(a.headquartersCents).toBeGreaterThan(60000);
+  expect(a.debtCents).toBe(100);expect(b.debtCents).toBe(100);expect(a.headquartersCents).toBeGreaterThan(50000);
   const known=(await s.state()).cashCents-candidate.signingBonusCents-a.obligationsCents;expect(a.cashAfterObligationsCents).toBe(known);
   await s.pass('pay');expect((await s.state()).cashCents).toBe(known);
  }finally{s.db.close()}
@@ -198,17 +169,6 @@ it('cura antecipada por enfermaria avançada respeita o mínimo de ferimento gra
   expect((await s.people()).operators[0]).toMatchObject({health:100,availability:'recovery',reservation:{end_turn:12}});
   expect((await s.action('/operators/'+s.ids[0]+'/activities/cancel','early')).data.code).toBe('MINIMUM_TREATMENT');
   await s.pass('eight',2);expect((await s.people()).operators[0]).toMatchObject({health:100,reservation:null});
- }finally{s.db.close()}
-});
-it('previsão de treino considera melhoria prevista durante a sessão e preserva estado na consulta',async()=>{
- const s=await fixture();try{
-  s.db.prepare("UPDATE online_hq_modules SET target_level=2,due_turn=6 WHERE type='training'").run();
-  const before=s.db.prepare('SELECT profile_json FROM online_operators WHERE id=?').get(s.ids[0]) as any;
-  const p=await s.people(),estimate=p.operators[0].trainingEstimates.combat;
-  expect(s.db.prepare('SELECT profile_json FROM online_operators WHERE id=?').get(s.ids[0])).toEqual(before);
-  await s.legacyTraining('train',s.ids[0]);await s.pass('session',4);
-  const after=await s.people();expect(after.operators[0].attributes.combat).toBe(estimate.attributeAfter);
-  expect(after.trainingProgress.find((p:any)=>p.operator_id===s.ids[0]).progress).toBe(estimate.progressAfter);
  }finally{s.db.close()}
 });
 it('contrato aceito em save antigo mantém prazo anterior e previsão inválida não altera campanha',async()=>{

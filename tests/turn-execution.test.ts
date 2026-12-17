@@ -105,7 +105,7 @@ it('remover contratação dependente mantém ordens visíveis e bloqueia confirm
  }finally{s.db.close()}
 });
 
-it('rotina recupera fadiga sem reservar operador e treina apenas a dupla presente',async()=>{
+it('rotina recupera fadiga sem reservar operador sem treino automático',async()=>{
  const s=await fixture();try{
   const people=await s.people();
   const candidates=people.candidates.slice(0,2);
@@ -118,9 +118,8 @@ it('rotina recupera fadiga sem reservar operador e treina apenas a dupla present
   expect(before.operators.find((o:any)=>o.id===ids[0])).toMatchObject({availability:'available',baseActivity:'rest',reservation:null});
   await s.pass('routine-turn');
   const after=await s.people();
-  expect(after.operators.find((o:any)=>o.id===ids[0])).toMatchObject({availability:'available',baseActivity:'team_training',fatigue:0});
-  const [low,high]=ids.slice(1).sort();
-  expect(after.familiarity).toEqual([{operator_low:low,operator_high:high,score:1}]);
+  expect(after.operators.find((o:any)=>o.id===ids[0])).toMatchObject({availability:'available',baseActivity:null,fatigue:0});
+  expect(after.familiarity).toEqual([]);
   expect(after.operators.map((o:any)=>o.xp)).toEqual(before.operators.map((o:any)=>o.xp));
  }finally{s.db.close()}
 });

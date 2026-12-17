@@ -353,7 +353,6 @@ function planningAvailability(operator:any){
  const contract=selectedContract.value
  const deadline=contract?.mobilizationDueTurn??contract?.expiresTurn
  if(!reservation){
-  if(operator.baseActivity==='team_training')return label+' · Treino em equipe'
   if(operator.baseActivity==='rest')return label+' · Descanso automático'
   return label
  }
@@ -885,6 +884,13 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     </li>
    </ul>
   </section>
+  <details v-if="closingReport.progression?.length" class="card-details">
+   <summary>Experiência da equipe</summary>
+   <div class="report-detail-body">
+    <p v-for="operator in closingReport.progression" :key="operator.operatorId">{{operator.name}} · +{{operator.xpGained}} XP</p>
+    <p v-if="closingReport.familiarityGain">Entrosamento: +{{closingReport.familiarityGain}} por dupla, até o limite de 100.</p>
+   </div>
+  </details>
   <details class="card-details">
    <summary>Acerto financeiro</summary>
    <div class="report-detail-body">

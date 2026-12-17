@@ -17,7 +17,7 @@ it('nomes: corrige colisões de candidatos antigos sem renomear contratados',()=
 it('nomes: renovação mensal evita todo o histórico de operadores',async()=>{
  const p=emptyPersonnel();p.candidates=await market('names',0,10,digest);
  p.operators=p.candidates.map(c=>({...c,health:100,fatigue:0}));
- const next=await personnelTurn(p,nextRecruitmentTurn('2030-01-06T00:00:00.000Z',0),0,'names',10,digest);
+ const next=await personnelTurn(p,nextRecruitmentTurn('2030-01-06T00:00:00.000Z',0),0,'names',10,digest,[],undefined,'2030-01-06T00:00:00.000Z');
  const all=names([...next.personnel.operators,...next.personnel.candidates]);
  expect(new Set(all).size).toBe(all.length);
  const original=await market('names',1,10,digest);

@@ -69,10 +69,12 @@ it('operações: aceitar, planejar sem reservar e executar gera relatório e led
   for(const operator of before){
    const promoted=after.find((o:any)=>o.id===operator.id);
    expect(promoted.level).toBe(before.indexOf(operator)+2);
-   expect(promoted.xp).toBe(0);
+   expect(promoted.xp).toBe(before.indexOf(operator)===0?0:59);
    expect(reports.find((r:any)=>r.outcome==='completed').promotions).toContainEqual({operatorId:operator.id,name:operator.name,level:promoted.level});
    expect(promoted.attributes).toEqual(Object.fromEntries(Object.entries<number>(operator.attributes).map(([attribute,value])=>[attribute,value+3])));
   }
+  expect(reports.find((r:any)=>r.outcome==='completed').progression).toEqual(expect.arrayContaining(before.map((operator:any)=>expect.objectContaining({operatorId:operator.id,xpGained:60}))));
+  expect(reports.find((r:any)=>r.outcome==='completed').familiarityGain).toBe(3);
   expect((s.db.prepare('SELECT count(*) AS n FROM online_reservations').get() as any).n).toBe(0);
   await s.advance(1,'after');
   const operation=(await s.call(s.path+'/operations')).data.missions.find((m:any)=>m.id===mission.id);
@@ -82,6 +84,21 @@ it('operações: aceitar, planejar sem reservar e executar gera relatório e led
   expect(Object.values(operation.recentReports[1].assessment.skillSpecialists)).toHaveLength(3);
   expect(JSON.stringify(operation.recentReports)).not.toMatch(/difficulty|complicationDraw|capacity|audit_json/);
   expect((await s.call(s.path+'/finances/ledger')).data.filter((e:any)=>e.entryType==='mission_completion')).toHaveLength(1);
+ }finally{s.db.close()}
+});
+it('promoção preserva XP excedente mesmo ao subir vários níveis e chegar ao nível máximo',async()=>{
+ const s=await fixture();try{
+  const id=s.ids[0];
+  s.db.prepare("UPDATE online_operators SET profile_json=json_set(profile_json,'$.level',1,'$.xp',2020) WHERE game_id=? AND id=?").run(s.g.id,id);
+  const before=(await s.call(s.path+'/personnel')).data.operators.find((o:any)=>o.id===id);
+  const started=await s.start();expect(started.status).toBe(201);
+  await s.advance(4,'finish-overflow');
+  const after=(await s.call(s.path+'/personnel')).data.operators.find((o:any)=>o.id===id);
+  expect(after).toMatchObject({level:4,xp:100});
+  expect(after.attributes).toEqual(Object.fromEntries(Object.entries<number>(before.attributes).map(([key,value])=>[key,Math.min(100,value+9)])));
+  const closing=(await s.call(s.path+'/missions/'+started.data.missionId+'/reports')).data.find((r:any)=>r.outcome==='completed');
+  expect(closing.progression).toContainEqual(expect.objectContaining({operatorId:id,xpGained:60,level:4,xp:100}));
+  expect(closing.promotions.filter((r:any)=>r.operatorId===id)).toHaveLength(1);
  }finally{s.db.close()}
 });
 it('operações: Elite mantém nível e XP depois de participar de outra missão',async()=>{
@@ -201,6 +218,12 @@ it('operações: fracasso devolve adiantamento e mantém custo, sem recompensa',
    .reduce((sum:number,entry:any)=>sum+entry.amountCents,0);
   expect((await s.call(s.path)).data.cashCents).toBe(initial-60000+serviceCosts);
   expect(ledger.filter((e:any)=>e.entryType==='mission_completion')).toHaveLength(0);
+  const failed=(await s.call(s.path+'/missions/'+m+'/reports')).data.find((report:any)=>report.outcome==='failed');
+  const people=(await s.call(s.path+'/personnel')).data;
+  expect(failed.familiarityGain).toBe(3);
+  expect(people.familiarity).toHaveLength(3);
+  expect(people.familiarity.every((pair:any)=>pair.score===3)).toBe(true);
+  for(const op of people.operators)expect(failed.progression.find((item:any)=>item.operatorId===op.id).xpGained).toBe(op.xp);
  }finally{s.db.close()}
 });
 it('operações: inícios concorrentes com mesmo ID criam somente uma missão e um adiantamento',async()=>{
@@ -575,10 +598,10 @@ it.each([false,true])('segurança estendida reserva a equipe e registra toda a c
  }finally{s.db.close()}
 });
 
-it('mobilização interrompe descanso, treino e tratamento aptos, liberando vagas sem apagar progresso',async()=>{
+it('mobilização interrompe descanso e tratamento aptos, liberando vagas',async()=>{
  const s=await fixture();try{
   s.db.prepare('UPDATE online_operators SET fatigue=10,health=90 WHERE game_id=?').run(s.g.id);
-  for(const [i,type] of ['rest','training','recovery'].entries()){
+  for(const [i,type] of ['rest','recovery'].entries()){
    expect((await s.action('/operators/'+s.ids[i]+'/activities','activity-'+i,{type,attribute:'combat'})).status).toBe(200);
   }
   const before=(await s.call(s.path+'/personnel')).data;
@@ -591,7 +614,7 @@ it('mobilização interrompe descanso, treino e tratamento aptos, liberando vaga
    .run(JSON.stringify({remaining:4,budget:400,prepaid:false}),s.plan.vehicleId);
   expect((await s.start()).status).toBe(201);
   expect(s.db.prepare("SELECT kind FROM online_reservations WHERE game_id=?").all(s.g.id)).toEqual(s.ids.map(()=>({kind:'mission'})));
-  expect(s.db.prepare("SELECT status FROM online_facility_activities WHERE game_id=?").all(s.g.id)).toEqual(s.ids.map(()=>({status:'cancelled'})));
+  expect(s.db.prepare("SELECT status FROM online_facility_activities WHERE game_id=?").all(s.g.id)).toEqual([0,1].map(()=>({status:'cancelled'})));
   expect(s.db.prepare("SELECT progress FROM online_training_progress WHERE game_id=?").get(s.g.id)).toEqual({progress:45});
   expect(s.db.prepare('SELECT condition,supplies,service_json FROM online_equipment WHERE id=?').get(s.plan.equipmentIds[0])).toEqual({condition:60,supplies:60,service_json:null});
   expect(s.db.prepare('SELECT condition,service_json FROM online_vehicles WHERE id=?').get(s.plan.vehicleId)).toEqual({condition:40,service_json:null});

@@ -103,15 +103,13 @@ it('pessoal: falta de caixa cria dívida sem débito fictício; quitação poste
   expect((await s.call(s.path+'/finances/ledger')).data.reduce((n:number,e:any)=>n+e.amountCents,0)).toBe(0);
  }finally{s.db.close()}
 });
-it('pessoal: equipe, substituto, treino conjunto, exclusão de agenda e familiaridade',async()=>{
+it('pessoal: equipe e substituto sem treinamento automático',async()=>{
  const s=await campaign();try{
   await hire(s,0,4,'h1');await hire(s,0,4,'h2');let p=await view(s);const ids=p.operators.map((o:any)=>o.id);
   const cmd={requestId:'squad',expectedVersion:p.stateVersion,name:'Equipe Alfa',memberIds:ids,leaderId:ids[0],deputyId:ids[1]};
   expect((await s.call(s.path+'/squads',cmd)).status).toBe(201);p=await view(s);const squad=p.squads[0];expect(squad.ready).toBe(true);
-  expect((await s.call(s.path+'/squads/'+squad.id+'/training',{requestId:'training',expectedVersion:p.stateVersion})).status).toBe(200);
-  p=await view(s);expect(p.operators.every((o:any)=>o.availability==='training')).toBe(true);
-  expect((await s.call(s.path+'/operators/'+ids[0]+'/activities',{requestId:'double',expectedVersion:p.stateVersion,type:'rest'})).status).toBe(422);
-  await advance(s,4);p=await view(s);expect(p.familiarity[0].score).toBe(2);expect(p.squads[0].familiarity).toBe(2);
+  expect((await s.call(s.path+'/squads/'+squad.id+'/training',{requestId:'training',expectedVersion:p.stateVersion})).data.code).toBe('TRAINING_REMOVED');
+  await advance(s,4);p=await view(s);expect(p.squads[0].familiarity).toBe(0);
   expect(p.operators.every((o:any)=>o.availability==='available')).toBe(true);
   s.db.prepare('UPDATE online_operators SET health=20 WHERE game_id=? AND id=?').run(s.g.id,ids[0]);
   expect((await view(s)).squads[0].effectiveLeaderId).toBe(ids[1]);
