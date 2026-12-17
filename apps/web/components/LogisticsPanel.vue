@@ -298,6 +298,10 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
        <span>{{facility.type==='intelligence'?'Vagas de análise restantes':facilities[facility.type].capacityLabel}}</span>
        <strong>{{capacityUsage(facility)}}</strong>
       </span>
+      <template v-if="facility.type==='administration'">
+       <span class="facility-room-metric"><span>Velocidade de descanso</span><strong>+{{facility.speedPercent}}%</strong></span>
+       <span class="facility-room-metric"><span>Manutenção mensal</span><strong>{{money(facility.monthlyCostCents)}}</strong></span>
+      </template>
       <span v-if="facility.type==='depot'" class="facility-room-metric">
        <span>Vagas de serviço ocupadas</span><strong>{{preparationUsage}} / {{data.preparationCapacity}}</strong>
       </span>
