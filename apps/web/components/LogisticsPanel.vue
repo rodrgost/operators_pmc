@@ -27,6 +27,7 @@ interface Facility {
  name:string
  level:number
  speedPercent:number|null
+ speedRateBase:number|null
  nextSpeedPercent:number|null
  capacity:number
  monthlyCostCents:number
@@ -36,6 +37,12 @@ interface Facility {
  nextMonthlyCostCents:number|null
  upgradeCostCents:number|null
  upgradeTurns:number|null
+}
+const speedLabels:Partial<Record<FacilityType,string>>={administration:'Descanso',infirmary:'Recuperação',depot:'Preparação de kits',garage:'Conserto de veículos'}
+function speedValue(facility:Facility,percent:number){
+ const rate=(facility.speedRateBase??0)*(1+percent/100)
+ const value=new Intl.NumberFormat('pt-BR',{maximumFractionDigits:2}).format(rate)
+ return facility.type==='administration'||facility.type==='infirmary'?`${value} pontos/dia (+${percent}%)`:`${value} dia de serviço/dia (+${percent}%)`
 }
 const facilityTypes=Object.keys(facilities) as FacilityType[]
 const selectedFacility=computed<FacilityType|null>(()=>facilityTypes.find(type=>props.section==='facility'+type)??null)
@@ -219,7 +226,7 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
     <p v-if="notice" role="status">{{notice}}</p>
     <dl class="facility-facts">
      <div><dt>Nível atual</dt><dd>{{facilityDetail.level}} / 5</dd></div>
-     <div v-if="facilityDetail.speedPercent!==null"><dt>Velocidade do serviço</dt><dd>+{{facilityDetail.speedPercent}}%</dd></div>
+     <div v-if="facilityDetail.speedPercent!==null"><dt>{{speedLabels[facilityDetail.type]}}</dt><dd>{{speedValue(facilityDetail,facilityDetail.speedPercent)}}</dd></div>
      <div v-if="facilityDetail.type==='intelligence'"><dt>Renovação das vagas</dt><dd>{{dateAt(data.intelligenceContacts.renewalTurn)}}</dd></div>
      <div>
       <dt>{{facilityDetail.type==='depot'?'Armazenagem comprometida':facilityDetail.type==='intelligence'?'Vagas de análise restantes':facilities[facilityDetail.type].capacityLabel}}</dt>
@@ -250,7 +257,7 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
        <dt>Prazo</dt><dd>{{formatCampaignDuration(facilityDetail.upgradeTurns)}}</dd>
       </div>
       <div><dt>{{facilities[facilityDetail.type].capacityLabel}}</dt><dd>{{facilityDetail.capacity}} → {{facilityDetail.nextCapacity}}</dd></div>
-      <div v-if="facilityDetail.nextSpeedPercent!==null"><dt>Velocidade do serviço</dt><dd>+{{facilityDetail.speedPercent}}% → +{{facilityDetail.nextSpeedPercent}}%</dd></div>
+      <div v-if="facilityDetail.nextSpeedPercent!==null&&facilityDetail.speedPercent!==null"><dt>{{speedLabels[facilityDetail.type]}}</dt><dd>{{speedValue(facilityDetail,facilityDetail.speedPercent)}} → {{speedValue(facilityDetail,facilityDetail.nextSpeedPercent)}}</dd></div>
       <div v-if="facilityDetail.type==='depot'">
        <dt>Vagas de serviço</dt><dd>{{data.preparationCapacity}} → {{data.nextPreparationCapacity}}</dd>
       </div>
@@ -299,7 +306,6 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
        <strong>{{capacityUsage(facility)}}</strong>
       </span>
       <template v-if="facility.type==='administration'">
-       <span class="facility-room-metric"><span>Velocidade de descanso</span><strong>+{{facility.speedPercent}}%</strong></span>
        <span class="facility-room-metric"><span>Manutenção mensal</span><strong>{{money(facility.monthlyCostCents)}}</strong></span>
       </template>
       <span v-if="facility.type==='depot'" class="facility-room-metric">
@@ -309,6 +315,15 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
        <span>Veículos na frota</span><strong>{{data.garage.fleet.length}}</strong>
       </span>
      </template>
+     <span v-if="facility.speedPercent!==null" class="facility-room-metric">
+      <span>{{speedLabels[facility.type]}}</span><strong>{{speedValue(facility,facility.speedPercent)}}</strong>
+     </span>
+     <span v-if="facility.nextSpeedPercent!==null" class="facility-room-metric">
+      <span>Após melhoria</span><strong>{{speedValue(facility,facility.nextSpeedPercent)}}</strong>
+     </span>
+     <span v-if="!facility.targetLevel&&facility.upgradeCostCents!==null" class="facility-room-metric">
+      <span>Custo da melhoria</span><strong>{{money(facility.upgradeCostCents)}}</strong>
+     </span>
     </span>
     <span class="facility-room-arrow" aria-hidden="true">›</span>
     <span v-if="facility.targetLevel" class="facility-room-status">
