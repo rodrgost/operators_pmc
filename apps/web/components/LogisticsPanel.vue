@@ -318,9 +318,6 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
      <span v-if="facility.speedPercent!==null" class="facility-room-metric">
       <span>{{speedLabels[facility.type]}}</span><strong>{{speedValue(facility,facility.speedPercent)}}</strong>
      </span>
-     <span v-if="facility.nextSpeedPercent!==null" class="facility-room-metric">
-      <span>Após melhoria</span><strong>{{speedValue(facility,facility.nextSpeedPercent)}}</strong>
-     </span>
      <span v-if="!facility.targetLevel&&facility.upgradeCostCents!==null" class="facility-room-metric">
       <span>Custo da melhoria</span><strong>{{money(facility.upgradeCostCents)}}</strong>
      </span>
