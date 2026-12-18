@@ -10,7 +10,7 @@ export interface SurveyObjective {
  modes:readonly TransportMode[];
 }
 export type ReturnObjective =
- | {kind:'cargo'; name:string; units:number; modes:readonly TransportMode[]; escortCarrier?:'client'|'company'}
+ | {kind:'cargo'; name:string; units:number; modes:readonly TransportMode[]; explosiveHazard?:boolean; escortCarrier?:'client'|'company'}
  | {kind:'passengers'; people:number; modes:readonly TransportMode[]; clientVehicleCatalogId?:string}
  | SurveyObjective;
 
@@ -23,7 +23,7 @@ interface ContractScope {
 const recoveryScopes:ContractScope[]=[
  {objective:{kind:'cargo',name:'Módulo portátil',units:2,modes:['foot','car','airplane']},difficulty:0,premiumCents:0},
  {objective:{kind:'cargo',name:'Gerador industrial',units:14,modes:['car','airplane']},difficulty:6,premiumCents:350000},
- {objective:{kind:'cargo',name:'Unidade industrial de grande porte',units:19,modes:['airplane']},difficulty:10,premiumCents:700000},
+ {objective:{kind:'cargo',name:'Unidade industrial de grande porte',units:19,explosiveHazard:true,modes:['airplane']},difficulty:10,premiumCents:700000},
 ];
 const rescueScopes:ContractScope[]=[
  {objective:{kind:'passengers',people:2,modes:['car','helicopter']},difficulty:0,premiumCents:0},
@@ -68,7 +68,7 @@ export function returnObjectiveText(objective:ReturnObjective,type:string) {
    : 'Transportar e entregar a carga na frota da companhia: '+objective.name+'.';
  }
  return objective.kind==='cargo'
-  ? 'Recuperar e entregar o equipamento: '+objective.name+'.'
+  ? 'Recuperar e entregar o equipamento: '+objective.name+'.'+(objective.explosiveHazard?' A área apresenta ameaça explosiva; exige kit de explosivos.':'')
   : (type==='extraction'?'Evacuar e entregar ao cliente ':'Resgatar e trazer de volta ')+objective.people+' pessoas.';
 }
 

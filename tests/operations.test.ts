@@ -45,6 +45,20 @@ it('especialidade aparece no relatório de etapa separada do efeito do kit',asyn
   expect(stage.assessment.kitImpact).toBeGreaterThan(0);
  }finally{s.db.close()}
 });
+it('recuperação com ameaça explosiva exige kit no contrato e no planejamento',async()=>{
+ const s=await fixture(undefined,'recovery');try{
+  const objective={kind:'cargo',name:'Unidade industrial',units:19,explosiveHazard:true,modes:['airplane']};
+  s.db.prepare("UPDATE online_contracts SET intel_json=json_set(intel_json,'$.returnObjective',json(?)) WHERE id=?").run(JSON.stringify(objective),s.contract.id);
+  s.db.prepare("INSERT INTO online_vehicles (game_id,id,catalog_id,condition,status) VALUES (?,'cargo-plane','airplane-3',100,'available')").run(s.g.id);
+  s.db.prepare("INSERT INTO online_equipment (game_id,id,catalog_id,condition,supplies,status) VALUES (?,'explosive-kit','explosives-1',100,100,'available')").run(s.g.id);
+  const contract=(await s.call(s.path+'/contracts')).data.find((c:any)=>c.id===s.contract.id);
+  expect(contract.requiredEquipment).toEqual(['explosives']);
+  expect((await s.action('/contracts/'+contract.id+'/accept','accept-hazard')).status).toBe(200);
+  const plan={...s.plan,vehicleId:'cargo-plane',equipmentIds:[]};
+  expect((await s.call(s.path+'/contracts/'+contract.id+'/plan',plan)).data.code).toBe('EQUIPMENT_REQUIRED');
+  expect((await s.call(s.path+'/contracts/'+contract.id+'/plan',{...plan,equipmentIds:['explosive-kit']})).status).toBe(200);
+ }finally{s.db.close()}
+});
 it('operações: aceitar, planejar sem reservar e executar gera relatório e ledger único',async()=>{
  const s=await fixture();try{
   const initial=(await s.call(s.path)).data.cashCents;
@@ -518,7 +532,7 @@ it.each([true,false])('escolta em frota própria exige carga na partida e regist
  }finally{s.db.close()}
 });
 
-it('reconhecimento especializado valida acesso, Percepção e nível do kit antes de mobilizar',async()=>{
+it('reconhecimento especializado valida acesso e permite mobilização sem kit específico',async()=>{
  const s=await fixture(undefined,'reconnaissance');
  try{
   const route='/contracts/'+s.contract.id;
@@ -529,13 +543,12 @@ it('reconhecimento especializado valida acesso, Percepção e nível do kit ante
   s.db.prepare("UPDATE online_equipment SET catalog_id='drone-1' WHERE id='test-kit'").run();
   s.db.prepare("INSERT INTO online_equipment (game_id,id,catalog_id,condition,supplies,status) VALUES (?,'recon-advanced','drone-3',100,100,'available')").run(s.g.id);
   s.db.prepare("INSERT INTO online_vehicles (game_id,id,catalog_id,condition,status) VALUES (?,'survey-aircraft','helicopter-1',100,'available')").run(s.g.id);
-  s.db.prepare("UPDATE online_operators SET profile_json=json_set(profile_json,'$.specialization','drone','$.attributes.perception',64)").run();
+  s.db.prepare("UPDATE online_operators SET profile_json=json_set(profile_json,'$.specialization','assault','$.attributes.perception',64)").run();
   expect((await s.action(route+'/accept','accept')).status).toBe(200);
   expect((await s.call(s.path+route+'/plan',s.plan)).data.code).toBe('VEHICLE_INCOMPATIBLE');
   const air={...s.plan,vehicleId:'survey-aircraft'};
-  expect((await s.call(s.path+route+'/plan',air)).data.code).toBe('SURVEY_SPECIALIST_REQUIRED');
+  expect((await s.call(s.path+route+'/plan',{...air,equipmentIds:[]})).status).toBe(200);
   s.db.prepare("UPDATE online_operators SET profile_json=json_set(profile_json,'$.attributes.perception',65) WHERE id=?").run(s.ids[2]);
-  expect((await s.action(route+'/start','basic-kit',air)).data.code).toBe('SURVEY_KIT_REQUIRED');
   const plan={...air,equipmentIds:['recon-advanced']};
   const preview=await s.call(s.path+route+'/plan',plan);
   expect(preview.data.returnPlan).toMatchObject({objective,capacity:{load:{used:4,reserved:0}}});

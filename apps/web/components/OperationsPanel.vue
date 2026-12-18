@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import {campaignDayOffset,campaignTimeAt} from '../../../packages/rules/campaign-time.ts'
+import {specialtyEffects} from '../../../packages/engine/specialties.ts'
+import {operationStage} from '../../../packages/engine/operation-stages.ts'
 type ReturnObjective = import('../../../packages/engine/return-transport.ts').ReturnObjective
 type VehicleFamily = import('../../../packages/engine/garage.ts').VehicleFamily
 const {feedbackTarget,captureAction}=useActionFeedback()
@@ -108,7 +110,7 @@ async function backToContracts(){
  else scrollCampaignElement(card)
  card?.querySelector<HTMLElement>('.contract-card-open')?.focus({preventScroll:true})
 }
-function stepReady(step:string){return step==='team'?readiness.value.teamIssues.length===0&&surveyTeamReady.value:step==='kits'?readiness.value.missingEquipment.length===0&&surveyKitReady.value&&!overloaded.value&&!transportFull.value&&returnReady.value:step==='plan'?!!preview.value:false}
+function stepReady(step:string){return step==='team'?readiness.value.teamIssues.length===0:step==='kits'?readiness.value.missingEquipment.length===0&&!overloaded.value&&!transportFull.value&&returnReady.value:step==='plan'?!!preview.value:false}
 const acceptReview=ref<any>(null)
 function acceptOffer(contract:any){
  if(!contract||contract.status!=='available'||contract.diplomacy?.restricted||locked.value)return
@@ -158,7 +160,7 @@ watch([preparationStep,readyKits,selectedContract,()=>props.active],([step,kits,
  const selection=[...equipmentIds.value]
  for(const category of contract.requiredEquipment??[]){
   if(preselectedKitCategories.has(category))continue
-  const minimum=category==='drone'&&contract.returnObjective?.kind==='survey'?contract.returnObjective.minimumKitQuality:1
+  const minimum=1
   const kit=kits.find(kit=>kit.category===category&&(kit.quality??1)>=minimum&&!committed.has(kit.id))
   if(!kit)continue
   preselectedKitCategories.add(category)
@@ -179,16 +181,6 @@ const readyVehicles=computed(()=>(data.value.logistics?.garage?.fleet as Mission
 const objective=computed<ReturnObjective|null>(()=>selectedContract.value?.returnObjective??null)
 const escortCarrier=computed(()=>objective.value?.kind==='cargo'?objective.value.escortCarrier:undefined)
 const surveyObjective=computed(()=>objective.value?.kind==='survey'?objective.value:null)
-const surveyTeamReady=computed(()=>{
- const goal=surveyObjective.value
- if(!goal)return true
- const formation=new Set([...members.value,...reinforcements.value])
- return surveySpecialistReady(goal,people.value.operators.filter((operator:any)=>formation.has(operator.id)))
-})
-const surveyKitReady=computed(()=>{
- const goal=surveyObjective.value
- return !goal||readyKits.value.some(kit=>kit.category==='drone'&&kit.quality>=goal.minimumKitQuality&&equipmentIds.value.includes(kit.id))
-})
 const clientVehicle=computed(()=>objective.value?clientReturnVehicle(objective.value):undefined)
 const availableVehicles=computed(()=>readyVehicles.value.filter(vehicle=>!clientVehicle.value&&vehicleSupportsMission(vehicle,selectedContract.value?.type??'',objective.value)))
 const incompatibleVehicles=computed(()=>readyVehicles.value.filter(vehicle=>!vehicleSupportsMission(vehicle,selectedContract.value?.type??'',objective.value)))
@@ -212,6 +204,11 @@ const kitForecast=computed(()=>{
   .map((operator:any)=>operator.specialization))
  return missionKitEffects(readyKits.value,equipmentIds.value,selectedContract.value?.type??'',specializations,transportCatalogId.value)
 })
+const specialtyForecast=computed(()=>{
+ const ids=new Set([...members.value,...reinforcements.value])
+ const crew=people.value.operators.filter((o:any)=>ids.has(o.id)).map((o:any)=>({name:o.name,specialization:o.specialization,health:o.health,fatigue:o.fatigue,morale:o.morale,eligible:o.injurySeverity!=='serious'}))
+ return [0,1,2,3].flatMap(stage=>specialtyEffects(crew,selectedContract.value?.type??'',stage).contributions.map(item=>({...item,stage:operationStage(selectedContract.value?.type??'',stage)?.name??'Etapa'})))
+})
 const overloaded=computed(()=>kitForecast.value.load>kitForecast.value.limit)
 const plannedReturn=computed(()=>objective.value?returnCapacity(
  objective.value,selectedVehicle.value?.type??clientVehicle.value?.type??'foot',operatorCount.value,
@@ -221,20 +218,18 @@ const returnReady=computed(()=>{
  const capacity=plannedReturn.value
  return !capacity||!!data.value.logistics&&capacity.compatible&&capacity.load.free>=0&&capacity.seats.free>=0
 })
-const kitRank=(quality:number)=>['I','II','III'][quality-1]
 function returnRequirement(objective:ReturnObjective,type?:string){
  if(objective.kind==='survey'){
   const sites=objective.sites===1?'1 local':objective.sites+' locais'
-  const specialist=objective.minimumPerception?' · Atirador de precisão ou operador de drone com Percepção '+objective.minimumPerception+'+':''
   const access=objective.modes.length===1?' · '+transportModeLabels[objective.modes[0]!]:''
-  return sites+' · Relatório '+objective.detail+' · Kit Drone '+kitRank(objective.minimumKitQuality)+specialist+access
+  return sites+' · Relatório '+objective.detail+access
  }
  if(objective.kind==='cargo'&&objective.escortCarrier){
   const carrier=objective.escortCarrier==='client'?'Comboio do cliente':'Carga na frota própria'
   return objective.name+' · '+objective.units+' de carga · '+carrier
  }
  const required=objective.kind==='cargo'
-  ? objective.name+' · reserve '+objective.units+' de carga'
+  ? objective.name+' · reserve '+objective.units+' de carga'+(objective.explosiveHazard?' · ameaça explosiva':'')
   : 'Reserve '+objective.people+' '+(objective.people===1?'lugar':'lugares')+(type==='extraction'?' para evacuação':' para resgatados')
  const vehicle=clientReturnVehicle(objective)
  if(vehicle)return required+' · '+vehicle.name+' fornecido pelo cliente ('+vehicle.operatorCapacity+' lugares)'
@@ -488,7 +483,9 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
    <form id="mission-preparation-form" @submit.prevent="review" @change="preview=null;planError=''">
     <section v-show="preparationStep==='team'" class="preparation-stage">
      <h3>Equipe · mínimo {{selectedContract.minimumOperators}}</h3>
-     <p v-if="surveyObjective?.minimumPerception&&!surveyTeamReady" role="status">Inclua um atirador de precisão ou operador de drone com Percepção {{surveyObjective.minimumPerception}} ou superior.</p>
+     <p v-if="surveyObjective">Recomendados: percepção, furtividade e técnica. Um atirador de precisão ou operador de drone pode ajudar na observação.</p>
+     <p v-if="specialtyForecast.length">Contribuições estimadas das especialidades com a condição atual:</p>
+     <ul v-if="specialtyForecast.length"><li v-for="item in specialtyForecast" :key="item.stage+item.specialization">{{item.operator}} · {{item.label}} · {{item.stage}}: +{{item.impact.toFixed(1)}} de capacidade</li></ul>
      <p v-if="transportFull">{{operatorCount}} operadores selecionados. Escolha um transporte com vagas suficientes na etapa Kits ou reduza a equipe.</p>
      <label class="personnel-label">Equipe permanente
       <select v-model="squadId" :disabled="locked" required @change="chooseSquad">
@@ -578,7 +575,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
        </p>
       </template>
      </section>
-     <p v-if="surveyObjective&&!surveyKitReady" role="status">Selecione um kit de Drone {{kitRank(surveyObjective.minimumKitQuality)}} ou superior.</p>
+     <p v-if="selectedContract.recommendedEquipment?.length">Recomendados · <KitList :categories="selectedContract.recommendedEquipment" /></p>
      <fieldset v-if="readyKits.length" :disabled="locked">
       <legend>Kits aptos · efeitos estimados</legend>
        <p>Serviços em andamento são interrompidos na mobilização. O kit sai com a condição e os suprimentos atuais.</p>
@@ -586,7 +583,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
        <input v-model="equipmentIds" type="checkbox" :value="k.id">
        <span>
         <GameLabel kind="kit" :code="k.category" :label="k.name" />
-        · {{selectedContract.requiredEquipment?.includes(k.category)?'Categoria obrigatória':'Opcional'}}
+        · {{selectedContract.requiredEquipment?.includes(k.category)?'Categoria obrigatória':selectedContract.recommendedEquipment?.includes(k.category)?'Recomendado':'Opcional'}}
         <br><small>Condição {{k.condition}} · suprimentos {{k.supplies}} · carga {{k.missionWeight}}</small>
         <template v-if="kitForecast.effects[k.id]?.lines.length">
          <template v-for="line in kitForecast.effects[k.id].lines" :key="line"><br><small>{{line}}</small></template>
@@ -654,7 +651,6 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
      <p v-if="kitOptions.length" role="status"><GameLabel kind="kit" :code="kitOptions[0].category" /> · {{kitOptions[0].dueTurn!=null?'Previsão '+dateAt(kitOptions[0].dueTurn):'Sem kit apto'}}</p>
      <p v-else-if="readiness.missingEquipment.length" role="status">Selecione · <KitList :categories="readiness.missingEquipment" /></p>
      <button v-if="kitOptions.length" type="button" class="primary" :disabled="locked" @click="leavePreparation('infrastructure',kitOptions[0].section,kitOptions[0])">{{kitOptions[0].action}}</button>
-     <button v-else-if="surveyObjective&&!surveyKitReady&&!readyKits.some(kit=>kit.category==='drone'&&kit.quality>=surveyObjective!.minimumKitQuality)" type="button" class="primary" :disabled="locked" @click="leavePreparation('infrastructure','catalog',{category:'drone'})">Ver kits de Drone</button>
      <button v-else type="button" class="primary" :disabled="locked||!stepReady('kits')" @click="preparationStep='plan'">Continuar para o plano</button>
     </template>
     <template v-else-if="preparationStep==='plan'">

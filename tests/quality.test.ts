@@ -70,8 +70,6 @@ async function campaign(chunk:number){const s=await fixture();let sequence=0;con
    const selected=c.requiredEquipment.map((category:string)=>kits.find((k:any)=>k.category===category));
    if(selected.some((kit:any)=>!kit))return false;
    const goal=c.returnObjective;
-   if(goal?.kind==='survey'&&(!surveySpecialistReady(goal,free)
-    ||!selected.some((kit:any)=>kit.category==='drone'&&kit.quality>=goal.minimumKitQuality)))return false;
    const vehicle=vehicleId?carStatus:null;
    if(vehicle&&!supportsMission(vehicle,c.type,goal))return false;
    const load=selected.reduce((total:number,kit:any)=>total+kit.missionWeight,0);
@@ -85,6 +83,7 @@ async function campaign(chunk:number){const s=await fixture();let sequence=0;con
    expect(analysis).toMatchObject({status:201,data:{costCents:50000}});
    expect((await s.action('/contracts/'+c.id+'/accept','accept-'+week)).status).toBe(200);
    const selected=c.requiredEquipment.map((category:string)=>kits.find((k:any)=>k.category===category).id);
+   if(selected.length===0){const optional=kits.find((k:any)=>k.category==='communication');if(optional)selected.push(optional.id);}
    const start=await s.action('/contracts/'+c.id+'/start','mission-'+week,{squadId:squad,memberIds:ids.slice(0,2),reinforcementIds:[],leaderId:ids[0],deputyId:ids[1],equipmentIds:selected,vehicleId});
    expect(start.status).toBe(201);
   }

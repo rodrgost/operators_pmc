@@ -234,24 +234,12 @@
     }
   ],
   "requirements": {
-    "security": [
-      "combat"
-    ],
-    "escort": [
-      "combat"
-    ],
-    "reconnaissance": [
-      "drone"
-    ],
-    "extraction": [
-      "combat"
-    ],
-    "recovery": [
-      "explosives"
-    ],
-    "rescue": [
-      "medical"
-    ]
+    "security": [],
+    "escort": [],
+    "reconnaissance": [],
+    "extraction": [],
+    "recovery": [],
+    "rescue": []
   },
   "facilitySpeedPercent": [
     100,

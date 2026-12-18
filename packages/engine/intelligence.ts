@@ -1,6 +1,6 @@
 import config from '../rules/intelligence.json' with {type:'json'};
 import operationsRules from '../rules/operations.json' with {type:'json'};
-import logisticsRules from '../rules/logistics.json' with {type:'json'};
+import {missionKitRequirements} from './mission-kits.ts';
 import {clientReturnVehicle,supportsMission,vehicleCatalog} from './garage.ts';
 import {missionLoad,transportLoadCapacity,transportOperatorCapacity} from './logistics.ts';
 import {returnCapacity,type ReturnObjective,type TransportMode} from './return-transport.ts';
@@ -51,9 +51,8 @@ async function completeOperationalAnalysis(i:Intelligence,contract:any,turn:numb
  const risk=estimates.risk.estimate;
  const estimatedRisk=(risk.min+risk.max)/2;
  const concern=estimatedRisk>=60?'high':estimatedRisk>=35?'moderate':'low';
- const requirements:Record<string,string[]>=logisticsRules.requirements;
- const requiredEquipment=requirements[contract.type]??[];
  const returnObjective:ReturnObjective|null=intel.returnObjective??null;
+ const requiredEquipment=missionKitRequirements(contract.type,returnObjective).required;
  const minimumKitLoad=missionLoad(requiredEquipment.map(category=>({
    catalog_id:category+'-'+(category==='drone'&&returnObjective?.kind==='survey'?returnObjective.minimumKitQuality:1),
  })));

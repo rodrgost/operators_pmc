@@ -19,9 +19,9 @@ describe('impedimentos no quadro de contratos',()=>{
   expect(contractImpediments(c,logistics)).toEqual([])
   expect(contractImpediments(c,logistics,[{kind:'start',command:{equipmentIds:['kit']}}])[0]).toContain('indisponível')
  })
- it('exige a qualidade mínima do reconhecimento e permite acesso a pé',()=>{
+ it('reconhecimento não obriga kit de drone e permite acesso a pé',()=>{
   const c={...contract,type:'reconnaissance',returnObjective:{kind:'survey',minimumKitQuality:2,modes:['foot']}}
-  expect(contractImpediments(c,{...empty,inventory:[{category:'drone',quality:1,ready:true}]})).toEqual(['Falta kit de Drone II'])
+  expect(contractImpediments(c,{...empty,inventory:[{category:'drone',quality:1,ready:true}]})).toEqual([])
  })
  it('verifica capacidade e reservas de veículos',()=>{
   const logistics={...empty,garage:{fleet:[{id:'plane',catalogId:'airplane-3',type:'airplane',ready:true,missionTypes:null}]}}
