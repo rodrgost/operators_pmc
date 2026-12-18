@@ -13,15 +13,15 @@ describe('impedimentos no quadro de contratos',()=>{
   expect(contractImpediments({...contract,type:'extraction',returnObjective:{kind:'passengers',people:5,modes:['airplane'],clientVehicleCatalogId:'airplane-3'}},empty)).toEqual([])
  })
  it('distingue kit ausente de kit reservado para outra mobilização',()=>{
-  const c={...contract,returnObjective:null,requiredEquipment:['recon']}
+  const c={...contract,returnObjective:null,requiredEquipment:['drone']}
   expect(contractImpediments(c,empty)[0]).toContain('Falta kit')
-  const logistics={...empty,inventory:[{id:'kit',category:'recon',quality:1,ready:true,missionWeight:1}]}
+  const logistics={...empty,inventory:[{id:'kit',category:'drone',quality:1,ready:true,missionWeight:1}]}
   expect(contractImpediments(c,logistics)).toEqual([])
   expect(contractImpediments(c,logistics,[{kind:'start',command:{equipmentIds:['kit']}}])[0]).toContain('indisponível')
  })
- it('exige a qualidade mínima do reconhecimento e permite acesso a pé',()=>{
+ it('reconhecimento não obriga kit de drone e permite acesso a pé',()=>{
   const c={...contract,type:'reconnaissance',returnObjective:{kind:'survey',minimumKitQuality:2,modes:['foot']}}
-  expect(contractImpediments(c,{...empty,inventory:[{category:'recon',quality:1,ready:true}]})).toEqual(['Falta kit de Reconhecimento II'])
+  expect(contractImpediments(c,{...empty,inventory:[{category:'drone',quality:1,ready:true}]})).toEqual([])
  })
  it('verifica capacidade e reservas de veículos',()=>{
   const logistics={...empty,garage:{fleet:[{id:'plane',catalogId:'airplane-3',type:'airplane',ready:true,missionTypes:null}]}}

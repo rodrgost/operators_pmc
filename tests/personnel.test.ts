@@ -11,7 +11,7 @@ it('pessoal: especialidade diferencia atributos e a qualidade principal influenc
   const [row]=await market('balance',0,100,async()=>parts.map(n=>n.toString(16).padStart(4,'0')).join('').padEnd(64,'0'));
   return {...JSON.parse(row.profile_json),salary:row.salary_cents,bonus:row.bonus_cents};
  };
- const profiles=[['stealth','perception'],['combat','endurance'],['technical','perception'],['technical','stealth'],['leadership','perception']];
+ const profiles=[['combat','endurance'],['perception','combat'],['technical','perception'],['technical','perception'],['technical','perception']];
  for(const [specialty,[primary,secondary]] of profiles.entries()){
   const keys=['combat','stealth','technical','perception','endurance','leadership'];
   for(const rolls of [[],keys.map(attribute=>attribute===primary||attribute===secondary?0:20),keys.map(attribute=>attribute===primary?0:20)]){
@@ -21,11 +21,11 @@ it('pessoal: especialidade diferencia atributos e a qualidade principal influenc
   }
  }
  const first=await recruit(1,0),second=await recruit(2,0);
- expect(second.attributes.stealth-first.attributes.stealth).toBe(3);
+ expect(second.attributes.combat-first.attributes.combat).toBe(3);
  expect([first.xp,second.xp]).toEqual([0,0]);
  expect([first.salary,second.salary]).toEqual([40_000,55_000]);
- const higherSecondary=await recruit(1,0,[0,0,0,5]);
- const higherPrimary=await recruit(1,0,[0,20]);
+ const higherSecondary=await recruit(1,0,[0,0,0,0,5]);
+ const higherPrimary=await recruit(1,0,[20]);
  expect(higherSecondary.salary).toBe(first.salary);
  expect(higherPrimary.salary).toBe(55_000);
  expect(higherPrimary.bonus).toBe(higherPrimary.salary);
@@ -211,7 +211,7 @@ it('pessoal: rotas de membros mantêm histórico e retry idempotente',async()=>{
 it('recrutamento: cinco especializações e renovação no primeiro dia do mês',async()=>{
  const s=await campaign();try{
   const initial=await view(s);
-  const coverage=(p:any)=>expect(new Set(p.candidates.map((c:any)=>c.specialization))).toEqual(new Set(['recon','assault','medic','technical','leader']));
+  const coverage=(p:any)=>expect(new Set(p.candidates.map((c:any)=>c.specialization))).toEqual(new Set(['assault','sniper','explosives','drone','medic']));
   coverage(initial);expect(initial.nextRecruitmentTurn).toBe(31);
   await advance(s,28,'before-month');await advance(s,2,'before-month-2');expect((await view(s)).candidates).toEqual(initial.candidates);
   await advance(s,1,'new-month');const renewed=await view(s);coverage(renewed);expect(renewed.candidates).toHaveLength(6);expect(renewed.nextRecruitmentTurn).toBe(59);

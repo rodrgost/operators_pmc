@@ -5,7 +5,7 @@ import {employment,injurySeverity,type Personnel} from './personnel.ts';
 import {rules} from '../rules/index.ts';
 export {config};
 export interface Logistics {headquarters:any;modules:any[];equipment:any[];vehicles:Vehicle[];assignments:any[];progress:any[];activities:any[]}
-export const catalog=config.categories.flatMap(category=>[1,2,3].map(quality=>({
+export const catalog=[...config.categories,...config.legacyCategories].flatMap(category=>[1,2,3].map(quality=>({
  id:category.id+'-'+quality,
  category:category.id,
  name:category.name+' '+['I','II','III'][quality-1],
@@ -15,7 +15,7 @@ export const catalog=config.categories.flatMap(category=>[1,2,3].map(quality=>({
  priceCents:category.priceCents*quality*quality,
  deliveryTurns:config.deliveryTurns,
 })));
-export const purchasableKits=catalog.filter(kit=>kit.category!=='logistics');
+export const purchasableKits=catalog.filter(kit=>config.categories.some(category=>category.id===kit.category));
 export const itemType=(item:any)=>catalog.find(c=>c.id===item.catalog_id)!;
 export function moduleLevel(l:Logistics|undefined,type:string){return l?.modules.find(m=>m.type===type)?.level??(type==='intelligence'?0:1)}
 export function facilitySpeed(l:Logistics|undefined,type:string){return config.facilitySpeedPercent[moduleLevel(l,type)-1]/100}
@@ -176,7 +176,7 @@ export function equipmentStageEffects<T extends StageKit>(equipment:readonly T[]
  const cappedInjury=(value:number)=>Math.min(0.6,value)
  const cappedFatigue=(value:number)=>Math.min(3,Math.floor(value))
  const contributions=kits.map(kit=>{
-  const item=itemType(kit),rule=config.categories.find(c=>c.id===item.category)!
+  const item=itemType(kit),rule=[...config.categories,...config.legacyCategories].find(c=>c.id===item.category)!
   const duplicate=counts[item.category]??0
   counts[item.category]=duplicate+1
   const specialist=specializations.has(rule.specialization)?1.2:1
@@ -199,12 +199,12 @@ export function stageEquipment(l:Logistics,missionId:string,stage:number,type:st
   .map(a=>l.equipment.find(k=>k.id===a.equipment_id)).filter(Boolean)
  const specializations=new Set<string>(crew.map(a=>JSON.parse(a.snapshot_json).specialization))
  const {contributions,...effects}=equipmentStageEffects(kits,stage,type,specializations)
- const used=contributions.map(({kit})=>{
+ const used=contributions.map(({kit,capacity,injuryReduction,fatigueReduction})=>{
   const item=itemType(kit)
   kit.status='in_use'
   kit.condition=Math.max(0,kit.condition-config.stageWear)
   kit.supplies=Math.max(0,kit.supplies-config.stageConsumption)
-  return {id:kit.id,name:item.name,category:item.category,condition:kit.condition,supplies:kit.supplies}
+  return {id:kit.id,name:item.name,category:item.category,condition:kit.condition,supplies:kit.supplies,effect:{points:capacity,injuryReduction,fatigueReduction}}
  })
  return {...effects,used}
 }

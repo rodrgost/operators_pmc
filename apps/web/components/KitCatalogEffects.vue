@@ -5,6 +5,7 @@ import {missionTypeNames} from '../utils/gameLabels'
 
 const props=defineProps<{category:string;quality:number;missionWeight:number}>()
 const rule=computed(()=>logisticsRules.categories.find(category=>category.id===props.category))
+const specialistNames:Record<string,string>={assault:'combatente',sniper:'atirador de precisão',explosives:'especialista em explosivos',drone:'operador de drone',medic:'médico'}
 const details=computed(()=>{
  const kit=rule.value
  if(!kit)return null
@@ -32,6 +33,8 @@ const details=computed(()=>{
   <summary>{{details.summary}} · carga em missão {{missionWeight}}</summary>
   <p><strong>{{details.effect}}</strong></p>
   <p>{{details.missions}} · {{details.stages}}</p>
+  <p v-if="rule?.specialization&&specialistNames[rule.specialization]">Um {{specialistNames[rule.specialization]}} na equipe aumenta o efeito do kit em 20%.</p>
+  <p v-else>Não exige uma especialidade para oferecer seu efeito.</p>
   <p>Valores base para um kit em condição plena e com suprimentos completos.</p>
  </details>
 </template>

@@ -26,6 +26,17 @@ export function missionKitMetrics(kit:{condition:number;supplies:number}){
  return [{label:'Condição',value:kit.condition},{label:'Suprimentos',value:kit.supplies}]
 }
 
+export function missionKitContribution(kit:{effect?:{points:number;injuryReduction:number;fatigueReduction:number}}){
+ if(!kit.effect)return undefined
+ const number=new Intl.NumberFormat('pt-BR',{maximumFractionDigits:2})
+ const percent=new Intl.NumberFormat('pt-BR',{style:'percent',maximumFractionDigits:1})
+ const details=[]
+ if(kit.effect.points>0)details.push('+'+number.format(kit.effect.points)+' de capacidade')
+ if(kit.effect.injuryReduction>0)details.push('−'+percent.format(kit.effect.injuryReduction)+' de dano em complicações')
+ if(kit.effect.fatigueReduction>0)details.push('−'+number.format(kit.effect.fatigueReduction)+' de fadiga')
+ return details.length?details.join(' · '):'Sem efeito nesta etapa'
+}
+
 export function missionCashImpact(missionId:string,ledger:{sourceId:string;entryType:string;amountCents:number}[]){
  const prefix='mission:'+missionId+':'
  const entries=ledger.filter(entry=>entry.sourceId.startsWith(prefix))
@@ -69,7 +80,7 @@ const stageGoals: Record<string,string> = {
 type StageAssessment = {
  baseOutcome:string; rolledOutcome:string
  conditionImpact?:number; leadershipImpact?:number; familiarityImpact?:number
- approachImpact?:number; kitImpact?:number; leaderName?:string; approach?:string
+ approachImpact?:number; kitImpact?:number; specialtyImpact?:number; leaderName?:string; approach?:string
  complication?:boolean
 }
 
@@ -102,6 +113,7 @@ export function missionStageReason(report:StageReport) {
   {id:'familiarity',impact:assessment.familiarityImpact,negative:'A falta de entrosamento dificultou a atuação conjunta.',positive:'O entrosamento ajudou a equipe a trabalhar em conjunto.'},
   {id:'approach',impact:assessment.approachImpact,negative:assessment.approach==='Abordagem cautelosa'?'A postura cautelosa reduziu o ritmo de execução.':'A abordagem adotada limitou a execução desta etapa.',positive:'A abordagem adotada favoreceu a execução desta etapa.'},
   {id:'equipment',impact:assessment.kitImpact,negative:'As condições dos kits limitaram o apoio à equipe.',positive:'Os kits deram apoio à execução do trabalho.'},
+  {id:'specialty',impact:assessment.specialtyImpact,negative:'As especialidades tiveram pouco impacto nesta etapa.',positive:'As especialidades contribuíram para esta etapa.'},
  ].filter((factor):factor is typeof factor & {impact:number}=>typeof factor.impact==='number'&&Number.isFinite(factor.impact)&&factor.impact!==0)
  // One obstacle and one support, at most. Impact describes contribution, not an
  // invented event or a claim that this factor alone caused the final outcome.

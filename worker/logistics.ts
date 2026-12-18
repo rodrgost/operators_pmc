@@ -1,4 +1,5 @@
 import type {ReturnObjective} from '../packages/engine/return-transport.ts';
+import {missionKitRequirements} from '../packages/engine/mission-kits.ts';
 import {z} from 'zod';
 import {ApiError,getGame,mutate,projection,type Database,type Campaign} from './persistence.ts';
 import {ensurePersonnel} from './personnel.ts';
@@ -26,7 +27,7 @@ export function equipmentPlan(l:Logistics,type:string,ids:string[],vehicleId?:st
  const vehicle=vehicleId?l.vehicles.find(item=>item.id===vehicleId):undefined;
  assert(!vehicleId||(vehicle&&vehicleAvailable(vehicle)),'VEHICLE_UNAVAILABLE','Veículo indisponível para a missão.');
  if(vehicle)assert(supportsMission(vehicleType(vehicle.catalog_id)!,type,objective),'VEHICLE_INCOMPATIBLE','Este veículo não é compatível com o tipo de missão.');
- const requirements=(config.requirements as Record<string,string[]>)[type];
+ const requirements=missionKitRequirements(type,objective).required;
  assert(requirements.every(category=>kits.some(k=>itemType(k).category===category)),'EQUIPMENT_REQUIRED','Selecione o equipamento obrigatório: '+requirements.map(id=>config.categories.find(c=>c.id===id)!.name).join(', '));
  const load=missionLoad(kits),loadCapacity=transportLoadCapacity(vehicle?.catalog_id??clientVehicle?.id);
  assert(load<=loadCapacity,'MISSION_LOAD','Carga acima do limite logístico da formação.');

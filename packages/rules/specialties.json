@@ -1,0 +1,9 @@
+{
+  "maximumCapacityBonus": 6,
+  "rules": [
+    {"specialization":"assault","label":"Combatente","stage":2,"types":["security","escort","extraction","rescue"],"bonus":2},
+    {"specialization":"sniper","label":"Atirador de precisão","stage":1,"types":["security","reconnaissance","extraction"],"bonus":3},
+    {"specialization":"drone","label":"Operador de drone","stage":1,"types":["reconnaissance","extraction"],"bonus":3},
+    {"specialization":"explosives","label":"Especialista em explosivos","stage":2,"types":["recovery"],"bonus":3}
+  ]
+}

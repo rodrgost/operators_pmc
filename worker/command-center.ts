@@ -3,6 +3,7 @@ import {navigationNews} from './navigation-news.ts';
 import {orders,prepareOrders} from './planning.ts';
 import {financialForecast} from '../packages/engine/forecast.ts';
 import {contractDeadline} from '../packages/engine/operations.ts';
+import {missionKitRequirements} from '../packages/engine/mission-kits.ts';
 import {type Database,type Campaign,ApiError,snapshot} from './persistence.ts';
 import {readPersonnel} from './personnel.ts';
 import {readOperations} from './operations.ts';
@@ -29,7 +30,7 @@ export async function commandCenter(db:Database,g:Campaign,digest:Digest){const 
  if(o?.decisions.some(d=>d.status==='pending'))alert('decisions','Decisões do comandante',o.decisions.filter(d=>d.status==='pending').length+' decisão(ões) com prazo. Sem resposta será aplicada a política automática.','operations','critical');
  if(salaryDebt)alert('salary-debt','Salários em atraso','Dívida salarial pendente; a quitação exige caixa e ocorre ao avançar.','finance','critical');if(hqDebt)alert('hq-debt','Manutenção da sede em atraso','Novos investimentos, missões suspensas até a quitação.','infrastructure','critical');
  const unfit=p?.operators.filter(op=>employment(p,op.id,g.state.turn)&&(op.health<balance.minimumHealth||op.fatigue>=balance.exhaustionFatigue)).length??0;if(unfit)alert('unfit','Operadores precisam de recuperação',unfit+' operador(es) sem condições para novo envio. Consulte saúde, fadiga e atividades.','operators');
- const readyKits=l?.equipment.filter(k=>ready(k))??[];const unprepared=l?o?.contracts.filter(c=>c.status==='accepted'&&!(logisticsConfig.requirements as any)[c.type].every((category:string)=>readyKits.some(k=>itemType(k).category===category)))??[]:[];if(unprepared.length)alert('equipment','Prepare equipamento para os contratos',unprepared.length+' contrato(s) aceito(s) sem todas as categorias obrigatórias aptas. Confira entrega, reparo e suprimentos.','infrastructure');
+ const readyKits=l?.equipment.filter(k=>ready(k))??[];const unprepared=l?o?.contracts.filter(c=>c.status==='accepted'&&!missionKitRequirements(c.type,JSON.parse(c.intel_json).returnObjective).required.every(category=>readyKits.some(k=>itemType(k).category===category)))??[]:[];if(unprepared.length)alert('equipment','Prepare equipamento para os contratos',unprepared.length+' contrato(s) aceito(s) sem todas as categorias obrigatórias aptas. Confira entrega, reparo e suprimentos.','infrastructure');
  if(total>0&&g.state.cashCents-debt<total)alert('runway','Caixa abaixo de uma mês de despesas','A estimativa considera salários, infraestrutura e dívida, sem receitas futuras ou despesas pontuais.','finance','critical');
  if(p)for(const r of p.reservations.filter(r=>r.kind!=='mission'))agenda.push({id:'activity-'+r.operator_id,title:JSON.parse(p.operators.find(op=>op.id===r.operator_id)!.profile_json).name+' · '+({rest:'descanso',training:'treino',recovery:'tratamento'} as any)[r.kind],dueTurn:r.end_turn,firstPeriodPending:r.start_turn===g.state.turn,tab:'operators',targetId:r.operator_id});
  for(const c of active){const name=JSON.parse(p!.operators.find(op=>op.id===c.operator_id)!.profile_json).name;agenda.push({id:'salary-'+c.id,title:'Salário · '+name,dueTurn:c.next_pay_turn,tab:'finance'});}

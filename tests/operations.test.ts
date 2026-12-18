@@ -7,6 +7,7 @@ import {it,expect,vi} from 'vitest';
 import {setupImmediate as setup,setup as setupQueued} from './online-helpers.ts';
 import {config as opsConfig,emptyOperations,operationsTurn,type Operations} from "../packages/engine/operations.ts";
 import {emptyPersonnel,shockTurnsRemaining,type Personnel} from "../packages/engine/personnel.ts";
+import {contractReturnScope} from '../packages/engine/return-transport.ts';
 async function fixture(hook?:(sql:string,args:any[])=>void,type='security',db?:DatabaseSync,legacyExtraction=type==='extraction'){
  const s=setup(hook,db),g=(await s.call('/games',{requestId:'create',name:'Mission PMC',seed:'missions'})).data,path='/games/'+g.id;
  async function data(){return (await s.call(path+'/personnel')).data}
@@ -32,6 +33,31 @@ it('operações: seis tipos, estimativas estáveis e projeções sem segredos',a
   const a=await s.call(s.path+'/contracts'),b=await s.call(s.path+'/contracts');expect(a.data).toEqual(b.data);expect(new Set(a.data.map((c:any)=>c.type)).size).toBe(6);
   expect(JSON.stringify(a.data)).not.toMatch(/"(difficulty|risk|seed|audit_json|rng)"/);
   expect((await s.call(s.path+'/operations',undefined,'intruder')).status).toBe(404);
+ }finally{s.db.close()}
+});
+it('especialidade aparece no relatório de etapa separada do efeito do kit',async()=>{
+ const s=await fixture();try{
+  s.db.prepare("UPDATE online_operators SET profile_json=json_set(profile_json,'$.specialization','assault') WHERE id=?").run(s.ids[0]);
+  const started=await s.start();expect(started.status).toBe(201);
+  await s.advance(4,'specialty-report');
+  const reports=(await s.call(s.path+'/missions/'+started.data.missionId+'/reports')).data;
+  const stage=reports.find((r:any)=>r.assessment?.specialtyContributions?.some((item:any)=>item.specialization==='assault'));
+  expect(stage.assessment.specialtyContributions).toEqual(expect.arrayContaining([expect.objectContaining({specialization:'assault',label:'Combatente'})]));
+  expect(stage.assessment.kitImpact).toBeGreaterThan(0);
+ }finally{s.db.close()}
+});
+it('recuperação com ameaça explosiva exige kit no contrato e no planejamento',async()=>{
+ const s=await fixture(undefined,'recovery');try{
+  const objective={kind:'cargo',name:'Unidade industrial',units:19,explosiveHazard:true,modes:['airplane']};
+  s.db.prepare("UPDATE online_contracts SET intel_json=json_set(intel_json,'$.returnObjective',json(?)) WHERE id=?").run(JSON.stringify(objective),s.contract.id);
+  s.db.prepare("INSERT INTO online_vehicles (game_id,id,catalog_id,condition,status) VALUES (?,'cargo-plane','airplane-3',100,'available')").run(s.g.id);
+  s.db.prepare("INSERT INTO online_equipment (game_id,id,catalog_id,condition,supplies,status) VALUES (?,'explosive-kit','explosives-1',100,100,'available')").run(s.g.id);
+  const contract=(await s.call(s.path+'/contracts')).data.find((c:any)=>c.id===s.contract.id);
+  expect(contract.requiredEquipment).toEqual(['explosives']);
+  expect((await s.action('/contracts/'+contract.id+'/accept','accept-hazard')).status).toBe(200);
+  const plan={...s.plan,vehicleId:'cargo-plane',equipmentIds:[]};
+  expect((await s.call(s.path+'/contracts/'+contract.id+'/plan',plan)).data.code).toBe('EQUIPMENT_REQUIRED');
+  expect((await s.call(s.path+'/contracts/'+contract.id+'/plan',{...plan,equipmentIds:['explosive-kit']})).status).toBe(200);
  }finally{s.db.close()}
 });
 it('operações: aceitar, planejar sem reservar e executar gera relatório e ledger único',async()=>{
@@ -507,7 +533,7 @@ it.each([true,false])('escolta em frota própria exige carga na partida e regist
  }finally{s.db.close()}
 });
 
-it('reconhecimento especializado valida acesso, Percepção e nível do kit antes de mobilizar',async()=>{
+it('reconhecimento especializado valida acesso e permite mobilização sem kit específico',async()=>{
  const s=await fixture(undefined,'reconnaissance');
  try{
   const route='/contracts/'+s.contract.id;
@@ -515,26 +541,65 @@ it('reconhecimento especializado valida acesso, Percepção e nível do kit ante
   const objective={kind:'survey',sites:5,detail:'especializado',minimumKitQuality:3,minimumPerception:65,modes:['helicopter']};
   s.db.prepare("UPDATE online_contracts SET intel_json=json_set(intel_json,'$.returnObjective',json(?)) WHERE id=?")
    .run(JSON.stringify(objective),s.contract.id);
-  s.db.prepare("UPDATE online_equipment SET catalog_id='recon-1' WHERE id='test-kit'").run();
-  s.db.prepare("INSERT INTO online_equipment (game_id,id,catalog_id,condition,supplies,status) VALUES (?,'recon-advanced','recon-3',100,100,'available')").run(s.g.id);
+  s.db.prepare("UPDATE online_equipment SET catalog_id='drone-1' WHERE id='test-kit'").run();
+  s.db.prepare("INSERT INTO online_equipment (game_id,id,catalog_id,condition,supplies,status) VALUES (?,'recon-advanced','drone-3',100,100,'available')").run(s.g.id);
   s.db.prepare("INSERT INTO online_vehicles (game_id,id,catalog_id,condition,status) VALUES (?,'survey-aircraft','helicopter-1',100,'available')").run(s.g.id);
-  s.db.prepare("UPDATE online_operators SET profile_json=json_set(profile_json,'$.specialization','recon','$.attributes.perception',64)").run();
+  s.db.prepare("UPDATE online_operators SET profile_json=json_set(profile_json,'$.specialization','assault','$.attributes.perception',64)").run();
   expect((await s.action(route+'/accept','accept')).status).toBe(200);
   expect((await s.call(s.path+route+'/plan',s.plan)).data.code).toBe('VEHICLE_INCOMPATIBLE');
   const air={...s.plan,vehicleId:'survey-aircraft'};
-  expect((await s.call(s.path+route+'/plan',air)).data.code).toBe('SURVEY_SPECIALIST_REQUIRED');
+  const withoutKit=await s.call(s.path+route+'/plan',{...air,equipmentIds:[]});
+  expect(withoutKit.status).toBe(200);
+  expect(withoutKit.data.surveyPreparation).toMatchObject({perception:{recommended:65,met:false},kit:{recommendedQuality:3,best:null,met:false}});
   s.db.prepare("UPDATE online_operators SET profile_json=json_set(profile_json,'$.attributes.perception',65) WHERE id=?").run(s.ids[2]);
-  expect((await s.action(route+'/start','basic-kit',air)).data.code).toBe('SURVEY_KIT_REQUIRED');
   const plan={...air,equipmentIds:['recon-advanced']};
   const preview=await s.call(s.path+route+'/plan',plan);
+  expect(preview.data.surveyPreparation).toMatchObject({perception:{met:true},kit:{met:true,best:{id:'recon-advanced',category:'drone',quality:3}}});
   expect(preview.data.returnPlan).toMatchObject({objective,capacity:{load:{used:4,reserved:0}}});
   const started=await s.action(route+'/start','survey',plan);
   expect(started.status).toBe(201);
   await s.advance(4,'survey-report');
   const reports=(await s.call(s.path+'/missions/'+started.data.missionId+'/reports')).data;
+  const observation=reports.find((report:any)=>report.assessment?.kitImpact>0);
+  const drone=observation.equipment.find((kit:any)=>kit.id==='recon-advanced');
+  expect(drone.effect.points).toBeGreaterThan(0);
+  expect(drone.effect.points).toBeCloseTo(observation.assessment.kitImpact);
+  expect(observation.assessment.skillSpecialists.perception.length).toBeGreaterThan(0);
   expect(reports.at(-1)).toMatchObject({outcome:'completed',returnObjective:{sites:5,surveyedSites:5,delivered:true}});
  }finally{s.db.close()}
 });
+
+it('levantamentos aceitam diferentes composições e mantêm os efeitos coerentes até o relatório',async()=>{
+ for(const variant of [0,1,2])for(const scenario of ['ideal','percepcao_baixa','sem_kit','precisao','sem_ambos']){
+  const s=await fixture(undefined,'reconnaissance');try{
+   const objective=contractReturnScope('reconnaissance',variant)!.objective;
+   if(objective.kind!=='survey')throw Error('Objetivo inesperado');
+   s.db.prepare("UPDATE online_contracts SET intel_json=json_set(intel_json,'$.returnObjective',json(?)) WHERE id=?").run(JSON.stringify(objective),s.contract.id);
+   s.db.prepare("INSERT INTO online_vehicles (game_id,id,catalog_id,condition,status) VALUES (?,'survey-heli','helicopter-1',100,'available')").run(s.g.id);
+   const perception=['percepcao_baixa','sem_ambos'].includes(scenario)?20:80;
+   s.db.prepare("UPDATE online_operators SET profile_json=json_set(profile_json,'$.specialization','assault','$.attributes.perception',?)").run(perception);
+   const category=scenario==='precisao'?'sniper':'drone',hasKit=!['sem_kit','sem_ambos'].includes(scenario);
+   s.db.prepare('UPDATE online_equipment SET catalog_id=? WHERE id=?').run(category+'-'+objective.minimumKitQuality,'test-kit');
+   const route='/contracts/'+s.contract.id;
+   expect((await s.action(route+'/accept','accept')).status).toBe(200);
+   const plan={...s.plan,vehicleId:'survey-heli',equipmentIds:hasKit?['test-kit']:[]};
+   const preview=await s.call(s.path+route+'/plan',plan);
+   expect(preview.status,scenario+' nível '+variant).toBe(200);
+   expect(preview.data.surveyPreparation.perception.met).toBe(objective.minimumPerception===0?null:perception>=objective.minimumPerception);
+   expect(preview.data.surveyPreparation.kit.met).toBe(hasKit);
+   const started=await s.action(route+'/start','start-survey',plan);expect(started.status).toBe(201);
+   await s.advance(4,'complete-survey');
+   const reports=(await s.call(s.path+'/missions/'+started.data.missionId+'/reports')).data;
+   const observation=reports.find((report:any)=>report.assessment?.skillSpecialists?.perception);
+   expect(observation).toBeDefined();
+   if(hasKit){
+    const effects=reports.flatMap((report:any)=>report.equipment??[]).filter((kit:any)=>kit.id==='test-kit'&&kit.effect?.points>0);
+    expect(effects.length).toBeGreaterThan(0);
+   }else expect(reports.flatMap((report:any)=>report.equipment??[])).toHaveLength(0);
+   expect(reports.at(-1)).toMatchObject({outcome:'completed',returnObjective:{sites:objective.sites,delivered:true}});
+  }finally{s.db.close()}
+ }
+},30000);
 
 it('reconhecimento parcial registra os locais levantados e limita o pagamento à cobertura',async()=>{
  const p=emptyPersonnel(),o=emptyOperations();

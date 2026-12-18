@@ -53,7 +53,7 @@ const traits:Record<string,string>={disciplined:'disciplinado',cautious:'cautelo
 function traitNames(values:string[]|undefined){
  return values?.map(value=>traits[value]||value).join(', ')
 }
-const specs:any={general:'Geral',recon:'Reconhecimento',assault:'Assalto',medic:'Médico',technical:'Técnico',leader:'Liderança'}
+const specs:any={general:'Geral',assault:'Combatente',sniper:'Atirador de precisão',explosives:'Especialista em explosivos',drone:'Operador de drone',medic:'Médico'}
 const states:any={available:'Disponível',training:'Em treinamento',rest:'Descansando',recovery:'Em recuperação',mission:'Em missão',contract_pending:'Renovação pendente',recovery_needed:'Precisa de recuperação',exhausted:'Exausto'}
 const base=()=>'/api/v1/games/'+props.game.id
 const locked=computed(()=>busy.value||!!pending.value)

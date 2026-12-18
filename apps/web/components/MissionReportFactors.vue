@@ -8,6 +8,8 @@ const props=defineProps<{assessment:{
  approach:string
  approachImpact:number
  kitImpact:number
+ specialtyImpact?:number
+ specialtyContributions?:{label:string;operator:string;impact:number}[]
  baseOutcome:string
  rolledOutcome:string
  complication:boolean
@@ -26,6 +28,7 @@ const contributions=computed(()=>{
   {label:'Familiaridade',value:report.familiarityImpact},
   {label:'Abordagem',name:report.approach,value:report.approachImpact},
   {label:'Kits',value:report.kitImpact},
+  ...(report.specialtyImpact?[{label:'Especialidades',value:report.specialtyImpact}]:[]),
  ]
 })
 </script>
@@ -39,6 +42,7 @@ const contributions=computed(()=>{
     <dd :class="{positive:factor.value>0,negative:factor.value<0}">{{points(factor.value)}} <small>pts</small></dd>
    </div>
   </dl>
+  <p v-if="assessment.specialtyContributions?.length">Especialidades: <span v-for="(item,index) in assessment.specialtyContributions" :key="item.label">{{index?', ':''}}{{item.operator}} ({{item.label}}: {{points(item.impact)}} pts)</span>.</p>
   <p><strong>Acaso</strong> <span v-if="changedOutcome">{{outcomes[assessment.baseOutcome]}} → {{outcomes[assessment.rolledOutcome]}}</span><span v-else>Sem mudança no desfecho</span></p>
   <details v-if="Object.keys(assessment.skillSpecialists).length" class="factor-specialists">
    <summary>Quem mais contribuiu por habilidade</summary>
