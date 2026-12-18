@@ -7,6 +7,7 @@ import {it,expect,vi} from 'vitest';
 import {setupImmediate as setup,setup as setupQueued} from './online-helpers.ts';
 import {config as opsConfig,emptyOperations,operationsTurn,type Operations} from "../packages/engine/operations.ts";
 import {emptyPersonnel,shockTurnsRemaining,type Personnel} from "../packages/engine/personnel.ts";
+import {contractReturnScope} from '../packages/engine/return-transport.ts';
 async function fixture(hook?:(sql:string,args:any[])=>void,type='security',db?:DatabaseSync,legacyExtraction=type==='extraction'){
  const s=setup(hook,db),g=(await s.call('/games',{requestId:'create',name:'Mission PMC',seed:'missions'})).data,path='/games/'+g.id;
  async function data(){return (await s.call(path+'/personnel')).data}
@@ -567,6 +568,38 @@ it('reconhecimento especializado valida acesso e permite mobilização sem kit e
   expect(reports.at(-1)).toMatchObject({outcome:'completed',returnObjective:{sites:5,surveyedSites:5,delivered:true}});
  }finally{s.db.close()}
 });
+
+it('levantamentos aceitam diferentes composições e mantêm os efeitos coerentes até o relatório',async()=>{
+ for(const variant of [0,1,2])for(const scenario of ['ideal','percepcao_baixa','sem_kit','precisao','sem_ambos']){
+  const s=await fixture(undefined,'reconnaissance');try{
+   const objective=contractReturnScope('reconnaissance',variant)!.objective;
+   if(objective.kind!=='survey')throw Error('Objetivo inesperado');
+   s.db.prepare("UPDATE online_contracts SET intel_json=json_set(intel_json,'$.returnObjective',json(?)) WHERE id=?").run(JSON.stringify(objective),s.contract.id);
+   s.db.prepare("INSERT INTO online_vehicles (game_id,id,catalog_id,condition,status) VALUES (?,'survey-heli','helicopter-1',100,'available')").run(s.g.id);
+   const perception=['percepcao_baixa','sem_ambos'].includes(scenario)?20:80;
+   s.db.prepare("UPDATE online_operators SET profile_json=json_set(profile_json,'$.specialization','assault','$.attributes.perception',?)").run(perception);
+   const category=scenario==='precisao'?'sniper':'drone',hasKit=!['sem_kit','sem_ambos'].includes(scenario);
+   s.db.prepare('UPDATE online_equipment SET catalog_id=? WHERE id=?').run(category+'-'+objective.minimumKitQuality,'test-kit');
+   const route='/contracts/'+s.contract.id;
+   expect((await s.action(route+'/accept','accept')).status).toBe(200);
+   const plan={...s.plan,vehicleId:'survey-heli',equipmentIds:hasKit?['test-kit']:[]};
+   const preview=await s.call(s.path+route+'/plan',plan);
+   expect(preview.status,scenario+' nível '+variant).toBe(200);
+   expect(preview.data.surveyPreparation.perception.met).toBe(objective.minimumPerception===0?null:perception>=objective.minimumPerception);
+   expect(preview.data.surveyPreparation.kit.met).toBe(hasKit);
+   const started=await s.action(route+'/start','start-survey',plan);expect(started.status).toBe(201);
+   await s.advance(4,'complete-survey');
+   const reports=(await s.call(s.path+'/missions/'+started.data.missionId+'/reports')).data;
+   const observation=reports.find((report:any)=>report.assessment?.skillSpecialists?.perception);
+   expect(observation).toBeDefined();
+   if(hasKit){
+    const effects=reports.flatMap((report:any)=>report.equipment??[]).filter((kit:any)=>kit.id==='test-kit'&&kit.effect?.points>0);
+    expect(effects.length).toBeGreaterThan(0);
+   }else expect(reports.flatMap((report:any)=>report.equipment??[])).toHaveLength(0);
+   expect(reports.at(-1)).toMatchObject({outcome:'completed',returnObjective:{sites:objective.sites,delivered:true}});
+  }finally{s.db.close()}
+ }
+},30000);
 
 it('reconhecimento parcial registra os locais levantados e limita o pagamento à cobertura',async()=>{
  const p=emptyPersonnel(),o=emptyOperations();
