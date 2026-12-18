@@ -22,8 +22,8 @@ const details=computed(()=>{
   effect:'Redução base de '+new Intl.NumberFormat('pt-BR',{style:'percent',maximumFractionDigits:1}).format(kit.injuryReduction*quality)+' no dano',
  }
  return {
-  summary:'Melhora a capacidade da equipe', stages, missions,
-  effect:'+'+kit.capacityBonus*quality+' de capacidade base na etapa',
+  summary:'Melhora o desempenho da equipe', stages, missions,
+  effect:'+'+kit.capacityBonus*quality+' de desempenho base na etapa',
  }
 })
 </script>

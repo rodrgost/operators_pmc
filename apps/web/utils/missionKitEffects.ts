@@ -30,7 +30,7 @@ export function missionKitEffects(inventory:MissionKit[],ids:string[],type:strin
    const effect=equipmentStageEffects(stageKits,stage,type,specializations).contributions.find(item=>item.kit.id===kit.id)
    if(!effect)continue
    const benefit:string[]=[]
-   if(effect.capacity>0)benefit.push('+'+number.format(effect.capacity)+' de capacidade')
+   if(effect.capacity>0)benefit.push('+'+number.format(effect.capacity)+' de desempenho')
    if(effect.injuryReduction>0)benefit.push('−'+percent.format(effect.injuryReduction)+' de dano em complicações')
    if(effect.fatigueReduction>0)benefit.push('−'+effect.fatigueReduction+' de fadiga')
    if(benefit.length)lines.push((operationStage(type,stage)?.name??fallback)+' · '+benefit.join(' · '))
