@@ -500,7 +500,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
       <p v-else-if="surveyPreparation.perception.met===false">Percepção abaixo da recomendação. Isso não impede o início da missão.</p>
      </div>
      <p v-if="specialtyForecast.length">Contribuições estimadas das especialidades com a condição atual:</p>
-     <ul v-if="specialtyForecast.length"><li v-for="item in specialtyForecast" :key="item.stage+item.specialization">{{item.operator}} · {{item.label}} · {{item.stage}}: +{{item.impact.toFixed(1)}} de capacidade</li></ul>
+     <ul v-if="specialtyForecast.length"><li v-for="item in specialtyForecast" :key="item.stage+item.specialization">{{item.operator}} · {{item.label}} · {{item.stage}}: +{{item.impact.toFixed(1)}} de desempenho</li></ul>
      <p v-if="transportFull">{{operatorCount}} operadores selecionados. Escolha um transporte com vagas suficientes na etapa Kits ou reduza a equipe.</p>
      <label class="personnel-label">Equipe permanente
       <select v-model="squadId" :disabled="locked" required @change="chooseSquad">

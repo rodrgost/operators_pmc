@@ -12,11 +12,11 @@ describe('prévia dos kits da missão',()=>{
   const inventory=[kit('radio-a','communication'),kit('radio-b','communication'),kit('tech','technical')]
   const preview=missionKitEffects(inventory,['radio-a','radio-b'],'escort',new Set(['leader']))
   expect(preview.effects['radio-a'].lines).toEqual([
-   'Encontrar o grupo · +3 de capacidade',
-   'Conferir o grupo · +2,68 de capacidade',
+   'Encontrar o grupo · +3 de desempenho',
+   'Conferir o grupo · +2,68 de desempenho',
   ])
   expect(preview.effects['radio-b']).toMatchObject({reduced:true})
-  expect(preview.effects['radio-b'].lines[0]).toContain('+1,5 de capacidade')
+  expect(preview.effects['radio-b'].lines[0]).toContain('+1,5 de desempenho')
   expect(preview.effects.tech).toEqual({lines:[],reduced:false})
  })
 
@@ -42,7 +42,7 @@ describe('prévia dos kits da missão',()=>{
  })
 
  it('relatório distingue contribuição real de kit sem efeito e preserva registros antigos',()=>{
-  expect(missionKitContribution({effect:{points:4.25,injuryReduction:0,fatigueReduction:0}})).toBe('+4,25 de capacidade')
+  expect(missionKitContribution({effect:{points:4.25,injuryReduction:0,fatigueReduction:0}})).toBe('+4,25 de desempenho')
   expect(missionKitContribution({effect:{points:0,injuryReduction:0,fatigueReduction:0}})).toBe('Sem efeito nesta etapa')
   expect(missionKitContribution({})).toBeUndefined()
  })

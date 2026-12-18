@@ -31,7 +31,7 @@ export function missionKitContribution(kit:{effect?:{points:number;injuryReducti
  const number=new Intl.NumberFormat('pt-BR',{maximumFractionDigits:2})
  const percent=new Intl.NumberFormat('pt-BR',{style:'percent',maximumFractionDigits:1})
  const details=[]
- if(kit.effect.points>0)details.push('+'+number.format(kit.effect.points)+' de capacidade')
+ if(kit.effect.points>0)details.push('+'+number.format(kit.effect.points)+' de desempenho')
  if(kit.effect.injuryReduction>0)details.push('−'+percent.format(kit.effect.injuryReduction)+' de dano em complicações')
  if(kit.effect.fatigueReduction>0)details.push('−'+number.format(kit.effect.fatigueReduction)+' de fadiga')
  return details.length?details.join(' · '):'Sem efeito nesta etapa'

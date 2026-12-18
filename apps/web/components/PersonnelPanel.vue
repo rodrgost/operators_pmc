@@ -324,7 +324,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
        <div><dt>Fadiga</dt><dd>{{o.fatigue}}/100</dd></div>
       </dl>
       <p v-if="o.arrearsCents" class="dossier-arrears">Salário em atraso · {{money(o.arrearsCents)}}</p>
-      <PersonnelDossierProfile :labels="labels" :attributes="o.attributes" :traits="traitNames(o.traits)" />
+      <PersonnelDossierProfile :labels="labels" :attributes="o.attributes" :traits="traitNames(o.traits)" :specialization="o.specialization" />
       <dl v-if="o.employment" class="dossier-fields dossier-salary">
        <div><dt>Salário mensal</dt><dd>{{money(o.employment.salary_cents)}}</dd></div>
       </dl>
@@ -440,7 +440,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
       <div v-if="fitWeights.length"><dt>Adequação à missão</dt><dd>{{missionFitScore(fitWeights,c.attributes)}}/100</dd></div>
      </dl>
     </section>
-    <PersonnelDossierProfile :labels="labels" :attributes="c.attributes" :traits="traitNames(c.traits)">
+    <PersonnelDossierProfile :labels="labels" :attributes="c.attributes" :traits="traitNames(c.traits)" :specialization="c.specialization">
      <p v-if="fitWeights.length">A adequação usa os atributos da missão e serve para comparar perfis. O resultado também depende da equipe e das condições da operação.</p>
     </PersonnelDossierProfile>
     <PendingOrderNotice :orders="hireOrders(c.id)" :disabled="locked" @remove="run('/orders/'+$event+'/cancel',{})" />
