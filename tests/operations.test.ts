@@ -515,8 +515,8 @@ it('reconhecimento especializado valida acesso, Percepção e nível do kit ante
   const objective={kind:'survey',sites:5,detail:'especializado',minimumKitQuality:3,minimumPerception:65,modes:['helicopter']};
   s.db.prepare("UPDATE online_contracts SET intel_json=json_set(intel_json,'$.returnObjective',json(?)) WHERE id=?")
    .run(JSON.stringify(objective),s.contract.id);
-  s.db.prepare("UPDATE online_equipment SET catalog_id='recon-1' WHERE id='test-kit'").run();
-  s.db.prepare("INSERT INTO online_equipment (game_id,id,catalog_id,condition,supplies,status) VALUES (?,'recon-advanced','recon-3',100,100,'available')").run(s.g.id);
+  s.db.prepare("UPDATE online_equipment SET catalog_id='drone-1' WHERE id='test-kit'").run();
+  s.db.prepare("INSERT INTO online_equipment (game_id,id,catalog_id,condition,supplies,status) VALUES (?,'recon-advanced','drone-3',100,100,'available')").run(s.g.id);
   s.db.prepare("INSERT INTO online_vehicles (game_id,id,catalog_id,condition,status) VALUES (?,'survey-aircraft','helicopter-1',100,'available')").run(s.g.id);
   s.db.prepare("UPDATE online_operators SET profile_json=json_set(profile_json,'$.specialization','drone','$.attributes.perception',64)").run();
   expect((await s.action(route+'/accept','accept')).status).toBe(200);

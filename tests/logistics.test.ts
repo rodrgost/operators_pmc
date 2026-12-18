@@ -1,7 +1,7 @@
 import {it,expect} from 'vitest';
 import {offers} from '../packages/engine/operations.ts';
 import {setupImmediate as setup,setup as setupQueued} from './online-helpers.ts';
-import {seedLogistics,stageEquipment,transportLoadCapacity,facilitiesFinance,config,catalog,missionLoad} from '../packages/engine/logistics.ts';
+import {seedLogistics,stageEquipment,equipmentStageEffects,purchasableKits,transportLoadCapacity,facilitiesFinance,config,catalog,missionLoad} from '../packages/engine/logistics.ts';
 it('logística: agendamento reserva a vaga do Depósito até a conclusão ou remoção da ordem',async()=>{
  const s=setupQueued();
  try{
@@ -51,7 +51,18 @@ it('depósito: kits de nível superior respeitam a capacidade incluindo compras 
 });
 async function crew(s:Awaited<ReturnType<typeof fixture>>,size=2){for(let i=0;i<size;i++){const p=(await s.call(s.path+'/personnel')).data;expect((await s.action('/recruitment/hire','hire-'+i,{candidateId:p.candidates[0].id,weeks:4})).status).toBe(201)}const p=(await s.call(s.path+'/personnel')).data,ids=p.operators.map((o:any)=>o.id);const squad=(await s.action('/squads','squad',{name:'Alfa',memberIds:ids,leaderId:ids[0],deputyId:ids[1]})).data.squadId;return {ids,squad,plan:{squadId:squad,memberIds:ids,reinforcementIds:[],leaderId:ids[0],deputyId:ids[1]}};}
 async function mission(s:Awaited<ReturnType<typeof fixture>>){const formation=await crew(s);await s.action('/equipment/purchases','buy',{catalogId:'combat-1',quantity:1});await s.advance(4,'delivery');const kit=(await s.view()).inventory[0],c=(await s.call(s.path+'/contracts')).data.find((c:any)=>c.type==='security');s.db.prepare('UPDATE online_contracts SET difficulty=1,risk=1 WHERE id=?').run(c.id);await s.action('/contracts/'+c.id+'/accept','accept');return {...formation,c,kit,plan:{...formation.plan,equipmentIds:[kit.id]}};}
-it('logística: inicializa uma sede, seis módulos e catálogo 5×3; owner isolado',async()=>{const s=await fixture();try{const v=await s.view();expect(v.modules).toHaveLength(6);expect(v.facilityOccupancy).toEqual({administration:0,operations:0,training:0,infirmary:0});expect(v.catalog).toHaveLength(15);expect(v.inventory).toHaveLength(0);expect(v.modules.every((m:any)=>m.level===(m.type==='intelligence'?0:1))).toBe(true);expect((await s.call(s.path+'/equipment/catalog')).data).toHaveLength(15);expect((await s.call(s.path+'/logistics',undefined,'intruder')).status).toBe(404);expect(v.loadCapacity).toBe(6);expect((await s.call(s.path+'/personnel')).data).toMatchObject({capacity:4,recoveryCapacity:2});}finally{s.db.close()}});
+it('catálogo novo tem seis categorias e bônus apenas para o especialista compatível',()=>{
+ expect(new Set(purchasableKits.map(k=>k.category))).toEqual(new Set(['combat','sniper','explosives','drone','medical','communication']));
+ for(const [category,specialist,type,stage] of [['sniper','sniper','security',2],['explosives','explosives','recovery',2],['drone','drone','reconnaissance',1]]){
+  const kit={id:category,catalog_id:category+'-1',condition:100,supplies:100};
+  const base=equipmentStageEffects([kit],stage,type,new Set()).capacity;
+  expect(base).toBeGreaterThan(0);
+  expect(equipmentStageEffects([kit],stage,type,new Set([specialist])).capacity).toBeCloseTo(base*1.2);
+ }
+ const radio={id:'radio',catalog_id:'communication-1',condition:100,supplies:100};
+ expect(equipmentStageEffects([radio],0,'security',new Set(['leader'])).capacity).toBe(equipmentStageEffects([radio],0,'security',new Set()).capacity);
+});
+it('logística: inicializa uma sede, seis módulos e catálogo 6×3; owner isolado',async()=>{const s=await fixture();try{const v=await s.view();expect(v.modules).toHaveLength(6);expect(v.facilityOccupancy).toEqual({administration:0,operations:0,training:0,infirmary:0});expect(v.catalog).toHaveLength(18);expect(v.inventory).toHaveLength(0);expect(v.modules.every((m:any)=>m.level===(m.type==='intelligence'?0:1))).toBe(true);expect((await s.call(s.path+'/equipment/catalog')).data).toHaveLength(18);expect((await s.call(s.path+'/logistics',undefined,'intruder')).status).toBe(404);expect(v.loadCapacity).toBe(6);expect((await s.call(s.path+'/personnel')).data).toMatchObject({capacity:4,recoveryCapacity:2});}finally{s.db.close()}});
 it('logística: compra paga uma vez e libera somente após entrega',async()=>{const s=await fixture();try{const g=(await s.call(s.path)).data,command={requestId:'buy',expectedVersion:g.stateVersion,catalogId:'combat-1',quantity:2};const a=await s.call(s.path+'/equipment/purchases',command);expect(a.status).toBe(201);expect((await s.call(s.path+'/equipment/purchases',command)).data).toEqual(a.data);expect((await s.view()).inventory.every((k:any)=>k.status==='in_delivery')).toBe(true);expect((await s.call(s.path)).data.cashCents).toBe(g.cashCents-360000);await s.advance(3,'three');expect((await s.view()).inventory[0].ready).toBe(false);await s.advance(1,'four');expect((await s.view()).inventory.every((k:any)=>k.ready)).toBe(true);expect((await s.call(s.path+'/finances/ledger')).data.filter((e:any)=>e.entryType==='equipment_purchase')).toHaveLength(1);}finally{s.db.close()}});
 it('logística: valida caixa, carga, catálogo e quantidade antes de gravar',async()=>{const s=await fixture();try{expect((await s.action('/equipment/purchases','overload',{catalogId:'combat-1',quantity:7})).data.code).toBe('DEPOT_CAPACITY');expect((await s.action('/equipment/purchases','missing',{catalogId:'none',quantity:1})).status).toBe(422);expect((await s.action('/equipment/purchases','zero',{catalogId:'combat-1',quantity:0})).status).toBe(400);s.db.prepare('UPDATE online_games SET cash_cents=1').run();expect((await s.action('/equipment/purchases','poor',{catalogId:'combat-1',quantity:1})).data.code).toBe('INSUFFICIENT_CASH');expect((await s.view()).inventory).toHaveLength(0);}finally{s.db.close()}});
 it('logística: reparo e reposição são separados com custo, prazo e vagas',async()=>{const s=await fixture();try{await s.action('/equipment/purchases','buy',{catalogId:'medical-1',quantity:2});await s.advance(4);let v=await s.view(),[a,b]=v.inventory;s.db.prepare('UPDATE online_equipment SET condition=50,supplies=20').run();v=await s.view();const cost=v.inventory[0].maintenanceCostCents;expect((await s.action('/equipment/'+a.id+'/maintenance','repair')).data.costCents).toBe(0);expect((await s.action('/equipment/'+b.id+'/resupply','blocked')).data.code).toBe('PREPARATION_CAPACITY');await s.advance(4,'repaired');v=await s.view();expect(v.inventory[0]).toMatchObject({condition:100,supplies:20,status:'available'});await s.advance(8,'supplied');expect((await s.view()).inventory[0]).toMatchObject({condition:100,supplies:100,status:'available'});}finally{s.db.close()}});
@@ -297,7 +308,7 @@ it('recuperação leve pode usar exatamente a capacidade a pé',async()=>{
  const s=await fixture();
  try{
   const formation=await crew(s);
-  expect((await s.action('/equipment/purchases','buy',{catalogId:'technical-1',quantity:1})).status).toBe(201);
+  expect((await s.action('/equipment/purchases','buy',{catalogId:'explosives-1',quantity:1})).status).toBe(201);
   await s.advance(4,'delivery');
   const [kit]=(await s.view()).inventory;
   const offer=(await s.call(s.path+'/contracts')).data.find((c:any)=>c.type==='recovery');
@@ -317,7 +328,7 @@ it.each([true,false])('recuperação pesada reserva carga e só paga com objetiv
   s.db.prepare("UPDATE online_hq_modules SET level=3 WHERE type='garage'").run();
   expect((await s.action('/garage/purchases','pickup',{catalogId:'car-1'})).status).toBe(201);
   expect((await s.action('/garage/purchases','suv',{catalogId:'car-3'})).status).toBe(201);
-  expect((await s.action('/equipment/purchases','buy',{catalogId:'technical-2',quantity:1})).status).toBe(201);
+  expect((await s.action('/equipment/purchases','buy',{catalogId:'explosives-2',quantity:1})).status).toBe(201);
   await s.advance(4,'delivery');
   const [kit]=(await s.view()).inventory;
   const offer=(await s.call(s.path+'/contracts')).data.find((c:any)=>c.type==='recovery');

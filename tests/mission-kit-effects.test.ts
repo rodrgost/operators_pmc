@@ -10,11 +10,11 @@ describe('prévia dos kits da missão',()=>{
   const inventory=[kit('radio-a','communication'),kit('radio-b','communication'),kit('tech','technical')]
   const preview=missionKitEffects(inventory,['radio-a','radio-b'],'escort',new Set(['leader']))
   expect(preview.effects['radio-a'].lines).toEqual([
-   'Encontrar o grupo · +3,6 de capacidade',
-   'Conferir o grupo · +3,21 de capacidade',
+   'Encontrar o grupo · +3 de capacidade',
+   'Conferir o grupo · +2,68 de capacidade',
   ])
   expect(preview.effects['radio-b']).toMatchObject({reduced:true})
-  expect(preview.effects['radio-b'].lines[0]).toContain('+1,8 de capacidade')
+  expect(preview.effects['radio-b'].lines[0]).toContain('+1,5 de capacidade')
   expect(preview.effects.tech).toEqual({lines:[],reduced:false})
  })
 

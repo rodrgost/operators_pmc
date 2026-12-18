@@ -158,7 +158,7 @@ watch([preparationStep,readyKits,selectedContract,()=>props.active],([step,kits,
  const selection=[...equipmentIds.value]
  for(const category of contract.requiredEquipment??[]){
   if(preselectedKitCategories.has(category))continue
-  const minimum=category==='recon'&&contract.returnObjective?.kind==='survey'?contract.returnObjective.minimumKitQuality:1
+  const minimum=category==='drone'&&contract.returnObjective?.kind==='survey'?contract.returnObjective.minimumKitQuality:1
   const kit=kits.find(kit=>kit.category===category&&(kit.quality??1)>=minimum&&!committed.has(kit.id))
   if(!kit)continue
   preselectedKitCategories.add(category)
@@ -187,7 +187,7 @@ const surveyTeamReady=computed(()=>{
 })
 const surveyKitReady=computed(()=>{
  const goal=surveyObjective.value
- return !goal||readyKits.value.some(kit=>kit.category==='recon'&&kit.quality>=goal.minimumKitQuality&&equipmentIds.value.includes(kit.id))
+ return !goal||readyKits.value.some(kit=>kit.category==='drone'&&kit.quality>=goal.minimumKitQuality&&equipmentIds.value.includes(kit.id))
 })
 const clientVehicle=computed(()=>objective.value?clientReturnVehicle(objective.value):undefined)
 const availableVehicles=computed(()=>readyVehicles.value.filter(vehicle=>!clientVehicle.value&&vehicleSupportsMission(vehicle,selectedContract.value?.type??'',objective.value)))
@@ -227,7 +227,7 @@ function returnRequirement(objective:ReturnObjective,type?:string){
   const sites=objective.sites===1?'1 local':objective.sites+' locais'
   const specialist=objective.minimumPerception?' · Atirador de precisão ou operador de drone com Percepção '+objective.minimumPerception+'+':''
   const access=objective.modes.length===1?' · '+transportModeLabels[objective.modes[0]!]:''
-  return sites+' · Relatório '+objective.detail+' · Kit Reconhecimento '+kitRank(objective.minimumKitQuality)+specialist+access
+  return sites+' · Relatório '+objective.detail+' · Kit Drone '+kitRank(objective.minimumKitQuality)+specialist+access
  }
  if(objective.kind==='cargo'&&objective.escortCarrier){
   const carrier=objective.escortCarrier==='client'?'Comboio do cliente':'Carga na frota própria'
@@ -578,7 +578,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
        </p>
       </template>
      </section>
-     <p v-if="surveyObjective&&!surveyKitReady" role="status">Selecione um kit de Reconhecimento {{kitRank(surveyObjective.minimumKitQuality)}} ou superior.</p>
+     <p v-if="surveyObjective&&!surveyKitReady" role="status">Selecione um kit de Drone {{kitRank(surveyObjective.minimumKitQuality)}} ou superior.</p>
      <fieldset v-if="readyKits.length" :disabled="locked">
       <legend>Kits aptos · efeitos estimados</legend>
        <p>Serviços em andamento são interrompidos na mobilização. O kit sai com a condição e os suprimentos atuais.</p>
@@ -654,7 +654,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
      <p v-if="kitOptions.length" role="status"><GameLabel kind="kit" :code="kitOptions[0].category" /> · {{kitOptions[0].dueTurn!=null?'Previsão '+dateAt(kitOptions[0].dueTurn):'Sem kit apto'}}</p>
      <p v-else-if="readiness.missingEquipment.length" role="status">Selecione · <KitList :categories="readiness.missingEquipment" /></p>
      <button v-if="kitOptions.length" type="button" class="primary" :disabled="locked" @click="leavePreparation('infrastructure',kitOptions[0].section,kitOptions[0])">{{kitOptions[0].action}}</button>
-     <button v-else-if="surveyObjective&&!surveyKitReady&&!readyKits.some(kit=>kit.category==='recon'&&kit.quality>=surveyObjective!.minimumKitQuality)" type="button" class="primary" :disabled="locked" @click="leavePreparation('infrastructure','catalog',{category:'recon'})">Ver kits de Reconhecimento</button>
+     <button v-else-if="surveyObjective&&!surveyKitReady&&!readyKits.some(kit=>kit.category==='drone'&&kit.quality>=surveyObjective!.minimumKitQuality)" type="button" class="primary" :disabled="locked" @click="leavePreparation('infrastructure','catalog',{category:'drone'})">Ver kits de Drone</button>
      <button v-else type="button" class="primary" :disabled="locked||!stepReady('kits')" @click="preparationStep='plan'">Continuar para o plano</button>
     </template>
     <template v-else-if="preparationStep==='plan'">

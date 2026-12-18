@@ -58,7 +58,7 @@ it('aplica compatibilidade, carga e fadiga conforme a função de cada tipo de v
  const logistics=seedLogistics(0)
  logistics.equipment.push(
   {id:'combat',catalog_id:'combat-1',status:'available',condition:100,supplies:100},
-  {id:'technical',catalog_id:'technical-1',status:'available',condition:100,supplies:100},
+  {id:'technical',catalog_id:'explosives-1',status:'available',condition:100,supplies:100},
   {id:'medic',catalog_id:'medical-1',status:'available',condition:100,supplies:100},
  )
  const addVehicle=(catalogId:string)=>{

@@ -134,8 +134,8 @@ export function validatePlan(g:Campaign,p:Personnel,o:Operations,c:any,command:a
   if(objective.kind==='survey'){
    assert(surveySpecialistReady(objective,crew.map(op=>JSON.parse(op.profile_json))),'SURVEY_SPECIALIST_REQUIRED',
     'Inclua um atirador de precisão ou operador de drone com Percepção '+objective.minimumPerception+' ou superior.');
-   assert(equipment.kits.some(kit=>itemType(kit).category==='recon'&&itemType(kit).quality>=objective.minimumKitQuality),'SURVEY_KIT_REQUIRED',
-    'Selecione um kit de Reconhecimento '+['I','II','III'][objective.minimumKitQuality-1]+' ou superior.');
+   assert(equipment.kits.some(kit=>itemType(kit).category==='drone'&&itemType(kit).quality>=objective.minimumKitQuality),'SURVEY_KIT_REQUIRED',
+    'Selecione um kit de Drone '+['I','II','III'][objective.minimumKitQuality-1]+' ou superior.');
   }
   assert(capacity.seats.free>=0,'RETURN_SEATS','O retorno exige '+(capacity.seats.used+capacity.seats.reserved)+' lugares. O limite é '+capacity.seats.limit+'.');
   returnPlan={objective,vehicleId:vehicle?.id??null,transport,capacity};

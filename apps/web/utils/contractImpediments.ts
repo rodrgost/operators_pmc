@@ -14,10 +14,10 @@ export function contractImpediments(contract:any,logistics:any,orders:any[]=[]):
  const inventory=logistics.inventory??[]
  const required=new Set<string>(contract.requiredEquipment??[])
  const goal=contract.returnObjective
- if(goal?.kind==='survey')required.add('recon')
+ if(goal?.kind==='survey')required.add('drone')
  let load=0
  for(const category of required){
-  const minimum=category==='recon'&&goal?.kind==='survey'?goal.minimumKitQuality:1
+  const minimum=category==='drone'&&goal?.kind==='survey'?goal.minimumKitQuality:1
   const eligible=inventory.filter((kit:any)=>kit.category===category&&(kit.quality??1)>=minimum)
   const ready=eligible.filter((kit:any)=>kit.ready&&!reservedKits.has(kit.id))
   const label=(kitNames[category]??category)+(minimum>1?' '+['','I','II','III'][minimum]:'')

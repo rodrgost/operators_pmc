@@ -141,8 +141,126 @@
         "rescue"
       ],
       "capacityBonus": 6,
-      "injuryReduction": 0.1
+      "injuryReduction": 0.1,
+      "fatigueReduction": 0
     },
+    {
+      "id": "sniper",
+      "name": "Precisão",
+      "priceCents": 150000,
+      "weight": 2,
+      "specialization": "sniper",
+      "stages": [
+        1,
+        2
+      ],
+      "types": [
+        "security",
+        "reconnaissance",
+        "extraction"
+      ],
+      "capacityBonus": 5,
+      "fatigueReduction": 0,
+      "injuryReduction": 0
+    },
+    {
+      "id": "explosives",
+      "name": "Explosivos",
+      "priceCents": 160000,
+      "weight": 2,
+      "specialization": "explosives",
+      "stages": [
+        2
+      ],
+      "types": [
+        "recovery"
+      ],
+      "capacityBonus": 7,
+      "fatigueReduction": 0,
+      "injuryReduction": 0
+    },
+    {
+      "id": "drone",
+      "name": "Drone",
+      "priceCents": 140000,
+      "weight": 2,
+      "specialization": "drone",
+      "stages": [
+        1
+      ],
+      "types": [
+        "reconnaissance",
+        "extraction"
+      ],
+      "capacityBonus": 6,
+      "fatigueReduction": 0,
+      "injuryReduction": 0
+    },
+    {
+      "id": "medical",
+      "name": "Médico",
+      "priceCents": 100000,
+      "weight": 2,
+      "specialization": "medic",
+      "stages": [
+        2
+      ],
+      "types": [],
+      "capacityBonus": 0,
+      "injuryReduction": 0.15,
+      "fatigueReduction": 0
+    },
+    {
+      "id": "communication",
+      "name": "Comunicação",
+      "priceCents": 90000,
+      "weight": 1,
+      "specialization": "",
+      "stages": [
+        0,
+        1
+      ],
+      "types": [
+        "security",
+        "escort",
+        "reconnaissance",
+        "extraction",
+        "recovery",
+        "rescue"
+      ],
+      "capacityBonus": 3,
+      "fatigueReduction": 0,
+      "injuryReduction": 0
+    }
+  ],
+  "requirements": {
+    "security": [
+      "combat"
+    ],
+    "escort": [
+      "combat"
+    ],
+    "reconnaissance": [
+      "drone"
+    ],
+    "extraction": [
+      "combat"
+    ],
+    "recovery": [
+      "explosives"
+    ],
+    "rescue": [
+      "medical"
+    ]
+  },
+  "facilitySpeedPercent": [
+    100,
+    140,
+    180,
+    240,
+    300
+  ],
+  "legacyCategories": [
     {
       "id": "recon",
       "name": "Reconhecimento",
@@ -156,20 +274,9 @@
         "reconnaissance",
         "extraction"
       ],
-      "capacityBonus": 6
-    },
-    {
-      "id": "medical",
-      "name": "Médico",
-      "priceCents": 100000,
-      "weight": 2,
-      "specialization": "medic",
-      "stages": [
-        2
-      ],
-      "types": [],
-      "capacityBonus": 0,
-      "injuryReduction": 0.15
+      "capacityBonus": 6,
+      "fatigueReduction": 0,
+      "injuryReduction": 0
     },
     {
       "id": "technical",
@@ -183,27 +290,9 @@
       "types": [
         "recovery"
       ],
-      "capacityBonus": 7
-    },
-    {
-      "id": "communication",
-      "name": "Comunicação",
-      "priceCents": 90000,
-      "weight": 1,
-      "specialization": "leader",
-      "stages": [
-        0,
-        1
-      ],
-      "types": [
-        "security",
-        "escort",
-        "reconnaissance",
-        "extraction",
-        "recovery",
-        "rescue"
-      ],
-      "capacityBonus": 3
+      "capacityBonus": 7,
+      "fatigueReduction": 0,
+      "injuryReduction": 0
     },
     {
       "id": "logistics",
@@ -217,34 +306,8 @@
       ],
       "types": [],
       "capacityBonus": 0,
-      "fatigueReduction": 1
+      "fatigueReduction": 1,
+      "injuryReduction": 0
     }
-  ],
-  "requirements": {
-    "security": [
-      "combat"
-    ],
-    "escort": [
-      "combat"
-    ],
-    "reconnaissance": [
-      "recon"
-    ],
-    "extraction": [
-      "combat"
-    ],
-    "recovery": [
-      "technical"
-    ],
-    "rescue": [
-      "medical"
-    ]
-  },
-  "facilitySpeedPercent": [
-    100,
-    140,
-    180,
-    240,
-    300
   ]
 }

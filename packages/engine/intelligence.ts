@@ -55,7 +55,7 @@ async function completeOperationalAnalysis(i:Intelligence,contract:any,turn:numb
  const requiredEquipment=requirements[contract.type]??[];
  const returnObjective:ReturnObjective|null=intel.returnObjective??null;
  const minimumKitLoad=missionLoad(requiredEquipment.map(category=>({
-  catalog_id:category+'-'+(category==='recon'&&returnObjective?.kind==='survey'?returnObjective.minimumKitQuality:1),
+   catalog_id:category+'-'+(category==='drone'&&returnObjective?.kind==='survey'?returnObjective.minimumKitQuality:1),
  })));
  const clientVehicle=clientReturnVehicle(returnObjective);
  const fitsTransport=(mode:TransportMode,catalogId?:string)=>{
