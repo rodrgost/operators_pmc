@@ -6,7 +6,14 @@ export function textIndex(key:unknown,length:number){if(length<1)throw Error('Em
 export function pickText<T>(pool:readonly T[],key:unknown):T{return pool[textIndex(key,pool.length)]!;}
 // Appearance uses an independent key, keeping portraits stable across hiring and reloads.
 const femaleNames=new Set('Ana Camila Elisa Helena Joana Maya Adriana Alice Beatriz Cecília Clara Diana Ester Fernanda Inês Isabel Júlia Lara Letícia Lídia Lívia Lorena Luana Manuela Marina Natália Patrícia Raquel Renata Rita Sara Sofia Teresa Valentina Yasmin Astrid Elena Eva Irina Leah Nadia Nora'.split(' '));
+const specialtyPortraits:Record<string,{prefix:string;male:number[];female:number[]}>={
+ sniper:{prefix:'atirador_precisao',male:[1,3,5,7,9,10,11,13,15,17,19],female:[2,4,6,8,12,14,16,18,20]},
+ explosives:{prefix:'explosivos',male:[1,3,5,6,8,10,11,13,15,17,19],female:[2,4,7,9,12,14,16,18,20]},
+ drone:{prefix:'drone',male:[1,3,5,6,8,10,12,14,15,17,19],female:[2,4,7,9,11,13,16,18,20]},
+};
 function portraitCount(gender:string,specialization?:string){
+ const specialty=specialization?specialtyPortraits[specialization]:undefined;
+ if(specialty)return specialty[gender==='female'?'female':'male'].length;
  const combat=specialization!==undefined&&!['medic','technical'].includes(specialization);
  return combat?(gender==='female'?13:17):(gender==='female'?4:6);
 }
@@ -18,6 +25,12 @@ export function operatorPortrait(name:string,specialization:string,gender?:strin
  const fallback=operatorAppearance(name),sex=gender==='female'||gender==='male'?gender:fallback.gender;
  const count=portraitCount(sex,specialization);
  const variant=Number.isInteger(portraitVariant)&&(portraitVariant ?? 0)>=1&&(portraitVariant ?? 0)<=count?portraitVariant!:1+textIndex([name,'portrait'],portraitCount(sex));
+ const specialty=specialtyPortraits[specialization];
+ if(specialty){
+  const portraits=specialty[sex==='female'?'female':'male'];
+  const index=Number.isInteger(portraitVariant)&&(portraitVariant ?? 0)>=1?(portraitVariant!-1)%portraits.length:textIndex([name,'portrait'],portraits.length);
+  return `/images/operadores/${specialization}/${specialty.prefix}_${String(portraits[index]).padStart(2,'0')}.webp`;
+ }
  const group=specialization==='medic'?'medicos':specialization==='technical'?'tecnicos':'combate';
  const suffix='_'+variant;
  return `/images/operadores/${group}/${group}_${sex==='female'?'mulher':'homem'}${suffix}.webp`;
