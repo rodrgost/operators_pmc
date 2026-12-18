@@ -930,7 +930,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
    <p v-if="report.stageDescription">{{report.stageDescription}}</p>
    <p v-if="report.reason"><strong>Relato de campo</strong> {{report.reason}}</p>
    <p v-if="!report.reason">{{formatCampaignReport(report.description)}}</p>
-   <p v-if="report.injury"><strong>{{report.injury.severity==='serious'?'Ferimento grave':'Ferimento leve'}}</strong> · {{report.injury.name}} · −{{report.injury.damage}} de saúde</p>
+   <p v-if="report.injury"><strong>{{report.injury.severity==='serious'?'Ferimento grave':'Ferimento leve'}}</strong> · {{report.injury.name}} · −{{report.injury.damage}} de saúde<span v-if="report.injury.medicalReduction"> · {{report.injury.medicName}} reduziu {{report.injury.medicalReduction}} de dano</span></p>
    <p v-if="report.shock?.length"><strong>Abalo após o ferimento grave</strong> · {{report.shock.map((operator:any)=>operator.name).join(', ')}} · {{formatCampaignDuration(report.shock[0].turns)}}</p>
    <MissionReportFactors v-if="report.assessment" :assessment="report.assessment" />
    <div v-if="report.conditions?.length">

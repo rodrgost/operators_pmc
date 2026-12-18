@@ -69,7 +69,7 @@ const stageGoals: Record<string,string> = {
 type StageAssessment = {
  baseOutcome:string; rolledOutcome:string
  conditionImpact?:number; leadershipImpact?:number; familiarityImpact?:number
- approachImpact?:number; kitImpact?:number; leaderName?:string; approach?:string
+ approachImpact?:number; kitImpact?:number; specialtyImpact?:number; leaderName?:string; approach?:string
  complication?:boolean
 }
 
@@ -102,6 +102,7 @@ export function missionStageReason(report:StageReport) {
   {id:'familiarity',impact:assessment.familiarityImpact,negative:'A falta de entrosamento dificultou a atuação conjunta.',positive:'O entrosamento ajudou a equipe a trabalhar em conjunto.'},
   {id:'approach',impact:assessment.approachImpact,negative:assessment.approach==='Abordagem cautelosa'?'A postura cautelosa reduziu o ritmo de execução.':'A abordagem adotada limitou a execução desta etapa.',positive:'A abordagem adotada favoreceu a execução desta etapa.'},
   {id:'equipment',impact:assessment.kitImpact,negative:'As condições dos kits limitaram o apoio à equipe.',positive:'Os kits deram apoio à execução do trabalho.'},
+  {id:'specialty',impact:assessment.specialtyImpact,negative:'As especialidades tiveram pouco impacto nesta etapa.',positive:'As especialidades contribuíram para esta etapa.'},
  ].filter((factor):factor is typeof factor & {impact:number}=>typeof factor.impact==='number'&&Number.isFinite(factor.impact)&&factor.impact!==0)
  // One obstacle and one support, at most. Impact describes contribution, not an
  // invented event or a claim that this factor alone caused the final outcome.

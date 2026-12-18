@@ -34,6 +34,17 @@ it('operações: seis tipos, estimativas estáveis e projeções sem segredos',a
   expect((await s.call(s.path+'/operations',undefined,'intruder')).status).toBe(404);
  }finally{s.db.close()}
 });
+it('especialidade aparece no relatório de etapa separada do efeito do kit',async()=>{
+ const s=await fixture();try{
+  s.db.prepare("UPDATE online_operators SET profile_json=json_set(profile_json,'$.specialization','assault') WHERE id=?").run(s.ids[0]);
+  const started=await s.start();expect(started.status).toBe(201);
+  await s.advance(4,'specialty-report');
+  const reports=(await s.call(s.path+'/missions/'+started.data.missionId+'/reports')).data;
+  const stage=reports.find((r:any)=>r.assessment?.specialtyContributions?.some((item:any)=>item.specialization==='assault'));
+  expect(stage.assessment.specialtyContributions).toEqual(expect.arrayContaining([expect.objectContaining({specialization:'assault',label:'Combatente'})]));
+  expect(stage.assessment.kitImpact).toBeGreaterThan(0);
+ }finally{s.db.close()}
+});
 it('operações: aceitar, planejar sem reservar e executar gera relatório e ledger único',async()=>{
  const s=await fixture();try{
   const initial=(await s.call(s.path)).data.cashCents;
