@@ -2,6 +2,7 @@
 import {campaignDayOffset,campaignTimeAt} from '../../../packages/rules/campaign-time.ts'
 import {specialtyEffects} from '../../../packages/engine/specialties.ts'
 import {operationStage} from '../../../packages/engine/operation-stages.ts'
+import {evaluateSurveyPreparation} from '../../../packages/engine/survey-recommendations.ts'
 type ReturnObjective = import('../../../packages/engine/return-transport.ts').ReturnObjective
 type VehicleFamily = import('../../../packages/engine/garage.ts').VehicleFamily
 const {feedbackTarget,captureAction}=useActionFeedback()
@@ -209,6 +210,14 @@ const specialtyForecast=computed(()=>{
  const crew=people.value.operators.filter((o:any)=>ids.has(o.id)).map((o:any)=>({name:o.name,specialization:o.specialization,health:o.health,fatigue:o.fatigue,morale:o.morale,eligible:o.injurySeverity!=='serious'}))
  return [0,1,2,3].flatMap(stage=>specialtyEffects(crew,selectedContract.value?.type??'',stage).contributions.map(item=>({...item,stage:operationStage(selectedContract.value?.type??'',stage)?.name??'Etapa'})))
 })
+const surveyPreparation=computed(()=>{
+ const goal=surveyObjective.value
+ if(!goal)return null
+ const formation=new Set([...members.value,...reinforcements.value])
+ const selected=new Set(equipmentIds.value)
+ return evaluateSurveyPreparation(goal,people.value.operators.filter((o:any)=>formation.has(o.id)),readyKits.value.filter(k=>selected.has(k.id)))
+})
+const surveyKitLevel=(quality:number)=>['I','II','III'][quality-1]??String(quality)
 const overloaded=computed(()=>kitForecast.value.load>kitForecast.value.limit)
 const plannedReturn=computed(()=>objective.value?returnCapacity(
  objective.value,selectedVehicle.value?.type??clientVehicle.value?.type??'foot',operatorCount.value,
@@ -484,6 +493,12 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     <section v-show="preparationStep==='team'" class="preparation-stage">
      <h3>Equipe · mínimo {{selectedContract.minimumOperators}}</h3>
      <p v-if="surveyObjective">Recomendados: percepção, furtividade e técnica. Um atirador de precisão ou operador de drone pode ajudar na observação.</p>
+     <div v-if="surveyPreparation" class="survey-advice" role="status">
+      <p v-if="surveyPreparation.perception.recommended!==null"><strong>Percepção recomendada: {{surveyPreparation.perception.recommended}}</strong> · {{surveyPreparation.perception.best?'Maior na equipe: '+surveyPreparation.perception.best.value+' ('+surveyPreparation.perception.best.name+')':'Nenhum operador selecionado'}}.</p>
+      <p v-else><strong>Percepção e furtividade são recomendadas</strong><span v-if="surveyPreparation.perception.best"> · Maior percepção: {{surveyPreparation.perception.best.value}} ({{surveyPreparation.perception.best.name}})</span>.</p>
+      <p v-if="surveyPreparation.perception.met===true">Recomendação de percepção atendida.</p>
+      <p v-else-if="surveyPreparation.perception.met===false">Percepção abaixo da recomendação. Isso não impede o início da missão.</p>
+     </div>
      <p v-if="specialtyForecast.length">Contribuições estimadas das especialidades com a condição atual:</p>
      <ul v-if="specialtyForecast.length"><li v-for="item in specialtyForecast" :key="item.stage+item.specialization">{{item.operator}} · {{item.label}} · {{item.stage}}: +{{item.impact.toFixed(1)}} de capacidade</li></ul>
      <p v-if="transportFull">{{operatorCount}} operadores selecionados. Escolha um transporte com vagas suficientes na etapa Kits ou reduza a equipe.</p>
@@ -576,6 +591,12 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
       </template>
      </section>
      <p v-if="selectedContract.recommendedEquipment?.length">Recomendados · <KitList :categories="selectedContract.recommendedEquipment" /></p>
+     <div v-if="surveyPreparation" class="survey-advice" role="status">
+      <p><strong>Levantamento: kit de drone ou precisão nível {{surveyKitLevel(surveyPreparation.kit.recommendedQuality)}} recomendado.</strong></p>
+      <p v-if="surveyPreparation.kit.best">Selecionado: {{surveyPreparation.kit.best.category==='drone'?'Drone':'Precisão'}} {{surveyKitLevel(surveyPreparation.kit.best.quality)}} · {{surveyPreparation.kit.met?'recomendação atendida':'nível abaixo do recomendado'}}.</p>
+      <p v-else>Nenhum kit de drone ou precisão selecionado.</p>
+      <p v-if="!surveyPreparation.kit.met">Esta recomendação não impede o início da missão.</p>
+     </div>
      <fieldset v-if="readyKits.length" :disabled="locked">
       <legend>Kits aptos · efeitos estimados</legend>
        <p>Serviços em andamento são interrompidos na mobilização. O kit sai com a condição e os suprimentos atuais.</p>
