@@ -547,10 +547,13 @@ it('reconhecimento especializado valida acesso e permite mobilização sem kit e
   expect((await s.action(route+'/accept','accept')).status).toBe(200);
   expect((await s.call(s.path+route+'/plan',s.plan)).data.code).toBe('VEHICLE_INCOMPATIBLE');
   const air={...s.plan,vehicleId:'survey-aircraft'};
-  expect((await s.call(s.path+route+'/plan',{...air,equipmentIds:[]})).status).toBe(200);
+  const withoutKit=await s.call(s.path+route+'/plan',{...air,equipmentIds:[]});
+  expect(withoutKit.status).toBe(200);
+  expect(withoutKit.data.surveyPreparation).toMatchObject({perception:{recommended:65,met:false},kit:{recommendedQuality:3,best:null,met:false}});
   s.db.prepare("UPDATE online_operators SET profile_json=json_set(profile_json,'$.attributes.perception',65) WHERE id=?").run(s.ids[2]);
   const plan={...air,equipmentIds:['recon-advanced']};
   const preview=await s.call(s.path+route+'/plan',plan);
+  expect(preview.data.surveyPreparation).toMatchObject({perception:{met:true},kit:{met:true,best:{id:'recon-advanced',category:'drone',quality:3}}});
   expect(preview.data.returnPlan).toMatchObject({objective,capacity:{load:{used:4,reserved:0}}});
   const started=await s.action(route+'/start','survey',plan);
   expect(started.status).toBe(201);

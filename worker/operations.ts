@@ -1,6 +1,7 @@
 import {securityCoverageFromIntel,coveredSecurityTurns,extraSecurityTurns} from '../packages/engine/security-coverage.ts';
 import {returnCapacity,transportModeLabels,type ReturnObjective,type ReturnPlan} from '../packages/engine/return-transport.ts';
 import {missionKitRequirements} from '../packages/engine/mission-kits.ts';
+import {evaluateSurveyPreparation} from '../packages/engine/survey-recommendations.ts';
 import {clientReturnVehicle,vehicleType,vehicleMaintenanceCost} from '../packages/engine/garage.ts';
 import {operationStage} from '../packages/engine/operation-stages.ts';
 import {readIntelligence,intelligenceWrites} from './intelligence.ts';
@@ -137,7 +138,8 @@ export function validatePlan(g:Campaign,p:Personnel,o:Operations,c:any,command:a
  }
  const coverage=securityCoverageFromIntel(c.intel_json);
  const knowledge=intelligence?dossier(intelligence,'contract',c.id,g.state.turn):null;
- return {intelligence:knowledge,intelligenceAdvice:knowledge?(knowledge.topics.risk.stale||knowledge.topics.risk.conflicting?'Informação obsoleta ou conflitante: considere análise, reconhecimento e diretrizes cautelosas.':knowledge.topics.risk.estimate?.max>60?'Exposição estimada elevada: revise especialistas, kits e política de retirada.':'Compare as fontes e a validade antes de enviar a equipe.'):'',equipmentIds:equipment?.kits.map(k=>k.id)??[],vehicleId:equipment?.vehicle?.id??null,load:equipment?.load??0,loadCapacity:equipment?.loadCapacity??0,operatorCapacity,squadId:squad.id,leaderId:leader,deputyId:deputy??null,directives:command.directives??JSON.parse(squad.directives_json),operatorIds:ids,mobilizationCents:cost,advanceCents:Math.round(c.reward_cents*config.advanceRate),maxTurns:config.maxMissionTurns+extraSecurityTurns(coverage),securityCoverage:coverage,cashBeforeCents:g.state.cashCents,cashAfterCents:g.state.cashCents-cost+Math.round(c.reward_cents*config.advanceRate),requiredEquipment:equipment?.requiredEquipment??[],returnPlan};
+ const surveyPreparation=objective?.kind==='survey'?evaluateSurveyPreparation(objective,crew.map(op=>({...JSON.parse(op.profile_json),id:op.id})),(equipment?.kits??[]).map(kit=>({...itemType(kit),id:kit.id}))):null;
+ return {intelligence:knowledge,intelligenceAdvice:knowledge?(knowledge.topics.risk.stale||knowledge.topics.risk.conflicting?'Informação obsoleta ou conflitante: considere análise, reconhecimento e diretrizes cautelosas.':knowledge.topics.risk.estimate?.max>60?'Exposição estimada elevada: revise especialistas, kits e política de retirada.':'Compare as fontes e a validade antes de enviar a equipe.'):'',surveyPreparation,equipmentIds:equipment?.kits.map(k=>k.id)??[],vehicleId:equipment?.vehicle?.id??null,load:equipment?.load??0,loadCapacity:equipment?.loadCapacity??0,operatorCapacity,squadId:squad.id,leaderId:leader,deputyId:deputy??null,directives:command.directives??JSON.parse(squad.directives_json),operatorIds:ids,mobilizationCents:cost,advanceCents:Math.round(c.reward_cents*config.advanceRate),maxTurns:config.maxMissionTurns+extraSecurityTurns(coverage),securityCoverage:coverage,cashBeforeCents:g.state.cashCents,cashAfterCents:g.state.cashCents-cost+Math.round(c.reward_cents*config.advanceRate),requiredEquipment:equipment?.requiredEquipment??[],returnPlan};
 }
 export async function operationAction(db:Database,id:string,owner:string,kind:string,target:string,command:any,digest:Digest){
  await ensureOperations(db,id,owner,digest);const payload=JSON.stringify({kind,target,command});
