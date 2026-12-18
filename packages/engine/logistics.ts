@@ -199,12 +199,12 @@ export function stageEquipment(l:Logistics,missionId:string,stage:number,type:st
   .map(a=>l.equipment.find(k=>k.id===a.equipment_id)).filter(Boolean)
  const specializations=new Set<string>(crew.map(a=>JSON.parse(a.snapshot_json).specialization))
  const {contributions,...effects}=equipmentStageEffects(kits,stage,type,specializations)
- const used=contributions.map(({kit})=>{
+ const used=contributions.map(({kit,capacity,injuryReduction,fatigueReduction})=>{
   const item=itemType(kit)
   kit.status='in_use'
   kit.condition=Math.max(0,kit.condition-config.stageWear)
   kit.supplies=Math.max(0,kit.supplies-config.stageConsumption)
-  return {id:kit.id,name:item.name,category:item.category,condition:kit.condition,supplies:kit.supplies}
+  return {id:kit.id,name:item.name,category:item.category,condition:kit.condition,supplies:kit.supplies,effect:{points:capacity,injuryReduction,fatigueReduction}}
  })
  return {...effects,used}
 }

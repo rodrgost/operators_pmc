@@ -26,6 +26,17 @@ export function missionKitMetrics(kit:{condition:number;supplies:number}){
  return [{label:'Condição',value:kit.condition},{label:'Suprimentos',value:kit.supplies}]
 }
 
+export function missionKitContribution(kit:{effect?:{points:number;injuryReduction:number;fatigueReduction:number}}){
+ if(!kit.effect)return undefined
+ const number=new Intl.NumberFormat('pt-BR',{maximumFractionDigits:2})
+ const percent=new Intl.NumberFormat('pt-BR',{style:'percent',maximumFractionDigits:1})
+ const details=[]
+ if(kit.effect.points>0)details.push('+'+number.format(kit.effect.points)+' de capacidade')
+ if(kit.effect.injuryReduction>0)details.push('−'+percent.format(kit.effect.injuryReduction)+' de dano em complicações')
+ if(kit.effect.fatigueReduction>0)details.push('−'+number.format(kit.effect.fatigueReduction)+' de fadiga')
+ return details.length?details.join(' · '):'Sem efeito nesta etapa'
+}
+
 export function missionCashImpact(missionId:string,ledger:{sourceId:string;entryType:string;amountCents:number}[]){
  const prefix='mission:'+missionId+':'
  const entries=ledger.filter(entry=>entry.sourceId.startsWith(prefix))

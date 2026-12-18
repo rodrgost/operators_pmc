@@ -957,7 +957,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
    <p v-if="report.transport">{{report.transport.name}} · −{{report.transport.fatigueReduction}} de fadiga · condição {{report.transport.condition}}%</p>
    <div v-if="report.equipment?.length">
     <h4>Kits após a etapa</h4>
-    <MissionSnapshot v-for="kit in report.equipment" :key="kit.id" :name="kit.name" :kit-category="kit.category ?? reportedKitCategory(kit.name) ?? ''" :metrics="missionKitMetrics(kit)" />
+    <MissionSnapshot v-for="kit in report.equipment" :key="kit.id" :name="kit.name" :kit-category="kit.category ?? reportedKitCategory(kit.name) ?? ''" :caption="missionKitContribution(kit)" :metrics="missionKitMetrics(kit)" />
    </div>
    <p v-if="report.intelligence">Inteligência nível {{report.intelligence.level}}<span v-if="report.intelligence.stale"> · desatualizada</span><span v-if="report.intelligence.conflicting"> · fontes conflitantes</span></p>
   </div>

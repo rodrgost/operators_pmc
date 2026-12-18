@@ -559,6 +559,11 @@ it('reconhecimento especializado valida acesso e permite mobilização sem kit e
   expect(started.status).toBe(201);
   await s.advance(4,'survey-report');
   const reports=(await s.call(s.path+'/missions/'+started.data.missionId+'/reports')).data;
+  const observation=reports.find((report:any)=>report.assessment?.kitImpact>0);
+  const drone=observation.equipment.find((kit:any)=>kit.id==='recon-advanced');
+  expect(drone.effect.points).toBeGreaterThan(0);
+  expect(drone.effect.points).toBeCloseTo(observation.assessment.kitImpact);
+  expect(observation.assessment.skillSpecialists.perception.length).toBeGreaterThan(0);
   expect(reports.at(-1)).toMatchObject({outcome:'completed',returnObjective:{sites:5,surveyedSites:5,delivered:true}});
  }finally{s.db.close()}
 });
