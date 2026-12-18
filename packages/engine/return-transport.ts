@@ -97,6 +97,6 @@ export interface ReturnPlan {
 }
 
 export function surveySpecialistReady(objective:SurveyObjective,crew:readonly {specialization?:string;attributes?:{perception?:number}}[]){
- return objective.minimumPerception===0||crew.some(operator=>operator.specialization==='recon'
+ return objective.minimumPerception===0||crew.some(operator=>['sniper','drone'].includes(operator.specialization??'')
   &&(operator.attributes?.perception??0)>=objective.minimumPerception);
 }

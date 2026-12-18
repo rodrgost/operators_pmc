@@ -225,7 +225,7 @@ const kitRank=(quality:number)=>['I','II','III'][quality-1]
 function returnRequirement(objective:ReturnObjective,type?:string){
  if(objective.kind==='survey'){
   const sites=objective.sites===1?'1 local':objective.sites+' locais'
-  const specialist=objective.minimumPerception?' · Especialista em Reconhecimento com Percepção '+objective.minimumPerception+'+':''
+  const specialist=objective.minimumPerception?' · Atirador de precisão ou operador de drone com Percepção '+objective.minimumPerception+'+':''
   const access=objective.modes.length===1?' · '+transportModeLabels[objective.modes[0]!]:''
   return sites+' · Relatório '+objective.detail+' · Kit Reconhecimento '+kitRank(objective.minimumKitQuality)+specialist+access
  }
@@ -488,7 +488,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
    <form id="mission-preparation-form" @submit.prevent="review" @change="preview=null;planError=''">
     <section v-show="preparationStep==='team'" class="preparation-stage">
      <h3>Equipe · mínimo {{selectedContract.minimumOperators}}</h3>
-     <p v-if="surveyObjective?.minimumPerception&&!surveyTeamReady" role="status">Inclua um especialista em Reconhecimento com Percepção {{surveyObjective.minimumPerception}} ou superior.</p>
+     <p v-if="surveyObjective?.minimumPerception&&!surveyTeamReady" role="status">Inclua um atirador de precisão ou operador de drone com Percepção {{surveyObjective.minimumPerception}} ou superior.</p>
      <p v-if="transportFull">{{operatorCount}} operadores selecionados. Escolha um transporte com vagas suficientes na etapa Kits ou reduza a equipe.</p>
      <label class="personnel-label">Equipe permanente
       <select v-model="squadId" :disabled="locked" required @change="chooseSquad">

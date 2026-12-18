@@ -1,5 +1,5 @@
 const normalizedName=(name:string)=>name.trim().toLocaleLowerCase('pt-BR').normalize('NFD').replace(/\p{Diacritic}/gu,'')
-const specialtyNames:Record<string,string>={general:'Geral',recon:'Reconhecimento',assault:'Assalto',medic:'Médico',technical:'Técnico',leader:'Liderança'}
+const specialtyNames:Record<string,string>={general:'Geral',assault:'Combatente',sniper:'Atirador de precisão',explosives:'Especialista em explosivos',drone:'Operador de drone',medic:'Médico'}
 export function sortPersonnelBySpecialty<T extends {specialization?:string;name?:string}>(people:T[]):T[]{
  return [...people].sort((a,b)=>{
   const aName=specialtyNames[a.specialization??''],bName=specialtyNames[b.specialization??'']

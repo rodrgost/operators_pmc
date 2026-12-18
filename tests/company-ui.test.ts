@@ -2,14 +2,14 @@ import {it,expect} from 'vitest'
 import {candidateList,kitCatalogGroups,squadStatus,kitPurchaseIssue,sortPersonnelBySpecialty} from '../apps/web/composables/companyUi.ts'
 import {missionFitScore,missionFitWeights} from '../apps/web/utils/missionFitScore.ts'
 it('ordena pessoas pela especialidade exibida e depois pelo nome sem alterar a lista original',()=>{
- const people=[{name:'Zeca',specialization:'medic'},{name:'Ana',specialization:'recon'},{name:'Bruno',specialization:'assault'},{name:'Alice',specialization:'medic'}]
- expect(sortPersonnelBySpecialty(people).map(p=>p.name)).toEqual(['Bruno','Alice','Zeca','Ana'])
- expect(candidateList(people,'','specialty').map(p=>p.name)).toEqual(['Bruno','Alice','Zeca','Ana'])
+ const people=[{name:'Zeca',specialization:'medic'},{name:'Ana',specialization:'sniper'},{name:'Bruno',specialization:'assault'},{name:'Alice',specialization:'medic'}]
+ expect(sortPersonnelBySpecialty(people).map(p=>p.name)).toEqual(['Ana','Bruno','Alice','Zeca'])
+ expect(candidateList(people,'','specialty').map(p=>p.name)).toEqual(['Ana','Bruno','Alice','Zeca'])
  expect(people[0].name).toBe('Zeca')
 })
 it('companhia: filtra e compara candidatos sem alterar o mercado',()=>{
- const rows=[{id:'a',specialization:'recon',salaryCents:300,signingBonusCents:500,level:2,attributes:{leadership:10}},{id:'b',specialization:'medic',salaryCents:100,signingBonusCents:200,level:1,attributes:{leadership:60}}]
- expect(candidateList(rows).map(c=>c.id)).toEqual(['b','a']);expect(candidateList(rows,'recon')).toHaveLength(1);expect(candidateList(rows,'','leadership')[0].id).toBe('b');expect(candidateList(rows,'','level')[0].id).toBe('a');expect(rows[0].id).toBe('a')
+ const rows=[{id:'a',specialization:'sniper',salaryCents:300,signingBonusCents:500,level:2,attributes:{leadership:10}},{id:'b',specialization:'medic',salaryCents:100,signingBonusCents:200,level:1,attributes:{leadership:60}}]
+ expect(candidateList(rows).map(c=>c.id)).toEqual(['b','a']);expect(candidateList(rows,'sniper')).toHaveLength(1);expect(candidateList(rows,'','leadership')[0].id).toBe('b');expect(candidateList(rows,'','level')[0].id).toBe('a');expect(rows[0].id).toBe('a')
 })
 it('recrutamento: busca nomes e codinomes sem depender de acentos e calcula adequação pelos pesos da missão',()=>{
  const rows=[{id:'a',name:'João Reis',callsign:'Falcão',specialization:'recon',salaryCents:300},{id:'b',name:'Maria Luz',specialization:'medic',salaryCents:100}]

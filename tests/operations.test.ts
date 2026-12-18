@@ -518,7 +518,7 @@ it('reconhecimento especializado valida acesso, Percepção e nível do kit ante
   s.db.prepare("UPDATE online_equipment SET catalog_id='recon-1' WHERE id='test-kit'").run();
   s.db.prepare("INSERT INTO online_equipment (game_id,id,catalog_id,condition,supplies,status) VALUES (?,'recon-advanced','recon-3',100,100,'available')").run(s.g.id);
   s.db.prepare("INSERT INTO online_vehicles (game_id,id,catalog_id,condition,status) VALUES (?,'survey-aircraft','helicopter-1',100,'available')").run(s.g.id);
-  s.db.prepare("UPDATE online_operators SET profile_json=json_set(profile_json,'$.specialization','recon','$.attributes.perception',64)").run();
+  s.db.prepare("UPDATE online_operators SET profile_json=json_set(profile_json,'$.specialization','drone','$.attributes.perception',64)").run();
   expect((await s.action(route+'/accept','accept')).status).toBe(200);
   expect((await s.call(s.path+route+'/plan',s.plan)).data.code).toBe('VEHICLE_INCOMPATIBLE');
   const air={...s.plan,vehicleId:'survey-aircraft'};

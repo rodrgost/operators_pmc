@@ -9,14 +9,14 @@ export const restTurns=(fatigue:number,rate=restFatiguePerTurn)=>Math.max(1,Math
 export const recoveryHealthPerTurn=balance.recoveryHealth/balance.activityTurns;
 export const maximumCandidateLevel=operationsRules.maximumLevel-1;
 export const attributes=['combat','stealth','technical','perception','endurance','leadership'] as const;
-export const specializations=['recon','assault','medic','technical','leader'] as const;
+export const specializations=['assault','sniper','explosives','drone','medic'] as const;
 type Attribute=(typeof attributes)[number];
 const specializationAttributes={
- recon:['stealth','perception'],
  assault:['combat','endurance'],
+ sniper:['perception','combat'],
+ explosives:['technical','perception'],
+ drone:['technical','perception'],
  medic:['technical','perception'],
- technical:['technical','stealth'],
- leader:['leadership','perception'],
 } satisfies Record<(typeof specializations)[number],readonly [Attribute,Attribute]>;
 export type Digest=(value:unknown)=>Promise<string>;
 export interface Personnel {operators:any[];contracts:any[];candidates:any[];squads:any[];members:any[];familiarity:any[];reservations:any[]}
