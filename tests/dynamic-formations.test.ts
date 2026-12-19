@@ -34,6 +34,9 @@ for(const queued of [false,true])it('formação sem equipe permanente: planejame
   if(queued)expect((await action('/advance','hire-turn',{turns:1,stopOnImportant:false})).data.status).toBe('completed');
   const people=(await s.call(path+'/personnel')).data;
   expect(people.operators).toHaveLength(3);expect(people).not.toHaveProperty('squads');
+  for(const op of people.operators)expect(op).toMatchObject({currentMission:null,pendingMission:null});
+  expect((await s.call(path+'/operators/'+ids[0]+'/participations')).data).toEqual([]);
+  expect((await s.call(path+'/operators/'+ids[0]+'/familiarity')).data).toEqual([]);
   await s.call(path+'/logistics');
   s.db.prepare("INSERT INTO online_equipment (game_id,id,catalog_id,condition,supplies,status) VALUES (?,?,'combat-1',100,100,'available')").run(game.id,'kit');
   const contract=(await s.call(path+'/contracts')).data.find((c:any)=>c.type==='security'&&c.minimumOperators===2);
@@ -59,6 +62,10 @@ for(const queued of [false,true])it('formação sem equipe permanente: planejame
   const started=await action(route+'/start','start',plan);
   expect(started.status,JSON.stringify(started.data)).toBeLessThan(300);
   if(queued){
+   const planned=(await s.call(path+'/personnel')).data.operators;
+   expect(planned.find((op:any)=>op.id===ids[2])).toMatchObject({currentMission:null,pendingMission:{contractId:contract.id,title:contract.title,role:'leader'}});
+   expect(planned.find((op:any)=>op.id===ids[0]).pendingMission.role).toBe('deputy');
+   expect((await s.call(path+'/operators/'+ids[0]+'/participations')).data).toEqual([]);
    expect((await action('/operators/'+ids[0]+'/dismiss','pending-dismiss')).data.code).toBe('PENDING_ORDER_CONFLICT');
    expect((await action('/operators/'+ids[1]+'/activities','pending-rest',{type:'rest'})).data.code).toBe('PENDING_ORDER_CONFLICT');
    expect((await action('/advance','start-turn',{turns:1,stopOnImportant:false})).data.status).toBe('completed');
@@ -69,7 +76,15 @@ for(const queued of [false,true])it('formação sem equipe permanente: planejame
   expect(mission.crew).toHaveLength(3);
   expect(mission.crew.every((a:any)=>a.assignmentType==='member')).toBe(true);
   expect(s.db.prepare('SELECT count(*) AS n FROM online_reservations WHERE kind=\'mission\'').get()).toMatchObject({n:3});
-  expect((await s.call(path+'/personnel')).data.operators.every((o:any)=>o.availability==='mission')).toBe(true);
+  const mobilized=(await s.call(path+'/personnel')).data.operators;
+  expect(mobilized.every((o:any)=>o.availability==='mission'&&o.currentMission?.missionId==='mission-start'&&o.pendingMission===null)).toBe(true);
+  expect(mobilized.find((op:any)=>op.id===ids[2]).currentMission).toMatchObject({title:contract.title,currentRole:'leader',initialRole:'leader'});
+  const operatorPath=path+'/operators/'+ids[0];
+  const activeHistory=await s.call(operatorPath+'/participations');
+  expect(activeHistory.data).toMatchObject([{missionId:mission.id,title:contract.title,initialRole:'deputy',currentRole:'deputy',endedTurn:null,companions:expect.arrayContaining([{operatorId:ids[2],name:expect.any(String),role:'leader'},{operatorId:ids[1],name:expect.any(String),role:'member'}])}]);
+  expect((await s.call(operatorPath+'/familiarity')).data).toMatchObject([{operatorId:ids[1],score:90,jointMissions:0,lastMissionTurn:null}]);
+  expect((await s.call(operatorPath+'/participations',undefined,'intruder')).status).toBe(404);
+  expect((await s.call(operatorPath+'/familiarity',undefined,'intruder')).status).toBe(404);
   expect((await s.call(path+'/personnel')).data).not.toHaveProperty('squads');
   if(!queued)expect((await action('/advance','stage',{turns:1,stopOnImportant:false})).data.status).toBe('completed');
   const stage=(await s.call(path+'/missions/mission-start/reports')).data.find((r:any)=>r.assessment);
@@ -83,7 +98,18 @@ for(const queued of [false,true])it('formação sem equipe permanente: planejame
   expect((await action('/missions/mission-start/withdraw','withdraw')).status).toBe(200);
   expect((await action('/advance','return',{turns:2,stopOnImportant:false})).data.status).toBe('completed');
   const returned=(await s.call(path+'/personnel')).data;
-  expect(returned.operators.every((o:any)=>o.availability!=='mission')).toBe(true);
+  expect(returned.operators.every((o:any)=>o.availability!=='mission'&&o.currentMission===null&&o.pendingMission===null)).toBe(true);
+  expect((await s.call(operatorPath+'/participations')).data).toMatchObject([{missionId:mission.id,status:'withdrawn',endedTurn:expect.any(Number)}]);
+  const relationships=(await s.call(operatorPath+'/familiarity')).data;
+  expect(relationships).toMatchObject([{operatorId:ids[1],score:93,jointMissions:1,lastMissionTurn:expect.any(Number)},{operatorId:ids[2],score:3,jointMissions:1,lastMissionTurn:expect.any(Number)}]);
+  expect((await s.call(operatorPath+'/familiarity?limit=1&offset=1')).data).toEqual([relationships[1]]);
+  expect((await s.call(operatorPath+'/participations?limit=1&offset=1')).data).toEqual([]);
+  expect((await s.call(operatorPath+'/history')).data.some((event:any)=>event.type==='mission_withdrawn')).toBe(true);
+  expect((await s.call(path+'/operators/unknown/participations')).status).toBe(404);
+  // Leadership can change while the original formation snapshot stays immutable.
+  s.db.prepare('UPDATE online_missions SET leader_id=? WHERE game_id=? AND id=?').run(ids[0],game.id,mission.id);
+  expect((await s.call(operatorPath+'/participations')).data[0]).toMatchObject({initialRole:'deputy',currentRole:'leader'});
+  s.db.prepare('UPDATE online_missions SET leader_id=? WHERE game_id=? AND id=?').run(ids[2],game.id,mission.id);
   expect(returned.familiarity.map((p:any)=>p.score).sort((a:number,b:number)=>a-b)).toEqual([3,3,93]);
   expect((await s.call(path+'/missions/mission-start')).data.crew).toEqual(mission.crew);
   expect(s.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);

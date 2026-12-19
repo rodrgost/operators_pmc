@@ -1,3 +1,4 @@
+import {operatorMissionContext,operatorParticipations,operatorRelationships} from './operator-history.ts';
 import {isImportantMissionEvent} from '../packages/domain/index.ts';
 import {difficultyChoices} from '../packages/engine/difficulty.ts';
 import {orderRoute,enqueue,orders,cancelOrder,prepareOrders,plannedFacts,orderCommitWrites} from './planning.ts';
@@ -250,11 +251,19 @@ export async function handleApi(request:Request,env:{DB:Database},execution:'que
     const pendingOrders=await orders(db,id);Object.assign(view,{pendingOrders});const pendingHires=pendingOrders.filter(o=>o.kind==='hire');
     if(pendingOrders.length){try{const {context}=await prepareOrders(db,current,digest,pendingOrders);Object.assign(view,{plannedPersonnel:personnelProjection(current,context.p,context.l)});}catch(e){if(!(e instanceof ApiError))throw e;Object.assign(view,{planningError:e.message});}}
     for(const candidate of view.candidates)Object.assign(candidate,{scheduledOrderId:pendingHires.find(o=>o.command.candidateId===candidate.id)?.id??null});
+    if(path[2]==='personnel'||path[2]==='operators'){
+     const missions=await operatorMissionContext(db,id,pendingOrders);
+     for(const operator of view.operators)Object.assign(operator,{currentMission:missions.current.get(operator.id)??null,pendingMission:missions.pending.get(operator.id)??null});
+    }
     if(path[2]==='personnel'||(path[2]==='finances'&&path[3]==='summary'))return json(view);
     if(path[2]==='recruitment'&&path[3]==='candidates')return json(view.candidates);
     if(path[2]==='operators'){
      if(!path[3])return json(view.operators);
      const operator=view.operators.find(o=>o.id===path[3]);if(!operator)throw new ApiError(404,'NOT_FOUND','Operador não encontrado.');
+     if(path[4]==='participations'||path[4]==='familiarity'){
+      const {offset,limit}=paginationSchema.parse(Object.fromEntries(url.searchParams));
+      return json(await (path[4]==='participations'?operatorParticipations:operatorRelationships)(db,id,operator.id,limit,offset));
+     }
      if(path[4]==='history'){
       const {offset,limit}=paginationSchema.parse(Object.fromEntries(url.searchParams));
       const rows=await db.prepare("SELECT turn,event_type AS type,title,data_json FROM online_personnel_history WHERE game_id=? AND json_extract(data_json,'$.operatorId')=? ORDER BY turn DESC,rowid DESC LIMIT ? OFFSET ?").bind(id,path[3],limit,offset).all();return json(rows.results.map(r=>({...r,data:JSON.parse(r.data_json),data_json:undefined})));

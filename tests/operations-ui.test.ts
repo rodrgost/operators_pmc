@@ -50,3 +50,21 @@ it('UI levantamento atualiza recomendações conforme equipe e kits selecionados
  expect(h.surveyPreparation.value.kit.met).toBe(true);
  h.equipmentIds.value=[];expect(h.surveyPreparation.value.kit.met).toBe(false);
 });
+
+it('UI operações: histórico individual consegue abrir missão fora das últimas 30 e descarta resposta de campanha antiga',async()=>{
+ const source=readFileSync('apps/web/components/OperationsPanel.vue','utf8');
+ const start=source.indexOf('let loadingArchiveTarget');
+ const code=source.slice(start,source.indexOf('watch(()=>[props.cardTarget',start));
+ const props:any={game:{id:'g'},active:true,cardTarget:{id:'operations-m-old',report:true}};
+ const focusedArchive={value:null as any},calls:string[]=[],resolvers:((m:any)=>void)[]=[];
+ const context:any={props,focusedArchive,missionDirectory:{value:[]},base:()=>'/api/v1/games/'+props.game.id,error:{value:''},emit:()=>{},$fetch:(url:string)=>{calls.push(url);return new Promise(resolve=>resolvers.push(resolve))}};
+ runInNewContext(ts.transpileModule(code+';globalThis.load=loadArchiveTarget;',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,context);
+ const first=context.load(props.cardTarget);await context.load(props.cardTarget);
+ expect(calls).toEqual(['/api/v1/games/g/missions/old']);
+ resolvers[0]({id:'old',crew:[],endedTurn:10});await first;
+ expect(focusedArchive.value).toMatchObject({gameId:'g',mission:{id:'old'}});
+ props.cardTarget={id:'operations-m-other',report:true};
+ const second=context.load(props.cardTarget);props.game={id:'new'};
+ resolvers[1]({id:'other'});await second;
+ expect(focusedArchive.value.mission.id).toBe('old');
+});

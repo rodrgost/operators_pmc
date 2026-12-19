@@ -139,7 +139,13 @@ function acceptBeforePreparation(){
 }
 
 const ongoingMissionStatuses=['active','awaiting_decision','returning']
-const visibleMissions=computed(()=>data.value.missions.filter((mission:any)=>{
+const focusedArchive=ref<{gameId:string;mission:any}|null>(null)
+const missionDirectory=computed(()=>{
+ const missions=data.value.missions
+ const focused=focusedArchive.value
+ return focused&&focused.gameId===props.game.id&&!missions.some((mission:any)=>mission.id===focused.mission.id)?[focused.mission,...missions]:missions
+})
+const visibleMissions=computed(()=>missionDirectory.value.filter((mission:any)=>{
  const ongoing=ongoingMissionStatuses.includes(mission.status)
  if(operationSection.value==='history')return !ongoing
  return ongoing||isRecentMissionEnd(mission.endedTurn,data.value.currentTurn)
@@ -448,9 +454,24 @@ async function details(m:any){
  reportsLoading.value=false
 }
 
-watch(()=>[props.cardTarget,data.value,operationSection.value,props.active],()=>{
+let loadingArchiveTarget:any=null
+async function loadArchiveTarget(target:{id:string;report?:boolean}){
+ const prefix='operations-m-'
+ if(!target.id.startsWith(prefix)||loadingArchiveTarget===target)return
+ const id=target.id.slice(prefix.length),gameId=props.game.id
+ if(missionDirectory.value.some((mission:any)=>mission.id===id))return
+ loadingArchiveTarget=target
+ try{
+  const mission=await $fetch<any>(base()+'/missions/'+encodeURIComponent(id))
+  if(props.game.id===gameId&&props.cardTarget===target&&props.active)focusedArchive.value={gameId,mission}
+ }catch{
+  if(props.game.id===gameId&&props.cardTarget===target){error.value='Não foi possível localizar a missão. Tente abrir novamente pelo histórico do operador.';emit('card-opened',target)}
+ }finally{if(loadingArchiveTarget===target)loadingArchiveTarget=null}
+}
+watch(()=>[props.cardTarget,data.value,focusedArchive.value,operationSection.value,props.active],()=>{
  const target=props.cardTarget
  if(!target||!props.active)return
+ void loadArchiveTarget(target)
  requestAnimationFrame(()=>{
   if(props.cardTarget!==target||!props.active)return
   const card=document.getElementById(target.id)
@@ -463,7 +484,7 @@ watch(()=>[props.cardTarget,data.value,operationSection.value,props.active],()=>
   card.focus({preventScroll:true})
   scrollCampaignElement(card)
   if(target.report){
-   const mission=data.value.missions.find((item:any)=>'operations-m-'+item.id===target.id)
+   const mission=missionDirectory.value.find((item:any)=>'operations-m-'+item.id===target.id)
    if(mission)details(mission)
   }
   emit('card-opened',target)
@@ -471,7 +492,7 @@ watch(()=>[props.cardTarget,data.value,operationSection.value,props.active],()=>
 },{flush:'post'})
 
 watch(operationSection,()=>{selectedMission.value=null;withdrawal.value=null;briefingPages.value.clear()})
-watch(()=>props.game.id,()=>{if(props.mode==='contracts'){launchContract.value='';closePreparation();closeDossier()}})
+watch(()=>props.game.id,()=>{focusedArchive.value=null;if(props.mode==='contracts'){launchContract.value='';closePreparation();closeDossier()}})
 watch(()=>[props.game.id,props.game.stateVersion],async()=>{if(preview.value?.stateVersion!==props.game.stateVersion)preview.value=null;selectedMission.value=null;await refresh()})
 watch(()=>[props.active,props.agendaContractId],()=>closeDossier())
 onMounted(async()=>{emit('processing',!!pending.value);await refresh()})

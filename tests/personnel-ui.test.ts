@@ -34,3 +34,33 @@ it('UI pessoal: ordem de missão aparece em todos os operadores selecionados',()
  expect(context.scheduled('c')).toEqual([rest])
  expect(context.scheduled('d')).toEqual([])
 })
+
+it('UI pessoal: trocar de ficha ou aba descarta respostas antigas e pagina sem duplicar',async()=>{
+ const source=readFileSync('apps/web/components/PersonnelPanel.vue','utf8').split('<script setup lang="ts">')[1].split('</script>')[0].replace(/^import .*$/gm,'');
+ const store:Record<string,any>={},requests:{url:string;resolve:(value:any)=>void}[]=[];
+ const context:any={useNavigationNews:()=>({}),useActionFeedback:()=>({}),defineProps:()=>({game:{id:'g',stateVersion:0}}),defineEmits:()=>()=>{},
+  ref:(value:any)=>({value}),computed:(input:any)=>typeof input==='function'?{get value(){return input()}}:{get value(){return input.get()},set value(v){input.set(v)}},
+  useState:(key:string,init:any)=>store[key]??(store[key]={value:init()}),watch:()=>{},onMounted:()=>{},nextTick:()=>{},
+  $fetch:(url:string)=>new Promise(resolve=>requests.push({url,resolve}))};
+ runInNewContext(ts.transpileModule(source+';globalThis.harness={showOperatorHistory,selectHistoryTab,loadHistoryPage,closeOperatorHistory,history,historyStatus,historyHasMore};',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,context);
+ const h=context.harness;
+ const a=h.showOperatorHistory('a');
+ h.selectHistoryTab('familiarity');
+ const b=h.showOperatorHistory('b');
+ expect(requests.map(r=>r.url)).toEqual([
+  '/api/v1/games/g/operators/a/participations?limit=20&offset=0',
+  '/api/v1/games/g/operators/a/familiarity?limit=20&offset=0',
+  '/api/v1/games/g/operators/b/participations?limit=20&offset=0',
+ ]);
+ const first=Array.from({length:20},(_,i)=>({missionId:'m'+i}));
+ requests[2].resolve(first);await b;
+ requests[0].resolve([{missionId:'old'}]);await a;
+ requests[1].resolve([{operatorId:'stale'}]);await Promise.resolve();
+ expect(h.history.value).toEqual(first);expect(h.historyHasMore.value).toBe(true);
+ const more=h.loadHistoryPage();expect(requests[3].url).toContain('offset=20');
+ requests[3].resolve([{missionId:'m20'}]);await more;
+ expect(h.history.value).toEqual([...first,{missionId:'m20'}]);expect(h.historyHasMore.value).toBe(false);
+ h.selectHistoryTab('history');h.closeOperatorHistory('b');
+ requests[4].resolve([{title:'late'}]);await Promise.resolve();
+ expect(h.history.value).toEqual([]);
+});

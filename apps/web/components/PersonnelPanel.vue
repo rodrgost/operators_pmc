@@ -6,7 +6,7 @@ const props=defineProps<{game:any;destination?:{section:string}|null}>()
 const dateAt=(turn:number|null|undefined,includeYear=false)=>formatCampaignTurn(props.game,turn,includeYear)
 const navigationNews=useNavigationNews()
 const missionContext=useState<any>('mission-preparation',()=>null)
-const emit=defineEmits(['changed','processing'])
+const emit=defineEmits(['changed','processing','open-mission'])
 const data=ref<any>({operators:[],candidates:[],familiarity:[]}),busy=ref(false),error=ref(''),notice=ref(''),selected=ref<any>(null),history=ref<any[]>([])
 const pendingStore=useState<Record<string,any>>('personnel-commands',()=>({}))
 const pending=computed({get:()=>pendingStore.value[props.game.id]??null,set:(value:any)=>{pendingStore.value={...pendingStore.value,[props.game.id]:value}}})
@@ -47,7 +47,19 @@ type OperatorView=RosterAction|'cancel'|'dismiss'|'reactivate'
 const operatorView=ref<OperatorView>('dismiss')
 const historyOperatorId=ref<string|null>(null)
 const historyStatus=ref<'loading'|'ready'|'error'>('ready')
+type HistoryTab='participations'|'familiarity'|'history'
+const historyTab=ref<HistoryTab>('participations')
+const historyTabs:{id:HistoryTab;label:string}[]=[{id:'participations',label:'Missões'},{id:'familiarity',label:'Entrosamento'},{id:'history',label:'Registros'}]
+const historyPageSize=20
+const historyHasMore=ref(false)
+const missionRoles:Record<string,string>={leader:'Líder',deputy:'Substituto',member:'Integrante'}
+const missionStatuses:Record<string,string>={active:'Em andamento',awaiting_decision:'Aguardando decisão',returning:'Em retorno',completed:'Concluída',failed:'Fracassada',withdrawn:'Retirada concluída'}
+const roleLabel=(role:string)=>missionRoles[role]??'Integrante'
+const statusLabel=(status:string)=>missionStatuses[status]??'Registrada'
+const historyEmpty=computed(()=>historyTab.value==='participations'?'Nenhuma participação em missão.':historyTab.value==='familiarity'?'Nenhum entrosamento registrado. Ele aumenta após missões conjuntas.':'Nenhum registro.')
+
 function availabilityLabel(operator:any){
+ if(operator.pendingMission&&!operator.currentMission)return 'Mobilização agendada'
  if(operator.employment)return states[operator.availability]||'Indisponível'
  return operator.lastEmployment?.status==='dismissed'?'Dispensado':'Vínculo encerrado'
 }
@@ -100,26 +112,40 @@ function closeOperatorHistory(operatorId:string){
  historyOperatorId.value=null
  void nextTick(()=>document.getElementById('personnel-history-open-'+operatorId)?.focus({preventScroll:true}))
 }
-async function showOperatorHistory(operatorId:string){
- if(historyOperatorId.value===operatorId)return
+async function loadHistoryPage(reset=false){
+ const operatorId=historyOperatorId.value
+ if(!operatorId)return
  const request=++historyRequest
- historyOperatorId.value=operatorId
- history.value=[]
+ const section=historyTab.value
+ if(reset){history.value=[];historyHasMore.value=false}
+ const offset=history.value.length
  historyStatus.value='loading'
- void nextTick(()=>{
-  if(historyOperatorId.value===operatorId){
-   document.getElementById('personnel-history-back-'+operatorId)?.focus({preventScroll:true})
-  }
- })
  try{
-  const entries=await $fetch<any[]>(base()+'/operators/'+operatorId+'/history')
+  const entries=await $fetch<any[]>(base()+'/operators/'+encodeURIComponent(operatorId)+'/'+section+'?limit='+historyPageSize+'&offset='+offset)
   if(request===historyRequest){
-   history.value=entries
+   history.value=[...history.value,...entries]
+   historyHasMore.value=entries.length===historyPageSize
    historyStatus.value='ready'
   }
  }catch{
   if(request===historyRequest)historyStatus.value='error'
  }
+}
+function selectHistoryTab(tab:HistoryTab){
+ if(historyTab.value===tab)return
+ historyTab.value=tab
+ void loadHistoryPage(true)
+}
+async function showOperatorHistory(operatorId:string){
+ if(historyOperatorId.value===operatorId)return
+ historyOperatorId.value=operatorId
+ historyTab.value='participations'
+ void nextTick(()=>{
+  if(historyOperatorId.value===operatorId){
+   document.getElementById('personnel-history-back-'+operatorId)?.focus({preventScroll:true})
+  }
+ })
+ await loadHistoryPage(true)
 }
 let dossierSwipe:{operatorId:string;pointerId:number;x:number;y:number;historyOpen:boolean}|null=null
 function startDossierSwipe(event:PointerEvent,operatorId:string){
@@ -221,12 +247,20 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
        <OperatorCardIdentity :person="o" :specialty="specs[o.specialization]" show-xp />
       </div>
       <div class="roster-state">
-       <StateBadge :status="o.availability" :label="availabilityLabel(o)" />
-       <span v-if="currentOperatorActivity(o)">
+       <StateBadge :status="o.pendingMission&&!o.currentMission?'planned':o.availability" :label="availabilityLabel(o)" />
+       <span v-if="currentOperatorActivity(o)&&!o.currentMission">
         <span class="sr-only">Atividade atual: </span>{{currentOperatorActivity(o)}}
        </span>
        <span v-if="o.shakenTurns>0">Abalado</span>
+       <span v-if="o.employment&&o.missionAvailable&&o.availability!=='available'&&!o.pendingMission">Apto para mobilização</span>
+       <span v-if="o.employment&&o.availability==='available'&&!o.missionAvailable&&!o.pendingMission">Não apto para mobilização</span>
       </div>
+      <div v-if="o.currentMission||o.pendingMission" class="dossier-mission">
+       <span><template v-if="o.currentMission">{{statusLabel(o.currentMission.status)}} · </template>{{roleLabel(o.currentMission?.currentRole??o.pendingMission?.role)}}</span>
+       <strong>{{o.currentMission?.title??o.pendingMission?.title}}</strong>
+       <button v-if="o.currentMission" type="button" class="secondary" :disabled="locked" @click="emit('open-mission',o.currentMission)">Ver missão</button>
+      </div>
+      <p v-else-if="o.reservation&&o.reservation.kind!=='mission'" class="reservation-detail">Reservado até {{dateAt(o.reservation.end_turn,true)}}</p>
       <dl class="dossier-fields" aria-label="Condição atual">
        <div><dt>Saúde</dt><dd>{{o.health}}/100<span v-if="o.injurySeverity"> · {{o.injurySeverity==='serious'?'Ferimento grave':'Ferimento leve'}}</span></dd></div>
        <div><dt>Fadiga</dt><dd>{{o.fatigue}}/100</dd></div>
@@ -256,14 +290,39 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
          <button :id="'personnel-history-back-'+o.id" type="button" class="secondary" @click="closeOperatorHistory(o.id)">Voltar à ficha</button>
         </div>
        </header>
-       <div v-if="historyOperatorId===o.id" class="dossier-history-scroll" tabindex="0" aria-label="Registros do histórico">
-        <p v-if="historyStatus==='loading'" role="status">Carregando histórico…</p>
-        <p v-else-if="historyStatus==='error'" role="alert">Não foi possível carregar o histórico.</p>
-        <p v-else-if="!history.length">Nenhum registro.</p>
-        <ol v-else class="dossier-history">
+       <nav v-if="historyOperatorId===o.id" class="dossier-history-tabs" aria-label="Histórico do operador">
+       <button v-for="item in historyTabs" :key="item.id" type="button" :aria-pressed="historyTab===item.id" :class="historyTab===item.id?'primary':'secondary'" @click="selectHistoryTab(item.id)">{{item.label}}</button>
+      </nav>
+      <div v-if="historyOperatorId===o.id" class="dossier-history-scroll" tabindex="0" :aria-label="historyTabs.find(item=>item.id===historyTab)?.label">
+       <p v-if="historyStatus==='ready'&&!history.length">{{historyEmpty}}</p>
+       <ol v-if="history.length" class="dossier-history">
+        <template v-if="historyTab==='participations'">
+         <li v-for="mission in history" :key="mission.missionId">
+          <span>{{dateAt(mission.startedTurn,true)}}<template v-if="mission.endedTurn!=null"> – {{dateAt(mission.endedTurn,true)}}</template></span>
+          <strong>{{mission.title}}</strong>
+          <span>{{statusLabel(mission.status)}} · {{roleLabel(mission.initialRole)}}<template v-if="mission.initialRole!=='leader'&&mission.currentRole==='leader'"> → Líder</template></span>
+          <details v-if="mission.companions.length" class="history-companions">
+           <summary>{{mission.companions.length}} {{mission.companions.length===1?'companheiro':'companheiros'}}</summary>
+           <ul><li v-for="companion in mission.companions" :key="companion.operatorId">{{companion.name}} · {{roleLabel(companion.role)}}</li></ul>
+          </details>
+          <button type="button" class="secondary" :disabled="locked" @click="emit('open-mission',mission)">{{mission.endedTurn==null?'Ver missão':'Ver relatório'}}</button>
+         </li>
+        </template>
+        <template v-else-if="historyTab==='familiarity'">
+         <li v-for="partner in history" :key="partner.operatorId">
+          <div class="familiarity-line"><strong>{{partner.name}}</strong><strong>{{partner.score}}/100</strong></div>
+          <meter min="0" max="100" :value="partner.score" :aria-label="'Entrosamento com '+partner.name">{{partner.score}}/100</meter>
+          <span>{{partner.jointMissions}} {{partner.jointMissions===1?'missão conjunta encerrada':'missões conjuntas encerradas'}}<template v-if="partner.lastMissionTurn!=null"> · Última: {{dateAt(partner.lastMissionTurn,true)}}</template></span>
+         </li>
+        </template>
+        <template v-else>
          <li v-for="(event,i) in history" :key="i"><span>{{dateAt(event.turn,true)}}</span><strong>{{event.title}}</strong></li>
-        </ol>
-       </div>
+        </template>
+       </ol>
+       <p v-if="historyStatus==='loading'" role="status">Carregando…</p>
+       <div v-else-if="historyStatus==='error'" role="alert"><p>Não foi possível carregar os registros.</p><button type="button" class="secondary" @click="loadHistoryPage()">Tentar novamente</button></div>
+       <button v-else-if="historyHasMore" type="button" class="secondary" @click="loadHistoryPage()">Carregar mais</button>
+      </div>
       </section>
      </div>
     </article>
@@ -443,6 +502,20 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 @media(prefers-reduced-motion:reduce){
  .dossier-front,.dossier-back,.is-history-open .dossier-front,.is-history-open .dossier-back{transition:none}
 }
+.dossier-mission{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px var(--space-2);border-block:1px solid var(--dossier-rule);padding-block:var(--space-2)}
+.dossier-mission>span,.reservation-detail{font-size:var(--text-caption);color:var(--dossier-muted)}
+.dossier-mission>span,.dossier-mission>strong{grid-column:1;overflow-wrap:anywhere}
+.dossier-mission>button{grid-column:2;grid-row:1/3}
+.dossier-actions .secondary,.dossier-mission .secondary,.dossier-history-page .secondary{background:#e9dcbf;border-color:#9a8567;color:#34291c}
+.dossier-history-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.dossier-history-tabs button{min-height:44px;padding:6px 2px;font-size:var(--text-caption)}
+.dossier-history-tabs .primary{background:#3d4d31;border-color:#3d4d31;color:#fff8e9}
+.familiarity-line{display:flex;justify-content:space-between;gap:var(--space-2)}
+.familiarity-line strong:last-child{white-space:nowrap;font-variant-numeric:tabular-nums}
+.dossier-history meter{width:100%;height:12px;accent-color:#3d4d31}
+.dossier-history .history-companions ul{list-style:none;margin:0;padding-left:var(--space-2)}
+.dossier-history .history-companions li{border:0;font-size:var(--text-caption);padding-block:2px}
+.dossier-history .secondary{justify-self:start;min-height:40px;margin-top:4px}
 .dossier-history{list-style:none;margin:0;padding:0;border-top:1px solid var(--dossier-rule)}
 .dossier-history li{display:grid;color:inherit;overflow-wrap:anywhere;border-bottom:1px solid var(--dossier-rule);padding:var(--space-1) 0}
 </style>
