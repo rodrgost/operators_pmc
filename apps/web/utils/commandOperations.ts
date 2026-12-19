@@ -10,7 +10,7 @@ type Mission = {
  crew?:{operatorId?:string;name:string;role:string}[]
 }
 type Decision = {id:string; missionId:string; status:string; expiresTurn:number; title:string}
-type Order = {kind:string; target:string; command?:{memberIds?:string[];reinforcementIds?:string[];leaderId?:string}}
+type Order = {kind:string; target:string; command?:{memberIds?:string[];leaderId?:string}}
 
 export type CommandOperation = {
  id:string; contractId?:string; title:string; type:string; region?:string; regionId?:string|null; formation?:string;
@@ -66,7 +66,7 @@ export function commandOperations(
   if(cancellations.has(contract.id)||(!launch&&contract.status!=='accepted'))continue
   preparations.push({
    id:contract.id,contractId:contract.id,title:contract.title,type:contract.type,region:contract.regionName,regionId:contract.regionId,
-   formation:formationLabel(new Set([...(launch?.command?.memberIds??[]),...(launch?.command?.reinforcementIds??[])]).size,operatorNames.get(launch?.command?.leaderId??'')),
+   formation:formationLabel(new Set([...(launch?.command?.memberIds??[])]).size,operatorNames.get(launch?.command?.leaderId??'')),
    status:launch?'Mobilização agendada':'Aguardando preparação',tone:'preparation',
    timing:contract.mobilizationDueTurn==null?undefined:{label:'Mobilizar em',turn:contract.mobilizationDueTurn},
   })

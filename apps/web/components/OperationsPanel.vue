@@ -202,7 +202,7 @@ const familiarity=computed(()=>Math.round(formationFamiliarity({familiarity:peop
 const fitWeights=computed(()=>missionFitWeights(selectedContract.value?.type))
 const specialtyNames:Record<string,string>={assault:'Combatente',sniper:'Atirador de precisão',explosives:'Especialista em explosivos',drone:'Operador de drone',medic:'Médico'}
 const formationAttributeNames:Record<string,string>={combat:'Combate',stealth:'Furtividade',technical:'Técnica',perception:'Percepção',endurance:'Resistência',leadership:'Liderança'}
-const pendingOperatorIds=computed(()=>new Set<string>((data.value.pendingOrders??[]).filter((order:any)=>order.kind==='start').flatMap((order:any)=>[...(order.command?.memberIds??[]),...(order.command?.reinforcementIds??[])])))
+const pendingOperatorIds=computed(()=>new Set<string>((data.value.pendingOrders??[]).filter((order:any)=>order.kind==='start').flatMap((order:any)=>[...(order.command?.memberIds??[])])))
 function canSelectOperator(operator:any){return missionOperatorEligible(operator)&&!pendingOperatorIds.value.has(operator.id)}
 const formationOptions=computed(()=>people.value.operators.filter((o:any)=>o.employment).map((o:any)=>({...o,fit:missionFitScore(fitWeights.value,o.attributes)})).sort((a:any,b:any)=>Number(canSelectOperator(b))-Number(canSelectOperator(a))||b.fit-a.fit||a.name.localeCompare(b.name,'pt-BR')))
 function syncLeadership(){

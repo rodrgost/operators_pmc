@@ -103,16 +103,15 @@ it('pessoal: falta de caixa cria dívida sem débito fictício; quitação poste
   expect((await s.call(s.path+'/finances/ledger')).data.reduce((n:number,e:any)=>n+e.amountCents,0)).toBe(0);
  }finally{s.db.close()}
 });
-it('pessoal: equipe e substituto sem treinamento automático',async()=>{
+it('pessoal: disponibilidade individual e entrosamento sem treino automático',async()=>{
  const s=await campaign();try{
   await hire(s,0,4,'h1');await hire(s,0,4,'h2');let p=await view(s);const ids=p.operators.map((o:any)=>o.id);
-  const cmd={requestId:'squad',expectedVersion:p.stateVersion,name:'Equipe Alfa',memberIds:ids,leaderId:ids[0],deputyId:ids[1]};
-  expect((await s.call(s.path+'/squads',cmd)).status).toBe(201);p=await view(s);const squad=p.squads[0];expect(squad.ready).toBe(true);
-  expect((await s.call(s.path+'/squads/'+squad.id+'/training',{requestId:'training',expectedVersion:p.stateVersion})).data.code).toBe('TRAINING_REMOVED');
-  await advance(s,4);p=await view(s);expect(p.squads[0].familiarity).toBe(0);
+  expect(p).not.toHaveProperty('squads');
+  await advance(s,4);p=await view(s);expect(p.familiarity).toEqual([]);
   expect(p.operators.every((o:any)=>o.availability==='available')).toBe(true);
   s.db.prepare('UPDATE online_operators SET health=20 WHERE game_id=? AND id=?').run(s.g.id,ids[0]);
-  expect((await view(s)).squads[0].effectiveLeaderId).toBe(ids[1]);
+  expect((await view(s)).operators.find((o:any)=>o.id===ids[0]).missionAvailable).toBe(false);
+  expect((await view(s)).operators.find((o:any)=>o.id===ids[1]).missionAvailable).toBe(true);
  }finally{s.db.close()}
 });
 it('pessoal: candidaturas concorrentes não duplicam operador e ação não reutiliza ID de turno',async()=>{
@@ -148,19 +147,7 @@ it('pessoal: oferta expirada, dinheiro e capacidade são validados antes de cont
   expect((await hire(s,0,4,'overflow')).data.code).toBe('CAPACITY');
  }finally{s.db.close()}
 });
-it('pessoal: mudanças de equipe preservam histórico e impedem vínculos duplicados',async()=>{
- const s=await campaign();try{
-  await hire(s,0,4,'a');await hire(s,0,4,'b');let p=await view(s);const ids=p.operators.map((o:any)=>o.id);
-  const cmd={requestId:'team',expectedVersion:p.stateVersion,name:'Alfa',memberIds:ids,leaderId:ids[0],deputyId:ids[1]};
-  const created=await s.call(s.path+'/squads',cmd);expect(created.status).toBe(201);p=await view(s);
-  expect((await s.call(s.path+'/squads',{...cmd,requestId:'duplicate',expectedVersion:p.stateVersion,name:'Beta'})).data.code).toBe('ALREADY_ASSIGNED');
-  expect((await s.call(s.path+'/squads/'+created.data.squadId,{...cmd,requestId:'remove',expectedVersion:p.stateVersion,memberIds:[ids[1]],leaderId:ids[1],deputyId:null})).status).toBe(200);
-  p=await view(s);expect(p.squads[0].ready).toBe(false);
-  expect((s.db.prepare('SELECT count(*) AS n FROM online_squad_members WHERE left_turn IS NOT NULL').get() as any).n).toBe(1);
-  expect((await s.call(s.path+'/squads/'+created.data.squadId,{...cmd,requestId:'rejoin',expectedVersion:p.stateVersion})).status).toBe(200);
-  expect((s.db.prepare('SELECT count(*) AS n FROM online_squad_members').get() as any).n).toBe(3);
- }finally{s.db.close()}
-});
+
 it('pessoal: reserva de missão bloqueia atividades e índice impede agenda dupla',async()=>{
  const s=await campaign();try{
   await hire(s);const p=await view(s),id=p.operators[0].id;
@@ -194,19 +181,7 @@ it('pessoal: falha no fechamento salarial faz rollback e retomada paga uma únic
  }finally{s.db.close()}
 });
 
-it('pessoal: rotas de membros mantêm histórico e retry idempotente',async()=>{
- const s=await campaign();try{
-  await hire(s);let p=await view(s);const operatorId=p.operators[0].id;
-  const team=(await s.call(s.path+'/squads',{requestId:'empty-team',expectedVersion:p.stateVersion,name:'Equipe vazia'})).data;
-  p=await view(s);const add={requestId:'add-member',expectedVersion:p.stateVersion,operatorId};
-  expect((await s.call(s.path+'/squads/'+team.squadId+'/members',add)).status).toBe(200);
-  expect((await s.call(s.path+'/squads/'+team.squadId+'/members',add)).status).toBe(200);
-  p=await view(s);const remove={requestId:'remove-member',expectedVersion:p.stateVersion};
-  expect((await s.call(s.path+'/squads/'+team.squadId+'/members/'+operatorId,remove,'owner','DELETE')).status).toBe(200);
-  const history=(await s.call(s.path+'/squads/'+team.squadId+'/history')).data;
-  expect(history).toHaveLength(1);expect(history[0].leftTurn).toBe(0);
- }finally{s.db.close()}
-});
+
 
 it('recrutamento: cinco especializações e renovação no primeiro dia do mês',async()=>{
  const s=await campaign();try{

@@ -1,7 +1,7 @@
 import {vehicleType} from '../packages/engine/garage.ts';
 import {analysisJobId} from '../packages/engine/intelligence.ts';
 import {ApiError,getGame,mutate,projection,type Database,type Campaign,type Statement} from './persistence.ts';
-import {readPersonnel,personnelAction,ensurePersonnel,hireSchema,renewSchema,activitySchema,commandSchema,memberSchema,squadSchema} from './personnel.ts';
+import {readPersonnel,personnelAction,ensurePersonnel,hireSchema,renewSchema,activitySchema,commandSchema} from './personnel.ts';
 import {readLogistics,logisticsAction,ensureLogistics,purchaseSchema,vehiclePurchaseSchema} from './logistics.ts';
 import {readOperations,operationAction,ensureOperations,startSchema,decisionSchema} from './operations.ts';
 import {readIntelligence,analysisAction,ensureIntelligence,analysisSchema,normalizeAnalysis} from './intelligence.ts';
@@ -23,7 +23,6 @@ export function orderRoute(path:string[],method:string){
  else if(method==='POST'&&area==='intelligence'&&target==='analyses'){scope='intelligence';kind='analysis';schema=analysisSchema;}
  else if(method==='POST'&&area==='recruitment'&&target==='hire'){scope='personnel';kind='hire';schema=hireSchema;}
  else if(area==='operators'&&method==='POST'){scope='personnel';id=target;if(action==='renew-contract'){kind='renew';schema=renewSchema;}else if(action==='activities'){kind=sub==='cancel'?'activity_cancel':'activity';schema=sub==='cancel'?commandSchema:activitySchema;}}
- else if(area==='squads'&&action==='training'&&method==='POST'){scope='personnel';id=target;kind='squad_training';schema=commandSchema;}
  else if(area==='contracts'&&method==='POST'&&['accept','cancel','start'].includes(action)){scope='operations';kind=action;id=target;schema=action==='start'?startSchema:commandSchema;}
  else if(area==='missions'&&method==='POST'&&action==='withdraw'){scope='operations';kind='withdraw';id=target;schema=commandSchema;}
  else if(area==='decisions'&&method==='POST'&&action==='resolve'){scope='operations';kind='decision';id=target;schema=decisionSchema;}
@@ -78,7 +77,7 @@ export async function applyOrder(context:any,order:Order,digest:Digest,replaying
  return analysisAction(db,g.id,g.owner,command,digest,replayingOrder?order.costCents:undefined);
 }
 export async function prepareOrders(db:Database,g:Campaign,digest:Digest,pending?:Order[]){const list=pending??await orders(db,g.id),context=await planContext(db,g);for(const order of list){try{await applyOrder(context,order,digest,true);order.dueTurn=dueTurn(order,context);order.previewText=preview(order,context);}catch(e){if(e instanceof ApiError)throw new ApiError(422,'PENDING_ORDER_INVALID',order.title+': '+e.message);throw e;}}return {context,list};}
-function label(order:Order,context:any){const names:any={hire:'Contratar operador',renew:'Renovar vínculo',squad_create:'Criar equipe',squad_update:'Editar equipe',squad_member_add:'Adicionar integrante',squad_member_remove:'Remover integrante',activity:'Iniciar atividade',activity_cancel:'Interromper atividade',squad_training:'Treinar equipe',purchase:'Comprar kits',upgrade:'Melhorar módulo',maintenance:'Reparar kit',resupply:'Repor suprimentos',refurbish:'Reparar e repor kit',accept:'Aceitar contrato',cancel:'Cancelar contrato',start:'Iniciar missão',withdraw:'Retirar equipe',decision:'Responder decisão'};
+function label(order:Order,context:any){const names:any={hire:'Contratar operador',renew:'Renovar vínculo',activity:'Iniciar atividade',activity_cancel:'Interromper atividade',purchase:'Comprar kits',upgrade:'Melhorar módulo',maintenance:'Reparar kit',resupply:'Repor suprimentos',refurbish:'Reparar e repor kit',accept:'Aceitar contrato',cancel:'Cancelar contrato',start:'Iniciar missão',withdraw:'Retirar equipe',decision:'Responder decisão'};
  if(order.kind==='purchase')return `Comprar ${order.command.quantity} ${order.command.quantity===1?'kit':'kits'} ${catalog.find(c=>c.id===order.command.catalogId)?.name??''}`;
  if(order.kind==='equipment_sale'){const kit=context.l?.equipment.find((k:any)=>k.id===order.target);return 'Vender '+(catalog.find(c=>c.id===kit?.catalog_id)?.name??'kit');}
  if(order.kind==='vehicle_sale'){const vehicle=context.l?.vehicles.find((v:any)=>v.id===order.target);return 'Vender '+(vehicleType(vehicle?.catalog_id)?.name??'veículo');}
@@ -89,7 +88,6 @@ function label(order:Order,context:any){const names:any={hire:'Contratar operado
  }
  if(order.kind==='upgrade')return 'Melhorar '+(logisticsConfig.modules.find(m=>m.id===order.target)?.name??order.target);
  if(order.kind==='hire'){const c=context.p?.candidates.find((c:any)=>c.id===order.command.candidateId);return 'Contratar '+(c?JSON.parse(c.profile_json).name:'operador');}
- if(['squad_create','squad_update'].includes(order.kind))return names[order.kind]+' · '+order.command.name;
  if(order.kind==='activity')return ({rest:'Descanso',training:'Treinamento',recovery:'Tratamento'} as any)[order.command.type]+' · '+(context.p?.operators.find((o:any)=>o.id===order.target)?JSON.parse(context.p.operators.find((o:any)=>o.id===order.target).profile_json).name:'operador');
  return names[order.kind]??order.kind;
 }
@@ -106,7 +104,7 @@ export async function enqueue(db:Database,id:string,owner:string,route:any,comma
   throw new ApiError(422,'INVALID_TOPIC','Assunto não se aplica a este alvo.');
  const analysis=route.kind==='analysis'?normalizeAnalysis(command):command;
  const duplicate=pending.some(o=>o.kind===route.kind&&o.target===route.target&&(route.kind==='hire'?o.command.candidateId===command.candidateId:route.kind==='analysis'?o.command.targetType===command.targetType&&o.command.targetId===command.targetId&&(analysis.operational?!!o.command.operational:o.command.topic===analysis.topic):true));
- if(!['purchase','vehicle_purchase','squad_create'].includes(route.kind)&&duplicate)throw new ApiError(422,'ORDER_ALREADY_PENDING','Esta ação já está agendada. Remova a ordem existente para alterá-la.');
+ if(!['purchase','vehicle_purchase'].includes(route.kind)&&duplicate)throw new ApiError(422,'ORDER_ALREADY_PENDING','Esta ação já está agendada. Remova a ordem existente para alterá-la.');
  if(pending.length>=20)throw new ApiError(422,'ORDER_LIMIT','O plano comporta até 20 ordens. Confirme ou remova uma ordem para liberar espaço.');
  const {context}=await prepareOrders(db,g,digest,pending);const order:Order={id:command.requestId,scope:route.scope,kind:route.kind,target:route.target,command:analysis,title:'',costCents:0};if(order.kind==='analysis'){
   const contract=command.targetType==='contract'?await db.prepare('SELECT title FROM online_contracts WHERE game_id=? AND id=?').bind(id,command.targetId).first():null;

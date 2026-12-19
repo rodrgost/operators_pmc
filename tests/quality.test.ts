@@ -37,7 +37,7 @@ it('comando: totais mensais, agenda e alertas de dívida vêm do estado real aut
 it('avanço: resumo recupera intervalo e exclui compras posteriores no mesmo turno',async()=>{const s=await fixture();try{await s.call(s.path+'/logistics');await s.action('/advance','week',{turns:28,stopOnImportant:false});const before=(await s.call(s.path+'/advances/week/summary')).data;expect(before).toMatchObject({startTurn:0,endTurn:28,processedTurns:28,expensesCents:50000,cashMovementCents:-50000});await s.action('/equipment/purchases','buy-after',{catalogId:'combat-1',quantity:1});expect((await s.call(s.path+'/advances/week/summary')).data).toEqual(before);expect((await s.call(s.path+'/command-center')).data.latestAdvance).toEqual(before);expect((await s.call(s.path+'/advances/week/summary',undefined,'intruder')).status).toBe(404);}finally{s.db.close()}});
 async function campaign(chunk:number){const s=await fixture();let sequence=0;const decisions=new Set<string>();
  try{await s.call(s.path+'/logistics');await s.call(s.path+'/intelligence');for(let n=0;n<3;n++){const p=(await s.call(s.path+'/personnel')).data;expect((await s.action('/recruitment/hire','hire-'+n,{candidateId:p.candidates[0].id,weeks:4})).status).toBe(201)}
- let p=(await s.call(s.path+'/personnel')).data;const ids=p.operators.map((o:any)=>o.id);const squad=(await s.action('/squads','squad',{name:'Alfa',memberIds:ids.slice(0,2),leaderId:ids[0],deputyId:ids[1]})).data.squadId;
+ let p=(await s.call(s.path+'/personnel')).data;const ids=p.operators.map((o:any)=>o.id);
  for(const category of ['combat','drone','communication'])expect((await s.action('/equipment/purchases','buy-'+category,{catalogId:category+'-1',quantity:1})).status).toBe(201);
  for(const type of ['operations','infirmary','depot','administration'])expect((await s.action('/headquarters/modules/'+type+'/upgrade','upgrade-'+type)).status).toBe(200);
  async function invariant(){const g=await s.state(),ledger=(await s.call(s.path+'/finances/ledger')).data;expect(ledger.reduce((n:number,e:any)=>n+e.amountCents,0)).toBe(g.cashCents);expect(s.db.prepare('PRAGMA foreign_key_check').all()).toHaveLength(0);expect((s.db.prepare('SELECT count(*) n FROM online_equipment WHERE condition<0 OR condition>100 OR supplies<0 OR supplies>100').get() as any).n).toBe(0);expect((s.db.prepare('SELECT count(*) n FROM (SELECT region_id,sum(score) total FROM online_world_influences GROUP BY region_id HAVING total!=100)').get() as any).n).toBe(0);}
@@ -84,7 +84,7 @@ async function campaign(chunk:number){const s=await fixture();let sequence=0;con
    expect((await s.action('/contracts/'+c.id+'/accept','accept-'+week)).status).toBe(200);
    const selected=c.requiredEquipment.map((category:string)=>kits.find((k:any)=>k.category===category).id);
    if(selected.length===0){const optional=kits.find((k:any)=>k.category==='communication');if(optional)selected.push(optional.id);}
-   const start=await s.action('/contracts/'+c.id+'/start','mission-'+week,{squadId:squad,memberIds:ids.slice(0,2),reinforcementIds:[],leaderId:ids[0],deputyId:ids[1],equipmentIds:selected,vehicleId});
+   const start=await s.action('/contracts/'+c.id+'/start','mission-'+week,{memberIds:ids.slice(0,2),leaderId:ids[0],deputyId:ids[1],equipmentIds:selected,vehicleId});
    expect(start.status).toBe(201);
   }
   await drive((week+1)*28);

@@ -42,7 +42,7 @@ const states:any={available:'Disponível',training:'Em treinamento',rest:'Descan
 const base=()=>'/api/v1/games/'+props.game.id
 const locked=computed(()=>busy.value||!!pending.value)
 const visibleOperators=computed(()=>rosterList(data.value.operators,specialty.value,search.value))
-const scheduled=(target:string)=>(data.value.pendingOrders??[]).filter((o:any)=>o.target===target||(o.kind==='start'&&[...(o.command?.memberIds??[]),...(o.command?.reinforcementIds??[])].includes(target)))
+const scheduled=(target:string)=>(data.value.pendingOrders??[]).filter((o:any)=>o.target===target||(o.kind==='start'&&[...(o.command?.memberIds??[])].includes(target)))
 type OperatorView=RosterAction|'cancel'|'dismiss'|'reactivate'
 const operatorView=ref<OperatorView>('dismiss')
 const historyOperatorId=ref<string|null>(null)

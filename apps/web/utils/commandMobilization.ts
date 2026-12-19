@@ -11,7 +11,7 @@ function add(counts:Map<string,number>,label:string){counts.set(label,(counts.ge
 // Eligibility comes from the same server projections used in mission preparation.
 export function commandMobilization(people:any,logistics:any,missions:any[]=[],orders:any[]=[]):MobilizationRow[]{
  const starts=orders.filter(o=>o.kind==='start')
- const reservedPeople=new Set(starts.flatMap(o=>[...(o.command?.memberIds??[]),...(o.command?.reinforcementIds??[])]))
+ const reservedPeople=new Set(starts.flatMap(o=>[...(o.command?.memberIds??[])]))
  const reservedKits=new Set(starts.flatMap(o=>o.command?.equipmentIds??[]))
  const reservedVehicles=new Set(starts.map(o=>o.command?.vehicleId).filter(Boolean))
  const row=(id:string,title:string,icon:string,tab:string,section:string,clearLabel='sem restrições'):MobilizationRow=>({id,title,icon,tab,section,total:0,clear:0,caution:0,blocked:0,occupied:0,reserved:0,reasons:[],clearLabel})

@@ -19,8 +19,8 @@ const specializationAttributes={
  medic:['technical','perception'],
 } satisfies Record<(typeof specializations)[number],readonly [Attribute,Attribute]>;
 export type Digest=(value:unknown)=>Promise<string>;
-export interface Personnel {operators:any[];contracts:any[];candidates:any[];squads:any[];members:any[];familiarity:any[];reservations:any[]}
-export const emptyPersonnel=():Personnel=>({operators:[],contracts:[],candidates:[],squads:[],members:[],familiarity:[],reservations:[]});
+export interface Personnel {operators:any[];contracts:any[];candidates:any[];familiarity:any[];reservations:any[]}
+export const emptyPersonnel=():Personnel=>({operators:[],contracts:[],candidates:[],familiarity:[],reservations:[]});
 const clamp=(n:number)=>Math.max(0,Math.min(100,n));
 export function uniqueCandidateNames(candidates:any[],operators:any[]=[]){
  const used=new Set<string>(operators.map(o=>JSON.parse(o.profile_json).name));
@@ -131,14 +131,6 @@ export function gainFamiliarity(p:Personnel,ids:readonly string[],gain:number){
   if(!pair){pair={operator_low:low,operator_high:high,score:0};p.familiarity.push(pair);}
   pair.score=clamp(pair.score+gain);
  }
-}
-export function squadProjection(p:Personnel,s:any,turn:number,activities:any[]=[]){
- const ids=p.members.filter(m=>m.squad_id===s.id).map(m=>m.operator_id).sort();
- const apt=(id:string)=>ids.includes(id)&&p.operators.some(o=>o.id===id&&availability(p,o,turn)==='available');
- const leader=apt(s.leader_id)?s.leader_id:apt(s.deputy_id)?s.deputy_id:null;
- const missionApt=(id:string)=>ids.includes(id)&&p.operators.some(o=>o.id===id&&missionEligible(p,o,turn,activities));
- const missionLeader=missionApt(s.leader_id)?s.leader_id:missionApt(s.deputy_id)?s.deputy_id:null;
- return {id:s.id,name:s.name,specialization:s.specialization,leaderId:s.leader_id,deputyId:s.deputy_id,effectiveLeaderId:leader,memberIds:ids,directives:JSON.parse(s.directives_json),familiarity:Math.round(formationFamiliarity(p,ids)),missionReady:ids.length>=balance.squadMin&&!!missionLeader&&ids.every(missionApt),missionLeaderId:missionLeader,ready:ids.length>=balance.squadMin&&!!leader&&ids.every(apt)};
 }
 export function canonical(p:Personnel){return Object.fromEntries(Object.entries(p).map(([key,rows])=>[key,[...rows].sort((a:any,b:any)=>JSON.stringify(a).localeCompare(JSON.stringify(b),'en'))]));}
 export async function personnelTurn(original:Personnel,turn:number,cash:number,seed:string,reputation:number,digest:Digest,managedIds:string[]=[],routine=baseRoutine(original,turn),startDate:string=rules.startDate,dailyFromTurn=0,restRate=restFatiguePerTurn){

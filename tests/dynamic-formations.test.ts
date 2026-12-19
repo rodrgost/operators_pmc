@@ -33,7 +33,7 @@ for(const queued of [false,true])it('formação sem equipe permanente: planejame
   for(let i=0;i<3;i++)expect((await action('/recruitment/hire','hire-'+i,{candidateId:personnel.candidates[i].id})).status).toBeLessThan(300);
   if(queued)expect((await action('/advance','hire-turn',{turns:1,stopOnImportant:false})).data.status).toBe('completed');
   const people=(await s.call(path+'/personnel')).data;
-  expect(people.operators).toHaveLength(3);expect(people.squads).toEqual([]);
+  expect(people.operators).toHaveLength(3);expect(people).not.toHaveProperty('squads');
   await s.call(path+'/logistics');
   s.db.prepare("INSERT INTO online_equipment (game_id,id,catalog_id,condition,supplies,status) VALUES (?,?,'combat-1',100,100,'available')").run(game.id,'kit');
   const contract=(await s.call(path+'/contracts')).data.find((c:any)=>c.type==='security'&&c.minimumOperators===2);
@@ -46,21 +46,31 @@ for(const queued of [false,true])it('formação sem equipe permanente: planejame
   const plan={memberIds:ids,leaderId:ids[2],deputyId:ids[0],equipmentIds:['kit'],directives:{posture:'cautious',priority:'objective',riskTolerance:'low',withdrawalPolicy:'conservative'}};
   const review=await s.call(path+route+'/plan',plan);
   expect(review.status,JSON.stringify(review.data)).toBe(200);
-  expect(review.data).toMatchObject({squadId:null,operatorIds:ids,leaderId:ids[2],deputyId:ids[0],familiarity:30,directives:plan.directives});
+  expect(review.data).not.toHaveProperty('squadId');
+  for(const outdated of [{...plan,squadId:'legacy'},{...plan,reinforcementIds:[]},{...plan,leaderId:undefined}]){
+   expect((await s.call(path+route+'/plan',outdated)).data.code).toBe('INVALID_REQUEST');
+   expect((await action(route+'/start','invalid',outdated)).data.code).toBe('INVALID_REQUEST');
+  }
+  expect(review.data).toMatchObject({operatorIds:ids,leaderId:ids[2],deputyId:ids[0],familiarity:30,directives:plan.directives});
   expect((await s.call(path+route+'/plan',{...plan,memberIds:[ids[0],ids[0]]})).data.code).toBe('DUPLICATE_OPERATOR');
   expect((await s.call(path+route+'/plan',{...plan,leaderId:'absent'})).data.code).toBe('INVALID_LEADER');
   expect((await s.call(path+route+'/plan',{...plan,deputyId:ids[2]})).data.code).toBe('INVALID_DEPUTY');
   expect((await s.call(path+route+'/plan',{...plan,memberIds:[ids[0],ids[1],'absent']})).data.code).toBe('OPERATOR_UNAVAILABLE');
   const started=await action(route+'/start','start',plan);
   expect(started.status,JSON.stringify(started.data)).toBeLessThan(300);
-  if(queued)expect((await action('/advance','start-turn',{turns:1,stopOnImportant:false})).data.status).toBe('completed');
+  if(queued){
+   expect((await action('/operators/'+ids[0]+'/dismiss','pending-dismiss')).data.code).toBe('PENDING_ORDER_CONFLICT');
+   expect((await action('/operators/'+ids[1]+'/activities','pending-rest',{type:'rest'})).data.code).toBe('PENDING_ORDER_CONFLICT');
+   expect((await action('/advance','start-turn',{turns:1,stopOnImportant:false})).data.status).toBe('completed');
+  }
   const mission=(await s.call(path+'/missions/mission-start')).data;
-  expect(mission).toMatchObject({squadId:null,leaderId:ids[2],deputyId:ids[0],directives:plan.directives});
+  expect(mission).toMatchObject({leaderId:ids[2],deputyId:ids[0],directives:plan.directives});
+  expect(mission).not.toHaveProperty('squadId');
   expect(mission.crew).toHaveLength(3);
   expect(mission.crew.every((a:any)=>a.assignmentType==='member')).toBe(true);
   expect(s.db.prepare('SELECT count(*) AS n FROM online_reservations WHERE kind=\'mission\'').get()).toMatchObject({n:3});
   expect((await s.call(path+'/personnel')).data.operators.every((o:any)=>o.availability==='mission')).toBe(true);
-  expect((await s.call(path+'/personnel')).data.squads).toEqual([]);
+  expect((await s.call(path+'/personnel')).data).not.toHaveProperty('squads');
   if(!queued)expect((await action('/advance','stage',{turns:1,stopOnImportant:false})).data.status).toBe('completed');
   const stage=(await s.call(path+'/missions/mission-start/reports')).data.find((r:any)=>r.assessment);
   expect(stage.assessment.familiarityImpact).toBeGreaterThan(0);
@@ -78,4 +88,30 @@ for(const queued of [false,true])it('formação sem equipe permanente: planejame
   expect((await s.call(path+'/missions/mission-start')).data.crew).toEqual(mission.crew);
   expect(s.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
  }finally{s.db.close();}
+});
+
+for(const queued of [false,true])it('API não aceita gestão de equipes permanentes (fila='+queued+')',async()=>{
+ const s=queued?setup():setupImmediate();
+ try{
+  const game=(await s.call('/games',{requestId:'create',name:'API PMC',seed:'api'})).data;
+  const path='/games/'+game.id,body={requestId:'removed',expectedVersion:game.stateVersion};
+  const before=(await s.call(path)).data;
+  for(const [suffix,method] of [['','GET'],['','POST'],['/legacy','PATCH'],['/legacy','DELETE'],['/legacy/history','GET'],['/legacy/members','POST'],['/legacy/training','POST']]){
+   const response=await s.call(path+'/squads'+suffix,method==='GET'?undefined:{...body,name:'Legacy'},'owner',method);
+   expect(response.status).toBe(404);
+  }
+  expect((await s.call(path)).data).toEqual(before);
+  expect((await s.call(path+'/orders')).data.orders).toEqual([]);
+ }finally{s.db.close()}
+});
+
+it('schema final não contém tabelas de equipe nem chave de equipe na missão',()=>{
+ const s=setup();
+ try{
+  expect(s.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('online_squads','online_squad_members')").all()).toEqual([]);
+  expect(s.db.prepare('PRAGMA table_info(online_missions)').all().map((col:any)=>col.name)).not.toContain('squad_id');
+  expect(s.db.prepare('PRAGMA foreign_key_list(online_missions)').all().map((fk:any)=>fk.table)).not.toContain('online_squads');
+  expect(s.db.prepare('PRAGMA foreign_keys').get()).toMatchObject({foreign_keys:1});
+  expect(s.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+ }finally{s.db.close()}
 });
