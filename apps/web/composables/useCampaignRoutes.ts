@@ -42,7 +42,7 @@ export function useCampaignRoutes(options:{game:Ref<any>;tab:Ref<string>;section
    const id=decodeURIComponent(match[1]),destination=Object.keys(paths).find(k=>paths[k]===match[2])!
    const sameGame=game.value?.id===id
    if(!sameGame&&!await options.select(id))return
-   const requestedSection=destination==='world'&&['news','intelligence'].includes(match[3])?'regions':destination==='operations'&&match[3]==='decisions'?'missions':match[3]
+   const requestedSection=destination==='world'&&['news','intelligence'].includes(match[3])?'regions':destination==='operations'&&match[3]==='decisions'?'missions':destination==='operators'&&match[3]==='squads'?'roster':match[3]
    sections.value={...sections.value,[destination]:requestedSection||defaults[destination]||''}
    if(destination==='finance')financeSection.value=sections.value.finance==='ledger'?'ledger':'summary'
    financeOpen.value=destination==='finance'

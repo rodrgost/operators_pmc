@@ -1,5 +1,3 @@
-import personnelRules from '../../../packages/rules/personnel.json' with {type:'json'}
-
 export type MobilizationRow = {
  id:string; title:string; icon:string; tab:string; section:string; total:number;
  clear:number; caution:number; blocked:number; occupied:number; reserved:number;
@@ -17,29 +15,28 @@ export function commandMobilization(people:any,logistics:any,missions:any[]=[],o
  const reservedKits=new Set(starts.flatMap(o=>o.command?.equipmentIds??[]))
  const reservedVehicles=new Set(starts.map(o=>o.command?.vehicleId).filter(Boolean))
  const row=(id:string,title:string,icon:string,tab:string,section:string,clearLabel='sem restrições'):MobilizationRow=>({id,title,icon,tab,section,total:0,clear:0,caution:0,blocked:0,occupied:0,reserved:0,reasons:[],clearLabel})
- const teams=row('squads','Equipes','company','operators','squads')
- const teamReasons=new Map<string,number>()
- for(const squad of people?.squads??[]){
-  teams.total++
-  const members=(squad.memberIds??[]).map((id:string)=>(people.operators??[]).find((op:any)=>op.id===id))
-  if(missions.some(m=>live.has(m.status)&&m.squadId===squad.id)){teams.occupied++;continue}
-  if(starts.some(o=>o.command?.squadId===squad.id)||members.some((op:any)=>op&&reservedPeople.has(op.id))){teams.reserved++;continue}
-  const reasons=new Set<string>()
-  if(!(squad.missionReady??squad.ready)){
-   teams.blocked++
-   if(members.length<personnelRules.squadMin)reasons.add('formação incompleta')
-   if(!squad.missionLeaderId&&!squad.effectiveLeaderId)reasons.add('sem líder apto')
-   if(members.some((op:any)=>!op||!available(op)))reasons.add('integrantes impedidos')
-   if(!reasons.size)reasons.add('formação impedida')
-  }else{
-   if(members.some((op:any)=>op?.health<100))reasons.add('com feridos aptos')
-   if(members.some((op:any)=>op?.fatigue>0))reasons.add('com cansaço')
-   if(members.some((op:any)=>['rest','training','recovery'].includes(op?.reservation?.kind)))reasons.add('com atividade interrompível')
-   if(reasons.size)teams.caution++;else teams.clear++
+ const operators=row('operators','Operadores','company','operators','roster')
+ const operatorReasons=new Map<string,number>()
+ const occupiedPeople=new Set(missions.filter(m=>live.has(m.status)).flatMap(m=>(m.crew??[]).map((member:any)=>member.operatorId)))
+ const blockedLabels:Record<string,string>={exhausted:'exaustos',recovery_needed:'precisam de recuperação',recovery:'em recuperação',contract_pending:'com vínculo pendente',training:'em treinamento',rest:'em descanso'}
+ for(const op of people?.operators??[]){
+  if(!op.employment)continue
+  operators.total++
+  if(occupiedPeople.has(op.id)||op.reservation?.kind==='mission'||op.availability==='mission'){operators.occupied++;continue}
+  if(reservedPeople.has(op.id)){operators.reserved++;continue}
+  if(!available(op)){
+   operators.blocked++
+   add(operatorReasons,blockedLabels[op.availability]??'indisponíveis')
+   continue
   }
-  for(const reason of reasons)add(teamReasons,reason)
+  const reasons=[]
+  if(op.health<100)reasons.push('com ferimentos')
+  if(op.fatigue>0)reasons.push('com cansaço')
+  if(['rest','training','recovery'].includes(op.reservation?.kind))reasons.push('com atividade interrompível')
+  if(reasons.length)operators.caution++;else operators.clear++
+  for(const reason of reasons)add(operatorReasons,reason)
  }
- teams.reasons=joinCounts(teamReasons)
+ operators.reasons=joinCounts(operatorReasons)
  function resources(items:any[],target:MobilizationRow,reserved:Set<any>,kit=false){
   const reasons=new Map<string,number>()
   for(const item of items){
@@ -67,5 +64,5 @@ export function commandMobilization(people:any,logistics:any,missions:any[]=[],o
   target.reasons=joinCounts(reasons)
   return target
  }
- return [teams,resources(logistics?.garage?.fleet??[],row('vehicles','Veículos','kit-technical','infrastructure','garage'),reservedVehicles),resources(logistics?.inventory??[],row('kits','Kits','kit-logistics','infrastructure','inventory','completos'),reservedKits,true)]
+ return [operators,resources(logistics?.garage?.fleet??[],row('vehicles','Veículos','kit-technical','infrastructure','garage'),reservedVehicles),resources(logistics?.inventory??[],row('kits','Kits','kit-logistics','infrastructure','inventory','completos'),reservedKits,true)]
 }

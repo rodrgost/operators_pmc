@@ -59,7 +59,7 @@ it('sede: ficha usa histórico e restaura a posição da lista ao voltar',async(
  expect(h.scrollContainer.value.scrollTop).toBe(560)
 })
 
-it('Equipes abre candidatos sem vínculos e preserva destinos explícitos',()=>{
+it('Operadores abre candidatos sem vínculos e preserva destinos explícitos',()=>{
  const page=readFileSync('apps/web/pages/index.vue','utf8')
  const source=page.slice(page.indexOf('function navigate('),page.indexOf('\nwatch(tab,'))
  const context:any={agendaContractId:{value:''},agendaFocus:()=>{},lastArea:{value:{}},sectionRoutes:{value:{}},personnelSummary:{value:{employed:0}},personnelDestination:{value:null},tab:{value:'overview'}}
@@ -68,10 +68,10 @@ it('Equipes abre candidatos sem vínculos e preserva destinos explícitos',()=>{
  expect(context.personnelDestination.value.section).toBe('recruitment')
  expect(context.sectionRoutes.value.operators).toBe('recruitment')
  context.navigate('operators','squads')
- expect(context.personnelDestination.value.section).toBe('squads')
+ expect(context.personnelDestination.value.section).toBe('roster')
  context.personnelSummary.value.employed=1
  context.navigate('operators')
- expect(context.personnelDestination.value.section).toBe('squads')
+ expect(context.personnelDestination.value.section).toBe('roster')
  context.navigate('operators','recruitment')
  expect(context.personnelDestination.value.section).toBe('recruitment')
 })
@@ -81,4 +81,10 @@ it('link antigo de decisões abre as missões em andamento',async()=>{
  expect(h.tab.value).toBe('operations')
  expect(h.sections.value.operations).toBe('missions')
  expect(h.scrollContainer.value.scrollTop).toBe(0)
+})
+
+it('link antigo de equipes abre o efetivo',async()=>{
+ const h=fixture('#/campaign/g/company/operators/squads');await h.restore()
+ expect(h.tab.value).toBe('operators')
+ expect(h.sections.value.operators).toBe('roster')
 })

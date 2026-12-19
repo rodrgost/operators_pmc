@@ -11,7 +11,7 @@ const remaining=computed(()=>Math.max(0,(props.operation.timing?.turn??props.cur
   <span class="command-operation-info">
    <strong>{{operation.title}}</strong>
    <span class="command-operation-meta">
-    <span v-if="operation.team||operation.region" class="command-operation-context">{{[operation.team,operation.region].filter(Boolean).join(' · ')}} · </span>
+    <span v-if="operation.formation||operation.region" class="command-operation-context">{{[operation.formation,operation.region].filter(Boolean).join(' · ')}} · </span>
     <span class="command-operation-status">{{operation.status}}</span>
    </span>
    <span v-if="operation.timing" class="command-operation-time">

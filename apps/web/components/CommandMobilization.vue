@@ -11,7 +11,7 @@ const emit=defineEmits<{navigate:[tab:string,section:string]}>()
    <span class="mobilization-category"><GameIcon :name="row.icon" /><strong>{{row.title}}</strong><small>Total: {{row.total}}</small></span>
    <span class="mobilization-content">
     <strong v-if="row.total" class="mobilization-count" :class="{'mobilization-count--empty':!row.clear}">{{row.clear}} {{row.clearLabel}}</strong>
-    <strong v-else class="mobilization-count mobilization-count--empty mobilization-count--none">{{row.id==='squads'?'Nenhuma equipe criada':'Nenhum recurso adquirido'}}</strong>
+    <strong v-else class="mobilization-count mobilization-count--empty mobilization-count--none">{{row.id==='operators'?'Nenhum operador contratado':'Nenhum recurso adquirido'}}</strong>
     <span v-if="row.caution" class="mobilization-caution">{{row.caution}} {{row.caution===1?'mobilizável com ressalvas':'mobilizáveis com ressalvas'}}</span>
     <span v-if="row.blocked||row.occupied||row.reserved" class="mobilization-other"><span v-if="row.blocked">{{row.blocked}} sem condições</span><span v-if="row.occupied">{{row.occupied}} em operação</span><span v-if="row.reserved">{{row.reserved}} com envio agendado</span></span>
     <span v-if="row.reasons.length" class="mobilization-reasons">{{row.reasons.join(' · ')}}</span>

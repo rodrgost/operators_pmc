@@ -35,7 +35,7 @@ const area=computed(()=>['contracts','operations'].includes(tab.value)?'missions
 const areaItems=[['overview','◈','Comando'],['missions','▤','Missões'],['company','♙','Companhia']]
 const mobileDestinations=[
  {label:'Comando',icon:'antenna',tab:'overview',section:'',scopes:['overview','operations','world']},
- {label:'Equipes',icon:'company',tab:'operators',section:'',scopes:['operators']},
+ {label:'Operadores',icon:'company',tab:'operators',section:'',scopes:['operators']},
  {label:'Contratos',icon:'clipboard',tab:'contracts',section:'',scopes:['contracts']},
  {label:'Sede',icon:'headquarters',tab:'infrastructure',section:'headquarters',scopes:['infrastructure']},
 ]
@@ -52,7 +52,7 @@ function navigate(destination:string,section='',kit?:{category:string;catalogId?
   kitNavigation.value=kit??null
  }
  if(next==='operators'){
-  section=section||(personnelSummary.value.employed===0?'recruitment':'squads')
+  section=section==='squads'?'roster':section||(personnelSummary.value.employed===0?'recruitment':'roster')
   personnelDestination.value={section}
  }
  if(next==='finance'){
@@ -121,7 +121,7 @@ let agendaFocus:(()=>void)|undefined
 const activeOperations=computed(()=>(operationsSummary.value.missions??[]).filter((mission:any)=>['active','awaiting_decision','returning'].includes(mission.status)))
 const recentOperations=computed(()=>(operationsSummary.value.missions??[]).filter((mission:any)=>isRecentMissionEnd(mission.endedTurn,game.value?.currentTurn)))
 const operationsToShow=computed(()=>[...activeOperations.value,...recentOperations.value])
-const commandCards=computed(()=>commandOperations(operationsSummary.value,personnelSummary.value.squads??[],command.value?.pendingOrders??[],game.value.currentTurn))
+const commandCards=computed(()=>commandOperations(operationsSummary.value,(personnelSummary.value.plannedPersonnel??personnelSummary.value).operators??[],command.value?.pendingOrders??[],game.value.currentTurn))
 const mapSummary=computed(()=>commandMapSummary(world.value,operationsSummary.value.contracts??[],commandCards.value,game.value?.currentTurn??0))
 const mapCounts=computed(()=>Object.fromEntries(Object.entries(mapSummary.value.byCountry).map(([id,scope])=>[id,scope.counts])))
 const commandCountryScope=computed(()=>commandMapCountryId.value?mapSummary.value.byCountry[commandMapCountryId.value]??mapSummary.value.global:mapSummary.value.global)
@@ -266,7 +266,7 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
   <img src="/favicon.svg?v=shield" width="40" height="40" alt="">
   <div>OPERATORS<span>PMC COMMAND</span></div>
  </a><span class="home-private"><i class="live-dot"></i> {{authState==='signedIn'?'CAMPANHAS PESSOAIS':'PMC COMMAND'}}</span></header>
- <main class="home-content"><InstallApp /><section class="home-intro"><div><div class="eyebrow">SEU CENTRO DE OPERAÇÕES</div><h1>{{authState==='signedOut'?'Seu comando começa aqui.':'Escolha sua companhia.'}}</h1><p>{{authState==='signedOut'?'Recrute operadores, organize equipes e comande missões em Asterra. Entre para criar sua companhia e salvar seu progresso.':'Retome uma campanha em andamento ou estabeleça um novo comando em Asterra.'}}</p></div><button v-if="setupReady&&games.length" class="primary" :disabled="busy||!!pendingCreation" @click="showCreate=!showCreate">{{showCreate?'Fechar criação':'Criar companhia'}}</button></section>
+ <main class="home-content"><InstallApp /><section class="home-intro"><div><div class="eyebrow">SEU CENTRO DE OPERAÇÕES</div><h1>{{authState==='signedOut'?'Seu comando começa aqui.':'Escolha sua companhia.'}}</h1><p>{{authState==='signedOut'?'Recrute operadores, monte formações e comande missões em Asterra. Entre para criar sua companhia e salvar seu progresso.':'Retome uma campanha em andamento ou estabeleça um novo comando em Asterra.'}}</p></div><button v-if="setupReady&&games.length" class="primary" :disabled="busy||!!pendingCreation" @click="showCreate=!showCreate">{{showCreate?'Fechar criação':'Criar companhia'}}</button></section>
  <p v-if="browserStorage" class="panel">Suas campanhas ficam salvas somente neste navegador e aparelho, sem precisar de conta. Limpar os dados do site ou usar navegação anônima pode apagar seu progresso. Não há sincronização entre aparelhos.</p>
  <div v-if="error" class="error" role="alert">{{error}} <button v-if="!pendingCreation" class="secondary action-block" :disabled="busy" @click="home">Tentar novamente</button></div>
  <section v-if="authState==='signedOut'" class="panel sign-in-panel"><h2>Entre para jogar</h2><p>Use sua conta ChatGPT. Cada jogador acessa somente suas próprias companhias.</p><a class="primary sign-in-link action-block" href="/signin-with-chatgpt?return_to=%2F" target="_top">Entrar com ChatGPT →</a></section>
@@ -396,7 +396,7 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
    <div class="brief-line"><span>Custo mensal</span><strong>{{currency(command?.finance?.monthlyTotalCents||0)}}</strong></div>
    <nav class="command-shortcuts action-row" aria-label="Atalhos da companhia">
     <button class="secondary" :disabled="busy||personnelWorking" @click="navigate('operators','recruitment')">Recrutar operadores</button>
-    <button class="secondary" :disabled="busy||personnelWorking" @click="navigate('operators','squads')">Gerenciar equipes</button>
+    <button class="secondary" :disabled="busy||personnelWorking" @click="navigate('operators','roster')">Ver efetivo</button>
     <button class="secondary" :disabled="busy||personnelWorking" @click="navigate('infrastructure','inventory')">Comprar kits</button>
    </nav>
   </details>

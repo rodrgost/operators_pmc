@@ -7,7 +7,7 @@ for(const failAt of ['write','refresh'] as const){
   const source=readFileSync('apps/web/components/PersonnelPanel.vue','utf8').split('<script setup lang="ts">')[1].split('</script>')[0].replace(/^import .*$/gm,'');
   const store:Record<string,any>={},actions=new Map<string,any>(),posted:any[]=[];let fail=true,ids=0;
   const transport=async(_path:string,options:any={})=>{
-   if(options.method){posted.push(options.body);actions.set(options.body.requestId,options.body);if(failAt==='write'&&fail){fail=false;throw Error('response lost')}return {};}
+   if(options.method){posted.push(options.body);actions.set(options.body.requestId,options.body);if(failAt==='write'&&fail){fail=false;throw Error('response lost')}return {action:'dismiss'};}
    if(failAt==='refresh'&&fail&&actions.size){fail=false;throw Error('refresh lost')}
    return {operators:[],candidates:[],squads:[],stateVersion:actions.size};
   };
@@ -16,8 +16,21 @@ for(const failAt of ['write','refresh'] as const){
    runInNewContext(ts.transpileModule(source+';globalThis.harness={run,refresh,pending,notice};',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,context);
    return context.harness;
   }
-  let h=mount();await h.refresh();await h.run('/squads',{name:'Alfa'});expect(h.pending.value).not.toBeNull();
-  h=mount();await h.refresh();await h.run('/squads',{name:'Alfa'});
-  expect(posted).toHaveLength(2);expect(posted[1]).toEqual(posted[0]);expect(actions.size).toBe(1);expect(h.pending.value).toBeNull();expect(h.notice.value).toContain('Equipe salva');
+  let h=mount();await h.refresh();await h.run('/operators/a/dismiss',{});expect(h.pending.value).not.toBeNull();
+  h=mount();await h.refresh();await h.run('/operators/a/dismiss',{});
+  expect(posted).toHaveLength(2);expect(posted[1]).toEqual(posted[0]);expect(actions.size).toBe(1);expect(h.pending.value).toBeNull();expect(h.notice.value).toContain('Operador dispensado');
  });
 }
+it('UI pessoal: ordem de missão aparece em todos os operadores selecionados',()=>{
+ const source=readFileSync('apps/web/components/PersonnelPanel.vue','utf8')
+ const declaration=source.split('\n').find(line=>line.startsWith('const scheduled='))
+ expect(declaration).toBeDefined()
+ const start={kind:'start',target:'contract',command:{memberIds:['a','b']}}
+ const rest={kind:'activity',target:'c',command:{}}
+ const context:any={data:{value:{pendingOrders:[start,rest]}}}
+ runInNewContext(ts.transpileModule(declaration+';globalThis.scheduled=scheduled;', {compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,context)
+ expect(context.scheduled('a')).toEqual([start])
+ expect(context.scheduled('b')).toEqual([start])
+ expect(context.scheduled('c')).toEqual([rest])
+ expect(context.scheduled('d')).toEqual([])
+})
