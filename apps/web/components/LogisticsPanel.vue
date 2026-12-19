@@ -56,7 +56,7 @@ const facilityDetail=computed(()=>facilityMap.value.find(module=>module.type===s
 const nextGarageModels=computed<string[]>(()=>data.value?.garage.catalog
  .filter((model:{requiredGarageLevel:number})=>model.requiredGarageLevel===data.value.garage.level+1)
  .map((model:{name:string})=>model.name)??[])
-function capacityUsage(facility:Facility){
+function capacityValue(facility:Facility):number{
  const logistics=data.value
  const current={
   ...logistics.facilityOccupancy,
@@ -64,7 +64,33 @@ function capacityUsage(facility:Facility){
   intelligence:logistics.intelligenceContacts.remaining,
   garage:logistics.garage.occupiedServiceSlots,
  }
- return `${current[facility.type]??0} / ${facility.capacity}`
+ return current[facility.type]??0
+}
+function capacityUsage(facility:Facility){
+ return `${capacityValue(facility)} / ${facility.capacity}`
+}
+// Reuse the logistics snapshot: the overview is display-only.
+function facilityMetrics(facility:Facility){
+ const metrics=[{
+  label:facility.type==='intelligence'?'Vagas de análise restantes':facilities[facility.type].capacityLabel,
+  value:capacityValue(facility),maximum:facility.capacity,
+ }]
+ if(facility.type==='depot')metrics.push({
+  label:'Vagas de serviço ocupadas',value:preparationUsage.value,maximum:data.value.preparationCapacity,
+ })
+ return metrics
+}
+function facilityFacts(facility:Facility){
+ const facts:{label:string;value:string}[]=[]
+ if(facility.type==='administration')facts.push({label:'Manutenção mensal',value:money(facility.monthlyCostCents)})
+ if(facility.type==='garage')facts.push({label:'Veículos na frota',value:String(data.value.garage.fleet.length)})
+ if(facility.speedPercent!==null)facts.push({label:speedLabels[facility.type]??'Velocidade',value:speedValue(facility,facility.speedPercent)})
+ return facts
+}
+function facilityStatus(facility:Facility){
+ if(facility.targetLevel)return 'Em melhoria · falta '+formatCampaignDuration(remainingUpgradeTurns(facility))
+ if(facilityOrders(facility.type).length)return 'Melhoria agendada'
+ return undefined
 }
 const kitCategory=ref(''),selectedKitId=ref('')
 const purchaseOrders=computed(()=>(data.value?.pendingOrders??[]).filter((order:any)=>order.kind==='purchase'))
@@ -286,47 +312,16 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
    <dt>Manutenção mensal</dt><dd>{{money(data.headquarters.monthlyMaintenanceCents)}}</dd>
   </dl>
   <div class="facility-map" role="group" aria-label="Instalações da sede">
-   <button
+   <FacilityCard
     v-for="facility in facilityMap" :id="'logistics-m-'+facility.type" :key="facility.type"
-    type="button" class="facility-room"
-    data-action-card
+    :name="facility.name" :level="facility.level" :icon="facilities[facility.type].icon"
+    :artwork="'/images/facilities/'+facility.type+'.webp'"
+    :metrics="facility.level>0?facilityMetrics(facility):[]"
+    :facts="facility.level>0?facilityFacts(facility):[]"
+    :status="facilityStatus(facility)"
     :disabled="facility.type==='garage'&&locked"
-    @click="openFacility(facility.type)"
-   >
-    <GameIcon class="facility-room-icon" :name="facilities[facility.type].icon" />
-    <span class="facility-room-content">
-     <span class="facility-room-top">
-      <strong class="facility-room-name">{{facility.name}}</strong>
-      <span class="facility-room-level">Nível {{facility.level}} / 5</span>
-     </span>
-     <span v-if="facility.level===0" class="facility-room-metric">Ainda não instalada</span>
-     <template v-else>
-      <span class="facility-room-metric">
-       <span>{{facility.type==='intelligence'?'Vagas de análise restantes':facilities[facility.type].capacityLabel}}</span>
-       <strong>{{capacityUsage(facility)}}</strong>
-      </span>
-      <template v-if="facility.type==='administration'">
-       <span class="facility-room-metric"><span>Manutenção mensal</span><strong>{{money(facility.monthlyCostCents)}}</strong></span>
-      </template>
-      <span v-if="facility.type==='depot'" class="facility-room-metric">
-       <span>Vagas de serviço ocupadas</span><strong>{{preparationUsage}} / {{data.preparationCapacity}}</strong>
-      </span>
-      <span v-if="facility.type==='garage'" class="facility-room-metric">
-       <span>Veículos na frota</span><strong>{{data.garage.fleet.length}}</strong>
-      </span>
-     </template>
-     <span v-if="facility.speedPercent!==null" class="facility-room-metric">
-      <span>{{speedLabels[facility.type]}}</span><strong>{{speedValue(facility,facility.speedPercent)}}</strong>
-     </span>
-    </span>
-    <span class="facility-room-arrow" aria-hidden="true">›</span>
-    <span v-if="facility.targetLevel" class="facility-room-status">
-     <GameIcon name="clock" /> Em melhoria · falta {{formatCampaignDuration(remainingUpgradeTurns(facility))}}
-    </span>
-    <span v-else-if="facilityOrders(facility.type).length" class="facility-room-status">
-     <GameIcon name="clock" /> Melhoria agendada
-    </span>
-   </button>
+    @open="openFacility(facility.type)"
+   />
   </div>
 
  </template>
@@ -420,7 +415,6 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
 .facility-dossier .facility-facts div{min-width:0;flex-wrap:wrap}
 .facility-dossier .facility-facts dd{overflow-wrap:anywhere}
 .facility-dossier progress{display:block;width:100%;max-width:100%}
-@media(max-width:360px){.facility-room{grid-template-columns:24px minmax(0,1fr) 10px;gap:var(--space-2)}.facility-room-icon{width:24px;height:24px}.facility-room-level{margin-inline-start:0}}
 .facility-dossier-heading{display:grid;justify-items:start;gap:var(--space-3);padding-bottom:var(--space-3);border-bottom:1px solid var(--command-line)}
 .facility-dossier-heading h2{display:flex;align-items:center;gap:var(--space-2);margin:0;overflow-wrap:anywhere;scroll-margin-top:var(--space-4)}
 .facility-dossier-actions{display:grid;gap:var(--space-2)}
@@ -448,41 +442,10 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
 }
 .headquarters-maintenance dd{margin:0;color:var(--color-text);font-weight:var(--weight-emphasis);font-variant-numeric:tabular-nums}
 .headquarters-overview-maintenance{width:100%;justify-content:space-between;box-sizing:border-box}
-.facility-map{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-2)}
-.facility-room{
- display:grid;
- grid-template-columns:32px minmax(0,1fr) 12px;
- align-items:center;
- gap:var(--space-3);
- min-width:0;
- min-height:80px;
- padding:var(--space-3);
- border:1px solid var(--command-line);
- border-radius:var(--radius-panel);
- background:var(--command-surface);
- color:var(--color-text);
- text-align:left;
- line-height:1.35;
-}
-.facility-room:hover{border-color:var(--command-accent);background:var(--command-raised)}
-.facility-room:focus-visible{outline:2px solid var(--command-accent);outline-offset:2px}
-.facility-room-icon{color:var(--command-accent);width:28px;height:28px}
-.facility-room-content{display:grid;gap:var(--space-1);min-width:0}
-.facility-room-top{display:flex;align-items:baseline;flex-wrap:wrap;gap:var(--space-1) var(--space-2)}
-.facility-room-level{margin-inline-start:auto;color:var(--color-text-muted);font-size:var(--text-caption);font-weight:400;white-space:nowrap}
-.facility-room-arrow{color:var(--command-accent);font-size:1.5rem}
-.facility-room-name{font-size:var(--text-subtitle);overflow-wrap:anywhere}
-.facility-room-metric{display:flex;justify-content:space-between;gap:var(--space-2);color:var(--color-text-muted);font-size:var(--text-caption);font-weight:400}
-.facility-room-metric strong{color:var(--color-text);white-space:nowrap;font-variant-numeric:tabular-nums}
-.facility-room-status{
- grid-column:2 / -1;
- display:flex;
- align-items:center;
- gap:var(--space-1);
- color:var(--command-warning);
- font-size:var(--text-caption);
-}
-.facility-room-status .game-icon{width:15px;height:15px}
+/* Compact two-column overview, with a single column on very narrow phones. */
+.facility-map{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-2);align-items:stretch}
+@media(max-width:340px){.facility-map{grid-template-columns:minmax(0,1fr)}}
+@media(min-width:700px){.facility-map{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .facility-details,.facility-upgrade{display:grid;gap:var(--space-3)}
 .facility-details p,.facility-upgrade h3{margin:0}
 .facility-upgrade{border-top:1px solid var(--command-line);padding-top:var(--space-3)}
@@ -499,7 +462,6 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
 .logistics-section-heading h2{margin:0}
 .facility-details>button,.facility-upgrade>button{width:100%}
 .facility-upgrade :deep(.scheduled-order){display:grid;grid-template-columns:minmax(0,1fr)}
-.facility-room-metric>span{min-width:0;overflow-wrap:anywhere}
 .kit-buy-title{margin:0 0 var(--space-2);font-size:var(--text-subtitle)}
 .kit-buy-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:var(--space-2);margin-bottom:var(--space-4)}
 .kit-buy-options>button{min-height:48px;min-width:0;overflow-wrap:anywhere}
