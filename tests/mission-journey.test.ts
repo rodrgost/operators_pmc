@@ -21,7 +21,7 @@ function fixture(requiredEquipment:string[]=[]){
   return {contracts:[contract()],missions,decisions:[],stateVersion:1,logistics:{inventory},pendingOrders}
  }}
  const source=readFileSync('apps/web/components/OperationsPanel.vue','utf8').split('<script setup lang="ts">')[1].split('</script>')[0].replace(/^import .*$/gm,'')
- runInNewContext(ts.transpileModule(source+';globalThis.h={refresh,plan,run,planBody,equipmentIds,selectedContract,missionContext,preparationStep,preview,formationOptions,members,leader,deputy,toggleMember,syncLeadership,familiarity,formationNotice};',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,context)
+ runInNewContext(ts.transpileModule(source+';globalThis.h={refresh,plan,run,planBody,equipmentIds,selectedContract,missionContext,preparationStep,preview,formationOptions,members,leader,deputy,toggleMember,syncLeadership,familiarity,formationNotice,repeatFormation};',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,context)
  return {h:context.h,contract,staff,setMissions:(value:any[])=>missions=value,setStatus:(value:string)=>status=value,
   setInventory:(value:typeof inventory)=>inventory=value,setPendingOrders:(value:typeof pendingOrders)=>pendingOrders=value}
 }
@@ -111,4 +111,17 @@ it('jornada: limite total de formação, sem distinção de especialidade ou equ
  expect(h.members.value).toHaveLength(maxFormationSize)
  h.toggleMember(h.formationOptions.value.find((o:any)=>o.id===h.members.value[0]))
  expect(h.members.value).toHaveLength(maxFormationSize-1)
+})
+
+it('jornada: reaproveita a última formação, substitui indisponíveis e preserva liderança válida',async()=>{
+ const {h,contract,staff,setMissions}=fixture()
+ staff.operators[0].availability='recovery_needed'
+ staff.operators[2].availability='available'
+ setMissions([{crew:[{operatorId:'a'},{operatorId:'b'}],leaderId:'a',deputyId:'b'}])
+ await h.refresh();h.plan(contract());h.repeatFormation()
+ expect(h.planBody()).toMatchObject({memberIds:['b','c'],leaderId:'c',deputyId:'b'})
+ expect(h.formationNotice.value).toContain('1 substituído')
+ staff.operators[2].availability='mission';await h.refresh();h.repeatFormation()
+ expect(h.planBody().memberIds).toEqual(['b'])
+ expect(h.formationNotice.value).toContain('faltam operadores')
 })

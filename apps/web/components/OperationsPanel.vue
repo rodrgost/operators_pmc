@@ -211,6 +211,34 @@ const formationAttributeNames:Record<string,string>={combat:'Combate',stealth:'F
 const pendingOperatorIds=computed(()=>new Set<string>((data.value.pendingOrders??[]).filter((order:any)=>order.kind==='start').flatMap((order:any)=>[...(order.command?.memberIds??[])])))
 function canSelectOperator(operator:any){return missionOperatorEligible(operator)&&!pendingOperatorIds.value.has(operator.id)}
 const formationOptions=computed(()=>people.value.operators.filter((o:any)=>o.employment).map((o:any)=>({...o,fit:missionFitScore(fitWeights.value,o.attributes)})).sort((a:any,b:any)=>Number(canSelectOperator(b))-Number(canSelectOperator(a))||b.fit-a.fit||a.name.localeCompare(b.name,'pt-BR')))
+// The last mobilized formation is a suggestion, never a persistent assignment.
+const lastFormation=computed(()=>data.value.missions.find((mission:any)=>mission.crew?.length))
+function repeatFormation(){
+ if(locked.value||!lastFormation.value||!selectedContract.value)return
+ const previous=lastFormation.value,eligible=formationOptions.value.filter(canSelectOperator)
+ const originalIds=previous.crew.map((member:any)=>member.operatorId) as string[]
+ const chosen=new Set<string>(originalIds.filter(id=>eligible.some((operator:any)=>operator.id===id)))
+ const replacements=new Map<string,string>()
+ for(const id of originalIds){
+  if(chosen.has(id))continue
+  const original=people.value.operators.find((operator:any)=>operator.id===id)
+  const available=eligible.filter((operator:any)=>!chosen.has(operator.id))
+  const replacement=available.find((operator:any)=>original?.specialization&&operator.specialization===original.specialization)??available[0]
+  if(replacement&&chosen.size<maxFormationSize){chosen.add(replacement.id);replacements.set(id,replacement.id)}
+ }
+ for(const operator of eligible){
+  if(chosen.size>=Math.min(maxFormationSize,selectedContract.value.minimumOperators))break
+  chosen.add(operator.id)
+ }
+ members.value=[...chosen].slice(0,maxFormationSize)
+ const role=(id:string)=>members.value.includes(id)?id:replacements.get(id)??''
+ leader.value=role(previous.leaderId)||members.value[0]||''
+ deputy.value=role(previous.deputyId)||''
+ if(deputy.value===leader.value||!deputy.value)deputy.value=members.value.find(id=>id!==leader.value)??''
+ syncLeadership();preview.value=null;planError.value=''
+ const unavailable=originalIds.filter(id=>!members.value.includes(id)).length
+ formationNotice.value=(unavailable?unavailable+' integrante(s) anterior(es) indisponível(is); '+replacements.size+' substituído(s). ':'Formação anterior recuperada. ')+(members.value.length<selectedContract.value.minimumOperators?'Ainda faltam operadores aptos.':'Revise integrantes, liderança e transporte antes de mobilizar.')
+}
 function syncLeadership(){
  if(!members.value.includes(leader.value))leader.value=''
  if(!members.value.includes(deputy.value)||deputy.value===leader.value)deputy.value=''
@@ -561,6 +589,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
       <small>Mínimo {{selectedContract.minimumOperators}}</small>
       <span v-if="operatorCount>=2">Entrosamento: <strong>{{familiarity}}/100</strong></span>
      </div>
+     <button v-if="lastFormation" type="button" class="secondary action-block" :disabled="locked" @click="repeatFormation">Repetir última formação</button>
      <p v-if="formationNotice" role="status" class="formation-notice">{{formationNotice}}</p>
      <p v-if="!formationOptions.length">Nenhum operador contratado. Recrute para iniciar a preparação.</p>
      <fieldset v-else :disabled="locked" class="formation-list">
