@@ -38,6 +38,15 @@ const view=ref<'owned'|'catalog'>('owned')
 const pendingPurchases=computed(()=>props.orders.filter(order=>order.kind==='vehicle_purchase'))
 const ownedCount=(id:string)=>props.garage.fleet.filter(vehicle=>vehicle.catalogId===id).length
 const statuses={available:'Disponível',in_delivery:'Em entrega',maintenance:'Em manutenção',in_mission:'Em missão'}
+const minimumCondition=computed(()=>props.garage.minimumCondition??20)
+function fleetBadgeStatus(vehicle:FleetVehicle){
+ return vehicle.status==='available'?(vehicle.condition>=minimumCondition.value?'ready':'unready'):vehicle.status==='in_mission'?'in_use':vehicle.status
+}
+function fleetBadgeLabel(vehicle:FleetVehicle){
+ if(vehicle.status==='available'&&vehicle.condition<minimumCondition.value)
+  return vehicle.condition===0?'Requer manutenção':'Condição insuficiente'
+ return statuses[vehicle.status]
+}
 const purchases=(id:string)=>props.orders.filter(order=>order.kind==='vehicle_purchase'&&order.command.catalogId===id)
 const maintenance=(id:string)=>props.orders.filter(order=>['vehicle_maintenance','vehicle_sale'].includes(order.kind)&&order.target===id)
 const spendable=computed(()=>props.cashCents-props.orders.reduce((total,order)=>total+order.costCents,0))
@@ -58,15 +67,14 @@ const spendable=computed(()=>props.cashCents-props.orders.reduce((total,order)=>
    <button type="button" class="secondary" @click="view='catalog'">Comprar veículos</button>
   </div>
   <template v-else>
-  <p class="service-note">Manutenção cobrada por dia trabalhado. Veículos com pelo menos 20% de condição podem interromper o serviço para uma missão.</p>
+  <p class="service-note">Manutenção cobrada por dia trabalhado. Veículos com pelo menos {{minimumCondition}}% de condição podem interromper o serviço para uma missão.</p>
   <div class="personnel-grid garage-resource-grid">
    <ResourceCard v-for="vehicle in garage.fleet" :id="'garage-fleet-'+vehicle.id" :key="vehicle.id"
-    :status="vehicle.status==='available'?(vehicle.condition>=20?'ready':'unready'):vehicle.status==='in_mission'?'in_use':vehicle.status"
-    :status-label="vehicle.status==='available'&&vehicle.condition===0?'Requer manutenção':statuses[vehicle.status]">
+    :status="fleetBadgeStatus(vehicle)" :status-label="fleetBadgeLabel(vehicle)">
     <template #artwork><ResourceArtwork variant="vehicle" :src="'/images/vehicles/'+vehicle.catalogId+'.webp'" icon="kit-logistics" /></template>
     <template #identity><GarageVehicleHeader :name="vehicle.name" :body-style="vehicle.bodyStyle" /></template>
     <template #indicators>
-     <ConditionIndicator :value="vehicle.condition" :tone="conditionTone(vehicle.condition,garage.minimumCondition??20)" />
+     <ConditionIndicator :value="vehicle.condition" :tone="conditionTone(vehicle.condition,minimumCondition)" />
     </template>
     <template #metrics>
      <div><dt>Operadores</dt><dd>Até {{vehicle.operatorCapacity}}</dd></div>

@@ -8,7 +8,6 @@ const sale=ref<{type:'equipment'|'garage';item:any}|null>(null)
 const saleValue=computed(()=>sale.value?Math.floor(sale.value.item.priceCents*sale.value.item.condition/200):0)
 async function scheduleSale(){if(!sale.value)return;const target=sale.value;await run('/'+target.type+'/'+target.item.id+'/sell');if(!error.value&&!pending.value)sale.value=null}
 const mode=computed(()=>props.section==='catalog'?'inventory':props.section==='inventory'||props.section==='garage'?props.section:'headquarters')
-const depotButton=()=>document.getElementById('logistics-m-depot')
 const sectionHeading=ref<HTMLElement|null>(null)
 const pendingPurchases=ref<HTMLElement|null>(null)
 const commands=useState<Record<string,any>>('logistics-commands',()=>({})),pending=computed({get:()=>commands.value[props.game.id]??null,set:(v:any)=>commands.value={...commands.value,[props.game.id]:v}}),locked=computed(()=>busy.value||!!pending.value)
@@ -47,7 +46,6 @@ function speedValue(facility:Facility,percent:number){
 }
 const facilityTypes=Object.keys(facilities) as FacilityType[]
 const selectedFacility=computed<FacilityType|null>(()=>facilityTypes.find(type=>props.section==='facility'+type)??null)
-const facilityOrigin=ref<'headquarters'|'garage'>('headquarters')
 const facilityHeading=ref<{focus:(options?:FocusOptions)=>void}|null>(null)
 const upgradeOpen=ref(false)
 const facilityMap=computed(()=>facilityTypes.flatMap(type=>{
@@ -62,7 +60,7 @@ function capacityValue(facility:Facility):number{
  const logistics=data.value
  const current={
   ...logistics.facilityOccupancy,
-  depot:logistics.load,
+  depot:plannedLoad.value,
   intelligence:logistics.intelligenceContacts.remaining,
   garage:logistics.garage.occupiedServiceSlots,
  }
@@ -165,20 +163,18 @@ async function openSection(section:'inventory'|'garage'){
  sectionHeading.value?.focus({preventScroll:true})
 }
 async function returnToFacilities(){
- const fromGarage=mode.value==='garage'
- emit('update:section','headquarters')
- await nextTick()
- if(fromGarage)document.getElementById('logistics-m-garage')?.focus({preventScroll:true})
- else{
-  depotButton()?.focus({preventScroll:true})
-  await openFacility('depot')
- }
+ // Both management pages return directly to their own dossier, in one route change.
+ await openFacility(mode.value==='garage'?'garage':'depot')
 }
 const serviceLabels:Record<string,string>={maintenance:'Em reparo',resupply:'Em reposição',refurbish:'Em reparo e reposição'}
 function kitStatus(kit:any){
  if(kit.status==='maintenance')return (serviceLabels[kit.task]??'Em preparação')+(kit.ready?' · apto para envio':'')
  if(kit.ready)return 'Apto para envio'
+ if(kit.status==='available')return 'No depósito · não apto para envio'
  return states[kit.status]??kit.status
+}
+function kitBadgeStatus(kit:any){
+ return kit.ready?'ready':kit.status==='available'?'unready':kit.status
 }
 function remainingUpgradeTurns(facility:Facility){
  return facility.dueTurn===null?0:Math.max(0,facility.dueTurn-data.value.currentTurn)
@@ -187,7 +183,6 @@ function upgradeProgress(facility:Facility){
  return Math.max(0,(facility.upgradeTurns??0)-remainingUpgradeTurns(facility))
 }
 async function openFacility(type:FacilityType){
- facilityOrigin.value=mode.value==='garage'?'garage':'headquarters'
  upgradeOpen.value=false
  emit('update:section','facility'+type)
  await nextTick()
@@ -196,7 +191,7 @@ async function openFacility(type:FacilityType){
 async function closeFacility(){
  const type=selectedFacility.value
  upgradeOpen.value=false
- emit('update:section',facilityOrigin.value)
+ emit('update:section','headquarters')
  kitCategory.value=''
  await nextTick()
  document.getElementById('logistics-m-'+type)?.focus({preventScroll:true})
@@ -257,12 +252,15 @@ async function run(path=pending.value?.path,body:Record<string,unknown>={}){
  if(done)emit('changed')
 }
 watch(()=>[props.game.id,props.game.stateVersion],refresh)
-watch(()=>props.game.id,()=>{kitCategory.value='';facilityOrigin.value='headquarters'})
+watch(()=>props.game.id,()=>{kitCategory.value=''})
 onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 
 watch(()=>props.section,()=>{kitCategory.value=''})
-watch([()=>props.kitNavigation,()=>!!data.value,mode,()=>props.section],([kit,loaded,section,route])=>{
+watch([()=>props.kitNavigation,()=>!!data.value,mode,()=>props.section],async ([kit,loaded,section,route])=>{
  if(!loaded||section!=='inventory'||!kit?.category)return
+ // Route transitions restore scroll position on nextTick; focus afterwards.
+ await nextTick()
+ if(route!==props.section||kit!==props.kitNavigation)return
  if(kit.catalogId)pendingPurchases.value?.focus()
  else if(route==='catalog')openPurchase(kit.category)
  else{
@@ -276,14 +274,14 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode,()=>props.section],([kit,lo
  <template v-if="data">
  <div v-if="mode!=='headquarters'&&!facilityDetail" class="logistics-section-heading">
   <button type="button" class="secondary" :disabled="locked" @click="returnToFacilities">
-   {{mode==='garage'?'← Voltar às instalações':'← Voltar ao Depósito'}}
+   ← Voltar à instalação
   </button>
   <h2 ref="sectionHeading" tabindex="-1">{{mode==='garage'?'Garagem':'Depósito'}}</h2>
  </div>
  <div v-if="data.headquarters.arrearsCents" class="error">Manutenção em atraso: {{money(data.headquarters.arrearsCents)}}. Compras, serviços, melhorias, novas missões suspensas. A quitação ocorre ao avançar com caixa suficiente após os salários.</div>
 
   <section v-if="facilityDetail" class="facility-dossier" aria-labelledby="facility-heading">
-   <button type="button" class="secondary facility-back" @click="closeFacility">← {{facilityOrigin==='garage'?'Voltar à Garagem':'Voltar às instalações'}}</button>
+   <button type="button" class="secondary facility-back" @click="closeFacility">← Voltar às instalações</button>
    <FacilityHeader ref="facilityHeading" heading-id="facility-heading"
     :name="facilityDetail.name" :level="facilityDetail.level"
     :artwork="'/images/facilities/'+facilityDetail.type+'.webp'" :icon="facilities[facilityDetail.type].icon"
@@ -403,7 +401,7 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode,()=>props.section],([kit,lo
     <button type="button" class="secondary action-block" @click="setKitView('catalog')">Comprar kits</button>
    </div>
    <div v-else class="personnel-grid depot-resource-grid">
-   <ResourceCard v-for="kit in data.inventory" :id="'logistics-k-'+kit.id" :key="kit.id" :status="kit.ready?'ready':kit.status" :status-label="kitStatus(kit)">
+   <ResourceCard v-for="kit in data.inventory" :id="'logistics-k-'+kit.id" :key="kit.id" :status="kitBadgeStatus(kit)" :status-label="kitStatus(kit)">
     <template #artwork><ResourceArtwork variant="kit" :src="kitArtwork(kit.category)" :icon="'kit-'+kit.category" /></template>
     <template #identity><h3>Kit {{kit.name}}</h3></template>
     <template #indicators>

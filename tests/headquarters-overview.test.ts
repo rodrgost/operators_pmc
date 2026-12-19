@@ -17,7 +17,8 @@ function overview(){
   facilityOccupancy:{administration:3,operations:2,infirmary:1}, load:4,
   intelligenceContacts:{remaining:5}, garage:{occupiedServiceSlots:2,fleet:[{},{}]},
   preparationCapacity:7, inventory:[{status:'maintenance',task:'refurbish'},{status:'available'}],
-  pendingOrders:[{target:'garage',kind:'upgrade'},{scope:'logistics',kind:'resupply'}],
+  catalog:[{id:'medical-1',weight:1}],
+  pendingOrders:[{kind:'purchase',command:{catalogId:'medical-1',quantity:1}},{target:'garage',kind:'upgrade'},{scope:'logistics',kind:'resupply'}],
  }
  const ctx:any={
   defineProps:()=>props,defineEmits:()=> (event:string,value:string)=>{if(event==='update:section')props.section=value},
@@ -27,7 +28,7 @@ function overview(){
   formatCampaignDuration,nextTick:async()=>{},
   document:{getElementById:(id:string)=>({focus:()=>focused.push(id)})},
  }
- runInNewContext(ts.transpileModule(script+';globalThis.h={data,facilityMap,facilityMetrics,facilityFacts,facilityStatus,detailMetrics,openFacility,closeFacility,facilityHeading,selectedFacility};',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,ctx)
+ runInNewContext(ts.transpileModule(script+';globalThis.h={data,facilityMap,facilityMetrics,facilityFacts,facilityStatus,detailMetrics,openFacility,closeFacility,returnToFacilities,facilityHeading,selectedFacility};',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,ctx)
  const h=ctx.h
  h.data.value=snapshot
  h.facilityHeading.value={focus:()=>focused.push('heading')}
@@ -38,13 +39,13 @@ describe('Visão geral da sede',()=>{
   const {h}=overview()
   const modules=h.facilityMap.value
   expect(modules.map((item:any)=>item.type)).toEqual(ids)
-  expect(modules.map((item:any)=>h.facilityMetrics(item)[0].value)).toEqual([3,2,4,5,1,2])
+  expect(modules.map((item:any)=>h.facilityMetrics(item)[0].value)).toEqual([3,2,5,5,1,2])
   expect(h.facilityMetrics(modules[2])).toEqual([
-   {label:'Armazenagem',value:4,maximum:6},
+   {label:'Armazenagem',value:5,maximum:6},
    {label:'Vagas de serviço ocupadas',value:3,maximum:7},
   ])
   expect(h.facilityMetrics(modules[3])[0].label).toBe('Vagas de análise restantes')
-  expect(h.detailMetrics(modules[2])[0]).toEqual({label:'Armazenagem comprometida',value:4,maximum:6})
+  expect(h.detailMetrics(modules[2])[0]).toEqual({label:'Armazenagem comprometida',value:5,maximum:6})
   expect(h.facilityFacts(modules[5])).toContainEqual({label:'Veículos na frota',value:'2'})
   expect(h.facilityFacts(modules[0]).map((fact:any)=>fact.label)).toEqual(['Manutenção mensal','Descanso'])
  })
@@ -63,6 +64,17 @@ describe('Visão geral da sede',()=>{
   await h.closeFacility()
   expect(props.section).toBe('headquarters')
   expect(focused).toEqual(['heading','logistics-m-intelligence'])
+ })
+ it('retorna aos dossiês da garagem e depósito sem rota intermediária',async()=>{
+  for(const [route,target] of [['garage','garage'],['inventory','depot'],['catalog','depot']]){
+   const {h,props,focused}=overview()
+   props.section=route
+   await h.returnToFacilities()
+   expect(props.section).toBe('facility'+target)
+   await h.closeFacility()
+   expect(props.section).toBe('headquarters')
+   expect(focused).toEqual(['heading','logistics-m-'+target])
+  }
  })
  it('integra a arte WebP, estado bloqueado e ação de cada instalação',()=>{
   for(const id of ids){

@@ -34,7 +34,7 @@ describe('Recursos ilustrados da sede',()=>{
   expect(conditionTone(10,10)).toBe('normal')
   expect(conditionTone(19,20)).toBe('warning')
   expect(conditionTone(20,20)).toBe('normal')
-  expect(logistics).toContain(":status=\"kit.ready?'ready':kit.status\"")
+  expect(logistics).toContain(':status="kitBadgeStatus(kit)"')
  })
  it('mantém os ids dos cards e os comandos de compra, venda e cancelamento',()=>{
   expect(logistics).toContain(":id=\"'logistics-k-'+kit.id\"")
@@ -97,7 +97,7 @@ function depot(){
   document:{getElementById:(id:string)=>({focus:()=>focus.push(id)})}
  }
  const script=logistics.split('<script setup lang="ts">')[1].split('</script>')[0]
- runInNewContext(ts.transpileModule(script+';globalThis.h={data,kitView,setKitView,kitCategory,selectedKit,openPurchase,plannedLoad,freeLoad,kitLimit,purchaseIssue,kitStatus,pendingPurchases};',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,ctx)
+ runInNewContext(ts.transpileModule(script+';globalThis.h={data,kitView,setKitView,kitCategory,selectedKit,openPurchase,plannedLoad,freeLoad,kitLimit,purchaseIssue,kitStatus,kitBadgeStatus,pendingPurchases};',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,ctx)
  const h=ctx.h;h.data.value=snapshot;h.pendingPurchases.value={focus:()=>focus.push('pending')}
  return {h,props,snapshot,focus,navigate:()=>callbacks[0]([props.kitNavigation,true,'inventory',props.section])}
 }
@@ -111,13 +111,13 @@ describe('Navegação e regras preservadas no depósito',()=>{
   h.setKitView('owned');expect(props.section).toBe('inventory')
   expect(h.kitCategory.value).toBe('')
  })
- it('mantém os atalhos de missão para compra, ordem pendente e recurso próprio',()=>{
+ it('mantém os atalhos de missão para compra, ordem pendente e recurso próprio',async()=>{
   const {h,props,focus,navigate}=depot()
-  props.section='catalog';props.kitNavigation={category:'combat'};navigate()
+  props.section='catalog';props.kitNavigation={category:'combat'};await navigate()
   expect(h.selectedKit.value.id).toBe('combat-1')
-  props.kitNavigation={category:'combat',catalogId:'combat-1'};navigate()
+  props.kitNavigation={category:'combat',catalogId:'combat-1'};await navigate()
   expect(focus).toEqual(['pending'])
-  props.section='inventory';props.kitNavigation={category:'combat'};navigate()
+  props.section='inventory';props.kitNavigation={category:'combat'};await navigate()
   expect(focus).toEqual(['pending','logistics-k-owned-kit'])
  })
  it('contabiliza espaço comprometido e impede compras por saldo, atraso e capacidade',()=>{
@@ -131,5 +131,7 @@ describe('Navegação e regras preservadas no depósito',()=>{
   snapshot.headquarters.arrearsCents=1
   expect(h.purchaseIssue.value).toBe('Quite a manutenção da sede antes de comprar.')
   expect(h.kitStatus({status:'maintenance',task:'refurbish',ready:true})).toBe('Em reparo e reposição · apto para envio')
+  expect(h.kitBadgeStatus({status:'available',ready:false})).toBe('unready')
+  expect(h.kitStatus({status:'available',ready:false})).toBe('No depósito · não apto para envio')
  })
 })

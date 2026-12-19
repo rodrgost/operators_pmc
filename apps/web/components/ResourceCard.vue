@@ -20,6 +20,7 @@ defineProps<{id:string;status?:string;statusLabel?:string}>()
 
 <style scoped>
 .resource-card{min-width:0;display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-3)}
+.resource-card:focus-visible{outline:2px solid var(--command-accent);outline-offset:2px}
 .resource-card-header{display:grid;min-width:0;gap:var(--space-2)}
 .resource-card-header.has-artwork{grid-template-columns:minmax(0,clamp(64px,24%,110px)) minmax(0,1fr);align-items:center}
 .resource-card-artwork{min-width:0;border:1px solid var(--command-line)}
@@ -36,6 +37,7 @@ defineProps<{id:string;status?:string;statusLabel?:string}>()
 .resource-card-details :deep(p+p){margin-top:var(--space-1)}
 .resource-card-details :deep(ul){margin:var(--space-2) 0 0;padding-left:var(--space-4)}
 .resource-card-actions{display:flex;flex-direction:column;gap:var(--space-2);margin-top:auto}
+.resource-card-details:empty,.resource-card-actions:empty{display:none}
 .resource-card-actions :deep(button.action-block){width:100%;min-height:var(--control-touch-size);white-space:normal}
 @media(max-width:320px){.resource-card-metrics{grid-template-columns:minmax(0,1fr)}}
 </style>
