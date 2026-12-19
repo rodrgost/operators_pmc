@@ -30,7 +30,7 @@ function compile(name:string):any {
   if(path.endsWith('/headquartersPresentation'))return presentation
   if(path==='./MetricBar.vue')return {default:compile('MetricBar')}
   if(path==='./MissionThumbnail.vue')return {default:{render:()=>h('span',{class:'mission-thumbnail'})}}
-  if(path==='./StateBadge.vue')return {default:{props:['label'],render(){return h('span',this.label)}}}
+  if(path==='./StateBadge.vue')return {default:{props:['label'],render(this:{label:string}){return h('span',this.label)}}}
   throw Error(path)
  }
  runInNewContext(code,{module,exports:module.exports,require})

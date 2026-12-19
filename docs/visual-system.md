@@ -42,3 +42,10 @@ Não usar indicadores de apresentação para determinar elegibilidade, custo ou 
 - Resumo das operações com miniatura, estado semântico e prazo real; até três operações rotineiras, sem ocultar decisões urgentes. Duas mobilizações agendadas no resumo.
 - Recursos mobilizáveis usam barras do sistema visual, distinguindo ressalvas, recursos indisponíveis, ocupados e comprometidos. Os motivos detalhados ficam recolhidos.
 - Pendências com prazo e ordens agendadas ficam visíveis, preservando a agenda e ações originais; alertas gerais permanecem no resumo da companhia.
+
+## Fase 4 — Mundo e dossiês
+- Cabeçalho compacto com emblema, identidade e contexto; as relações, notícias e conflitos continuam consultáveis em seções recolhíveis.
+- Indicadores públicos visíveis por padrão no mesmo componente de faixas de inteligência, com variante compacta. O histórico conserva os limites de cada boletim e a tendência só indica alta ou queda quando não há sobreposição entre a primeira e a última faixa.
+- PMCs rivais ordenadas por reputação com empates, capacidade operacional em barras e condição financeira qualitativa. A projeção pública não expõe o saldo real; não é criado um ranking monetário artificial.
+- Organizações com os emblemas existentes, objetivo, relação com a companhia e relações diplomáticas estimadas.
+- Sem mudança de API, regras de jogo, economia ou persistência.
