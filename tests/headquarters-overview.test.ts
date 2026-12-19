@@ -27,7 +27,7 @@ function overview(){
   formatCampaignDuration,nextTick:async()=>{},
   document:{getElementById:(id:string)=>({focus:()=>focused.push(id)})},
  }
- runInNewContext(ts.transpileModule(script+';globalThis.h={data,facilityMap,facilityMetrics,facilityFacts,facilityStatus,capacityUsage,openFacility,closeFacility,facilityHeading,selectedFacility};',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,ctx)
+ runInNewContext(ts.transpileModule(script+';globalThis.h={data,facilityMap,facilityMetrics,facilityFacts,facilityStatus,detailMetrics,openFacility,closeFacility,facilityHeading,selectedFacility};',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,ctx)
  const h=ctx.h
  h.data.value=snapshot
  h.facilityHeading.value={focus:()=>focused.push('heading')}
@@ -44,7 +44,7 @@ describe('Visão geral da sede',()=>{
    {label:'Vagas de serviço ocupadas',value:3,maximum:7},
   ])
   expect(h.facilityMetrics(modules[3])[0].label).toBe('Vagas de análise restantes')
-  expect(h.capacityUsage(modules[2])).toBe('4 / 6')
+  expect(h.detailMetrics(modules[2])[0]).toEqual({label:'Armazenagem comprometida',value:4,maximum:6})
   expect(h.facilityFacts(modules[5])).toContainEqual({label:'Veículos na frota',value:'2'})
   expect(h.facilityFacts(modules[0]).map((fact:any)=>fact.label)).toEqual(['Manutenção mensal','Descanso'])
  })
