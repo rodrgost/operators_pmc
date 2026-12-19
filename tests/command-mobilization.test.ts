@@ -1,6 +1,6 @@
 import {expect,it} from 'vitest'
 import {commandMobilization} from '../apps/web/utils/commandMobilization.ts'
-const people={operators:[{id:'a',employment:{},health:100,fatigue:0,missionAvailable:true},{id:'b',employment:{},health:100,fatigue:0,missionAvailable:true}],squads:[{id:'s',memberIds:['a','b'],missionReady:true,missionLeaderId:'a'}]}
+const people={operators:[{id:'a',employment:{},health:100,fatigue:0,missionAvailable:true},{id:'b',employment:{},health:100,fatigue:0,missionAvailable:true}]}
 const kit=(id:string,extra={})=>({id,ready:true,condition:100,supplies:100,status:'available',...extra})
 const logistics={minimumCondition:40,minimumSupplies:30,garage:{minimumCondition:35,fleet:[]},inventory:[]}
 it('uses mission eligibility while distinguishing interruptible treatment and blocked operators',()=>{
@@ -34,4 +34,13 @@ it('excludes former employees and counts an active mission before a stale queued
  const p={operators:[...people.operators,{id:'former',employment:null,missionAvailable:true}]}
  const [row]=commandMobilization(p,logistics,[{status:'active',crew:[{operatorId:'a'}]}],[{kind:'start',command:{memberIds:['a','b']}}])
  expect(row).toMatchObject({total:2,occupied:1,reserved:1,clear:0,blocked:0})
+})
+
+it('contratações futuras aparecem separadas do efetivo e da mobilização atual',()=>{
+ const [row]=commandMobilization(people,logistics,[],[
+  {kind:'hire',command:{candidateId:'new'}},
+  {kind:'hire',command:{candidateId:'other'}},
+  {kind:'start',command:{memberIds:['a','operator-new']}},
+ ])
+ expect(row).toMatchObject({total:2,clear:1,reserved:1,pendingHires:2,pendingHiresReserved:1})
 })

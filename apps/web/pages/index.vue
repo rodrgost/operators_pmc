@@ -2,7 +2,7 @@
 import {isImportantMissionEvent} from '../../../packages/domain/index'
 import type {AgendaItem} from '../utils/agendaItem'
 import {campaignDateTime} from '../../../packages/rules/campaign-time'
-import {commandOperations,type CommandOperation} from '../utils/commandOperations'
+import {commandOperations,commandRosterNames,type CommandOperation} from '../utils/commandOperations'
 import {commandMapSummary} from '../utils/commandMapSummary'
 import {commandMobilization} from '../utils/commandMobilization'
 const logisticsSummary=ref<any>(null)
@@ -52,7 +52,7 @@ function navigate(destination:string,section='',kit?:{category:string;catalogId?
   kitNavigation.value=kit??null
  }
  if(next==='operators'){
-  section=section==='squads'?'roster':section||(personnelSummary.value.employed===0?'recruitment':'roster')
+  section=['roster','recruitment'].includes(section)?section:section?'roster':(personnelSummary.value.employed===0?'recruitment':'roster')
   personnelDestination.value={section}
  }
  if(next==='finance'){
@@ -121,7 +121,7 @@ let agendaFocus:(()=>void)|undefined
 const activeOperations=computed(()=>(operationsSummary.value.missions??[]).filter((mission:any)=>['active','awaiting_decision','returning'].includes(mission.status)))
 const recentOperations=computed(()=>(operationsSummary.value.missions??[]).filter((mission:any)=>isRecentMissionEnd(mission.endedTurn,game.value?.currentTurn)))
 const operationsToShow=computed(()=>[...activeOperations.value,...recentOperations.value])
-const commandCards=computed(()=>commandOperations(operationsSummary.value,(personnelSummary.value.plannedPersonnel??personnelSummary.value).operators??[],command.value?.pendingOrders??[],game.value.currentTurn))
+const commandCards=computed(()=>commandOperations(operationsSummary.value,commandRosterNames(personnelSummary.value),command.value?.pendingOrders??[],game.value.currentTurn,!!command.value?.planningError))
 const mapSummary=computed(()=>commandMapSummary(world.value,operationsSummary.value.contracts??[],commandCards.value,game.value?.currentTurn??0))
 const mapCounts=computed(()=>Object.fromEntries(Object.entries(mapSummary.value.byCountry).map(([id,scope])=>[id,scope.counts])))
 const commandCountryScope=computed(()=>commandMapCountryId.value?mapSummary.value.byCountry[commandMapCountryId.value]??mapSummary.value.global:mapSummary.value.global)
@@ -143,12 +143,15 @@ function openOperationCard(section:string,id:string,report=false){
 function openInterruptedDecision(){
  if(interruptedDecision.value)openOperationCard('missions','operations-d-'+interruptedDecision.value.id)
 }
+function openCommandContract(id:string){
+ navigate('contracts')
+ agendaContractId.value=id
+ focusAgendaCard('operations-c-'+id)
+}
 function openCommandOperation(operation:CommandOperation){
  if(operation.decision)return openOperationCard('missions','operations-d-'+operation.decision.id)
  if(operation.tone==='preparation'){
-  navigate('contracts')
-  agendaContractId.value=operation.id
-  return focusAgendaCard('operations-c-'+operation.id)
+  return openCommandContract(operation.id)
  }
  return openOperationCard(operation.tone==='recent'?'history':'missions','operations-m-'+operation.id,operation.tone==='recent')
 }
@@ -350,10 +353,13 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
     <div v-if="activeOperations.length" class="command-operation-list">
      <CommandOperationCard v-for="operation in commandCards.current.filter(item=>item.tone!=='preparation')" :key="operation.id" :operation="operation" :current-turn="game.currentTurn" :disabled="busy||personnelWorking" @open="openCommandOperation(operation)" />
     </div>
+    <div v-if="commandCards.current.some(item=>item.tone==='preparation'&&item.scheduled)" class="command-operation-list">
+     <CommandOperationCard v-for="operation in commandCards.current.filter(item=>item.tone==='preparation'&&item.scheduled)" :key="operation.id" :operation="operation" :current-turn="game.currentTurn" :disabled="busy||personnelWorking" @open="openCommandOperation(operation)" />
+    </div>
     <button v-if="mapSummary.global.counts.preparations" type="button" class="command-activity-line" :disabled="busy||personnelWorking" @click="contractRegion='';agendaContractId='';navigate('contracts')">{{mapSummary.global.counts.preparations}} em preparação</button>
     <button type="button" class="command-activity-line" :disabled="busy||personnelWorking" @click="contractRegion='';agendaContractId='';navigate('contracts')"><span><strong>{{mapSummary.global.counts.available}}</strong> {{mapSummary.global.counts.available===1?'contrato disponível':'contratos disponíveis'}}</span><span class="command-activity-link">Consultar</span></button>
    </section>
-   <FirstMissionGuide :command="command" :employed="personnelSummary.employed||0" concise :disabled="busy||personnelWorking" @navigate="navigate" />
+   <FirstMissionGuide :command="command" :employed="personnelSummary.employed||0" concise :disabled="busy||personnelWorking" @navigate="navigate" @open-contract="openCommandContract" @review-orders="agendaOpen=true" />
    <CommandMobilization :rows="mobilizationRows" :disabled="busy||personnelWorking" @navigate="navigate" />
    <details class="command-secondary"><summary>Resumo da companhia</summary><div class="command-overview">
   <section v-if="commandDeadlines.length||command?.pendingOrders?.length||companyAlerts.length" class="panel command-attention">

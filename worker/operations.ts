@@ -190,10 +190,11 @@ export async function operationAction(db:Database,id:string,owner:string,kind:st
  }throw new ApiError(409,'BUSY','Tente novamente com o mesmo comando.');
 }
 export async function operationsView(db:Database,g:Campaign){
- const recentMissions='SELECT id FROM online_missions WHERE game_id=? ORDER BY started_turn DESC,rowid DESC LIMIT 30';
+ const missionOrder="CASE WHEN status IN ('active','awaiting_decision','returning') THEN 0 ELSE 1 END,started_turn DESC,rowid DESC";
+ const recentMissions='SELECT id FROM online_missions WHERE game_id=? ORDER BY '+missionOrder+' LIMIT 30';
  const rows=await db.batch([
   db.prepare(`${contractViewSelect} WHERE c.game_id=? ${contractBoardFilter}`).bind(g.id),
-  db.prepare('SELECT m.*,c.title AS contract_title,c.type AS contract_type,c.region_id AS contract_region_id,c.intel_json AS contract_intel_json FROM online_missions m LEFT JOIN online_contracts c ON c.game_id=m.game_id AND c.id=m.contract_id WHERE m.game_id=? ORDER BY m.started_turn DESC,m.rowid DESC LIMIT 30').bind(g.id),
+  db.prepare('SELECT m.*,c.title AS contract_title,c.type AS contract_type,c.region_id AS contract_region_id,c.intel_json AS contract_intel_json FROM online_missions m LEFT JOIN online_contracts c ON c.game_id=m.game_id AND c.id=m.contract_id WHERE m.game_id=? AND m.id IN('+recentMissions+') ORDER BY m.started_turn DESC,m.rowid DESC').bind(g.id,g.id),
   db.prepare("SELECT * FROM online_decisions WHERE game_id=? AND status='pending' ORDER BY expires_turn,id LIMIT 30").bind(g.id),
   db.prepare(`SELECT a.* FROM online_mission_assignments a WHERE a.game_id=? AND a.mission_id IN(${recentMissions}) ORDER BY operator_id`).bind(g.id,g.id),
   db.prepare(`WITH recent_reports AS (

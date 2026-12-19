@@ -23,7 +23,22 @@ it('primeira missão: missão já iniciada encerra o roteiro mesmo se requisitos
 })
 
 
-it('primeira missão: ignora a antiga etapa de equipe permanente',()=>{
- const guide=firstMissionGuide({steps:[{id:'squad',title:'Equipe',done:false,tab:'operators'},...steps.map(s=>({...s,done:s.id!=='mission'}))]})!
- expect(guide.next.id).toBe('mission');expect(guide.total).toBe(3)
+
+it('primeira missão: contrato aceito orienta composição direta e abre o contrato',()=>{
+ const guide=firstMissionGuide({steps:steps.map(step=>({...step,done:step.id!=='mission'})),firstMission:{acceptedContractId:'c'}})!
+ expect(guide.total).toBe(3)
+ expect(guide.next).toMatchObject({id:'mission',title:'Monte a formação',contractId:'c'})
+})
+it('primeira missão: compra agendada não sugere comprar novamente',()=>{
+ const guide=firstMissionGuide({steps:steps.map(step=>({...step,done:step.id==='recruit'})),pendingOrders:[{kind:'purchase'}]})!
+ expect(guide.next).toMatchObject({id:'kits',title:'Confirme a compra dos kits',section:'inventory'})
+})
+it('primeira missão: lançamento planejado aguarda confirmação e prioriza conflitos',()=>{
+ const command={steps,firstMission:{queuedContractId:'c'}}
+ expect(firstMissionGuide(command)!.next).toMatchObject({id:'mission',title:'Confirme a mobilização',contractId:'c',review:false})
+ expect(firstMissionGuide({...command,planningError:'Conflito'})!.next).toMatchObject({title:'Revise o planejamento',review:true})
+})
+
+it('primeira missão: conflito em qualquer etapa deve ser resolvido antes de avançar',()=>{
+ expect(firstMissionGuide({steps,pendingOrders:[{kind:'hire'},{kind:'hire'}],planningError:'Conflito'})!.next).toMatchObject({title:'Revise o planejamento',review:true})
 })

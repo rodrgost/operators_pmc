@@ -53,7 +53,7 @@ async function crew(s:Awaited<ReturnType<typeof fixture>>,size=2){for(let i=0;i<
 async function mission(s:Awaited<ReturnType<typeof fixture>>){const formation=await crew(s);await s.action('/equipment/purchases','buy',{catalogId:'combat-1',quantity:1});await s.advance(4,'delivery');const kit=(await s.view()).inventory[0],c=(await s.call(s.path+'/contracts')).data.find((c:any)=>c.type==='security');s.db.prepare('UPDATE online_contracts SET difficulty=1,risk=1 WHERE id=?').run(c.id);await s.action('/contracts/'+c.id+'/accept','accept');return {...formation,c,kit,plan:{...formation.plan,equipmentIds:[kit.id]}};}
 it('catálogo novo tem seis categorias e bônus apenas para o especialista compatível',()=>{
  expect(new Set(purchasableKits.map(k=>k.category))).toEqual(new Set(['combat','sniper','explosives','drone','medical','communication']));
- for(const [category,specialist,type,stage] of [['sniper','sniper','security',2],['explosives','explosives','recovery',2],['drone','drone','reconnaissance',1]]){
+ for(const [category,specialist,type,stage] of [['sniper','sniper','security',2],['explosives','explosives','recovery',2],['drone','drone','reconnaissance',1]] as const){
   const kit={id:category,catalog_id:category+'-1',condition:100,supplies:100};
   const base=equipmentStageEffects([kit],stage,type,new Set()).capacity;
   expect(base).toBeGreaterThan(0);

@@ -521,7 +521,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
   <p v-if="launchScheduled">Confira a ordem e os custos antes de confirmar o próximo avanço.</p>
   <button v-else type="button" class="primary action-block" :disabled="locked" @click="emit('follow-operation',launchedMission.id)">Acompanhar operação →</button>
  </section>
- <section v-if="mode==='operations'&&!viewingHistory&&(data.pendingOrders??[]).some((o:any)=>o.kind==='start')" class="panel mission-handoff"><h2>Mobilização aguardando confirmação</h2><p>Avance o tempo para confirmar o início. A equipe e os kits ainda não estão reservados.</p><button class="secondary action-block" :disabled="locked" @click="emit('navigate','contracts')">Revisar contratos →</button></section>
+ <section v-if="mode==='operations'&&!viewingHistory&&(data.pendingOrders??[]).some((o:any)=>o.kind==='start')" class="panel mission-handoff"><h2>Mobilização aguardando confirmação</h2><p>Avance o tempo para confirmar o início. Os operadores e recursos estão comprometidos no planejamento; as reservas são confirmadas no avanço.</p><button class="secondary action-block" :disabled="locked" @click="emit('navigate','contracts')">Revisar contratos →</button></section>
  <h1 v-if="viewingHistory" class="operations-history-title section-page-title">Histórico de operações</h1>
  <div v-else-if="mode==='operations'" class="personnel-summary"><span>{{data.missions.filter((m:any)=>ongoingMissionStatuses.includes(m.status)).length}} / {{data.capacity||1}} operações simultâneas</span><span>{{data.decisions.length}} decisões pendentes</span></div>
  <SectionNav :game-id="game.id" scope="operations" v-if="mode==='operations'&&!viewingHistory" v-model="operationSection" label="Seções de operações" :disabled="locked" :items="[['missions','Em andamento'],['history','Histórico']]" />
@@ -919,11 +919,11 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 <MissionTurnBrief :mission="m" :game="game" :current-turn="data.currentTurn" />
 <div class="personnel-actions">
  <button class="primary" @click="details(m)">{{m.endedTurn==null?'Ver relatório':'Ver resultado'}}</button><button v-if="['active','awaiting_decision'].includes(m.status)" class="secondary" :disabled="locked||!!scheduled(m.id).length" @click="withdrawal=m">Solicitar retirada</button></div>  <PendingOrderNotice :orders="scheduled(m.id)" label-kind="mission" :label-code="m.contractType" :disabled="locked" @remove="run('/orders/'+$event+'/cancel')" />
- <button v-if="m.crew.length" type="button" class="secondary action-block briefing-open" @click="showBriefing($event,m.id,true)">{{m.endedTurn==null?'Equipe atual':'Equipe no retorno'}} · {{m.crew.length}} →</button>
+ <button v-if="m.crew.length" type="button" class="secondary action-block briefing-open" @click="showBriefing($event,m.id,true)">{{m.endedTurn==null?'Formação atual':'Formação no retorno'}} · {{m.crew.length}} →</button>
 </section>
-<section v-if="m.crew.length" class="panel operator-card contract-briefing-page" :inert="!briefingPages.has(m.id)" :aria-label="m.endedTurn==null?'Equipe atual':'Equipe no retorno'">
+<section v-if="m.crew.length" class="panel operator-card contract-briefing-page" :inert="!briefingPages.has(m.id)" :aria-label="m.endedTurn==null?'Formação atual':'Formação no retorno'">
  <button type="button" class="secondary briefing-back" @click="showBriefing($event,m.id,false)">← Resumo da operação</button>
- <h3>{{m.endedTurn==null?'Equipe atual':'Equipe no retorno'}}</h3>
+ <h3>{{m.endedTurn==null?'Formação atual':'Formação no retorno'}}</h3>
  <MissionSnapshot v-for="member in missionCrew(m)" :key="member.operatorId" :name="member.name" :caption="member.caption" :metrics="missionCrewMetrics(member.condition)" />
 </section>
 </div>
@@ -977,7 +977,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
    </div>
   </details>
   <details v-if="returnCrew.length" class="card-details">
-   <summary>Equipe no retorno</summary>
+   <summary>Formação no retorno</summary>
    <MissionSnapshot v-for="operator in returnCrew" :key="operator.operatorId"
     :name="operator.name" :caption="[operator.injurySeverity==='serious'?'Ferimento grave':undefined,operator.shakenTurns?'Abalado por '+formatCampaignDuration(operator.shakenTurns):undefined,operator.availability?availabilityLabels[operator.availability]:undefined].filter(Boolean).join(' · ')" :metrics="missionCrewMetrics(operator)" />
   </details>

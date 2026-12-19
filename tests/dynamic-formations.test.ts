@@ -44,6 +44,10 @@ for(const queued of [false,true])it('formação sem equipe permanente: planejame
   s.db.prepare('UPDATE online_contracts SET risk=1,difficulty=1 WHERE id=?').run(contract.id);
   const route='/contracts/'+contract.id;
   expect((await action(route+'/accept','accept')).status).toBe(200);
+  const acceptedCenter=(await s.call(path+'/command-center')).data;
+  expect(acceptedCenter.firstMission).toEqual({acceptedContractId:contract.id,queuedContractId:null});
+  expect(acceptedCenter.agenda.find((entry:any)=>entry.targetId===contract.id)).toMatchObject({requiresAction:true});
+  expect(acceptedCenter.steps.find((step:any)=>step.id==='mission').done).toBe(false);
   const pair=[ids[0],ids[1]].sort();
   s.db.prepare('INSERT INTO online_familiarity (game_id,operator_low,operator_high,score) VALUES (?,?,?,?)').run(game.id,...pair,90);
   const plan={memberIds:ids,leaderId:ids[2],deputyId:ids[0],equipmentIds:['kit'],directives:{posture:'cautious',priority:'objective',riskTolerance:'low',withdrawalPolicy:'conservative'}};
@@ -62,6 +66,16 @@ for(const queued of [false,true])it('formação sem equipe permanente: planejame
   const started=await action(route+'/start','start',plan);
   expect(started.status,JSON.stringify(started.data)).toBeLessThan(300);
   if(queued){
+   const queuedCenter=(await s.call(path+'/command-center')).data;
+   expect(queuedCenter.firstMission.queuedContractId).toBe(contract.id);
+   expect(queuedCenter.planningError).toBeNull();
+   expect(queuedCenter.agenda.find((entry:any)=>entry.targetId===contract.id)).toMatchObject({requiresAction:false,title:expect.stringContaining('Mobilização agendada')});
+   const oldFatigue=s.db.prepare('SELECT fatigue FROM online_operators WHERE game_id=? AND id=?').get(game.id,ids[0]) as {fatigue:number};
+   s.db.prepare('UPDATE online_operators SET fatigue=100 WHERE game_id=? AND id=?').run(game.id,ids[0]);
+   const blockedCenter=(await s.call(path+'/command-center')).data;
+   expect(blockedCenter.planningError).toBeTruthy();
+   expect(blockedCenter.agenda.find((entry:any)=>entry.targetId===contract.id)).toMatchObject({requiresAction:true});
+   s.db.prepare('UPDATE online_operators SET fatigue=? WHERE game_id=? AND id=?').run(oldFatigue.fatigue,game.id,ids[0]);
    const planned=(await s.call(path+'/personnel')).data.operators;
    expect(planned.find((op:any)=>op.id===ids[2])).toMatchObject({currentMission:null,pendingMission:{contractId:contract.id,title:contract.title,role:'leader'}});
    expect(planned.find((op:any)=>op.id===ids[0]).pendingMission.role).toBe('deputy');
@@ -70,6 +84,10 @@ for(const queued of [false,true])it('formação sem equipe permanente: planejame
    expect((await action('/operators/'+ids[1]+'/activities','pending-rest',{type:'rest'})).data.code).toBe('PENDING_ORDER_CONFLICT');
    expect((await action('/advance','start-turn',{turns:1,stopOnImportant:false})).data.status).toBe('completed');
   }
+  const activeCenter=(await s.call(path+'/command-center')).data;
+  expect(activeCenter.firstMission.queuedContractId).toBeNull();
+  expect(activeCenter.steps.find((step:any)=>step.id==='mission').done).toBe(true);
+  expect(activeCenter.agenda.find((entry:any)=>entry.targetId===contract.id)).toBeUndefined();
   const mission=(await s.call(path+'/missions/mission-start')).data;
   expect(mission).toMatchObject({leaderId:ids[2],deputyId:ids[0],directives:plan.directives});
   expect(mission).not.toHaveProperty('squadId');

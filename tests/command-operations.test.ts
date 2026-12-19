@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest'
-import {commandOperations} from '../apps/web/utils/commandOperations.ts'
+import {commandOperations,commandRosterNames} from '../apps/web/utils/commandOperations.ts'
 
 it('prioriza decisões por prazo, separa preparação e resultados e ignora decisões já ordenadas na faixa',()=>{
  const operations={
@@ -34,4 +34,16 @@ it('prioriza decisões por prazo, separa preparação e resultados e ignora deci
  expect(view.current[4]).toMatchObject({status:'Mobilização agendada',formation:'2 operadores · Líder: Ana',regionId:'karsen'})
  expect(view.recent.map(card=>card.id)).toEqual(['recent'])
  expect(view.recent[0].regionId).toBe('arken')
+})
+
+it('mobilização inválida permanece visível com nomes de contratações agendadas e substituto',()=>{
+ const people={operators:[{id:'a',name:'Ana'}],candidates:[{id:'b',name:'Bruno'}]}
+ const view=commandOperations({contracts:[{id:'c',title:'Contrato',type:'security',status:'accepted'}]},commandRosterNames(people),[{kind:'start',target:'c',command:{memberIds:['a','operator-b'],leaderId:'a',deputyId:'operator-b'}}],10,true)
+ expect(view.current[0]).toMatchObject({scheduled:true,status:'Mobilização a revisar',formation:'2 operadores · Líder: Ana',members:['Ana','Bruno'],deputy:'Bruno'})
+})
+it('líder efetivo substitui o papel original na formação ativa',()=>{
+ const mission={id:'m',contractId:'c',status:'active',leaderId:'b',deputyId:'b',crew:[{operatorId:'a',name:'Ana',role:'leader'},{operatorId:'b',name:'Bruno',role:'deputy'}]}
+ const view=commandOperations({missions:[mission]},[],[],10)
+ expect(view.current[0]).toMatchObject({formation:'2 operadores · Líder: Bruno',members:['Ana','Bruno']})
+ expect(view.current[0].deputy).toBeUndefined()
 })

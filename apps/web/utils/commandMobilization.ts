@@ -1,7 +1,7 @@
 export type MobilizationRow = {
  id:string; title:string; icon:string; tab:string; section:string; total:number;
  clear:number; caution:number; blocked:number; occupied:number; reserved:number;
- reasons:string[]; clearLabel:string
+ reasons:string[]; clearLabel:string; pendingHires?:number; pendingHiresReserved?:number
 }
 const live=new Set(['active','awaiting_decision','returning'])
 const available=(op:any)=>op.missionAvailable??op.availability==='available'
@@ -17,6 +17,10 @@ export function commandMobilization(people:any,logistics:any,missions:any[]=[],o
  const row=(id:string,title:string,icon:string,tab:string,section:string,clearLabel='sem restrições'):MobilizationRow=>({id,title,icon,tab,section,total:0,clear:0,caution:0,blocked:0,occupied:0,reserved:0,reasons:[],clearLabel})
  const operators=row('operators','Operadores','company','operators','roster')
  const operatorReasons=new Map<string,number>()
+ const existingPeople=new Set((people?.operators??[]).filter((op:any)=>op.employment).map((op:any)=>op.id))
+ const futureHires=new Set(orders.filter(o=>o.kind==='hire'&&o.command?.candidateId).map(o=>'operator-'+o.command.candidateId).filter(id=>!existingPeople.has(id)))
+ operators.pendingHires=futureHires.size
+ operators.pendingHiresReserved=[...futureHires].filter(id=>reservedPeople.has(id)).length
  const occupiedPeople=new Set(missions.filter(m=>live.has(m.status)).flatMap(m=>(m.crew??[]).map((member:any)=>member.operatorId)))
  const blockedLabels:Record<string,string>={exhausted:'exaustos',recovery_needed:'precisam de recuperação',recovery:'em recuperação',contract_pending:'com vínculo pendente',training:'em treinamento',rest:'em descanso'}
  for(const op of people?.operators??[]){
