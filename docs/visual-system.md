@@ -55,3 +55,21 @@ Não usar indicadores de apresentação para determinar elegibilidade, custo ou 
 - Seleção de formação utiliza as mesmas barras de capacidade, entrosamento e compatibilidade de atributos. A variante de rótulo visualmente oculto mantém o nome da métrica disponível ao leitor de tela; não altera os valores nem a elegibilidade.
 - Contratos mantêm miniaturas, acesso ao dossiê e avisos de impedimento; pagamento, prazo, mínimo de operadores, kits e situação têm hierarquia explícita. Dossiê preserva briefing, faixas de inteligência, condições de aceite e preparação.
 - Superfícies, foco, tipografia e CTA do dossiê utilizam os tokens do comando, sem interferir no papel das fichas. Nenhuma mudança de regras, ações, API ou persistência.
+
+## Fase 6 — Revisão de responsividade e acessibilidade
+- Alinhamento da área de comando à margem móvel compartilhada, mantendo o mapa horizontal intacto.
+- Dossiês de mundo e operadores passam a encaixar pelo início; filtros, histórico e seções diplomáticas abertas não forçam encaixe. Removida a área de preenchimento artificial de meia tela ao fim do mundo.
+- Em até 360 px, os quatro passos de preparação são distribuídos em duas colunas, os cards de contrato ganham espaço para o texto e o botão de missão da ficha pode ocupar a linha inteira. Navegação e dock mantêm áreas de toque e rótulos legíveis.
+- Diálogos preservam rolagem independente, foco de retorno, margens de área segura e ação de fechar; em alturas de até 420 px reduzem margens/padding. Histórico de operador permite rolagem em orientação horizontal.
+- Testes de estrutura responsiva verificam os estilos, compilação de componentes e preservação do scrollport. Não equivalem a testes de renderização.
+
+### Checklist de conferência em dispositivo
+A compilação online foi preparada localmente e a campanha de teste foi criada no preview isolado. A tentativa de emulação Chromium ficou bloqueada porque o executável do navegador não estava instalado no ambiente; nenhuma captura visual em Android foi validada. Antes de publicar:
+- 320 × 640, 360 × 800 e 412 × 915 CSS px em retrato; 800 × 360 em paisagem.
+- Comando: mapa, expansão e país selecionado; navegar até as operações e retornar.
+- Sede: módulos, estoques, garagem e diálogos de melhoria; valores com nomes longos.
+- Contratos: lista com impedimentos e rivais, briefing, preparação, seleção da formação e retorno sem perder ordens.
+- Operadores: efetivo, candidatos, comparação, gesto e botão de histórico; nenhuma ficha cortada ou texto sobreposto.
+- Mundo: faixas estimadas, histórico e relações expansíveis; rolagem sem salto e sem área vazia artificial.
+- Agenda e avanço: rodapé não cobre conteúdo; diálogos abrem, rolam e fecham por toque e teclado. Finanças e fichas mantêm suas identidades.
+- Conferir ausência de rolagem horizontal involuntária, foco visível, rótulos e controles nas bordas seguras, inclusive quando o teclado Android está aberto.

@@ -481,7 +481,9 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
   container-type:size;
   scroll-snap-type:y proximity;
  }
- :global(.personnel-scroll-snap:has(.card-list-options[open])){
+ :global(.personnel-scroll-snap:has(.card-list-options[open])),
+ :global(.personnel-scroll-snap:has(.is-history-open)),
+ :global(.world-scroll-snap:has(.country-details[open])){
   scroll-snap-type:none;
  }
  .personnel-scroll-snap>.content{
@@ -489,18 +491,8 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
  }
  .personnel-scroll-snap :deep(.personnel-directory .operator-card[data-action-card]),
  .world-scroll-snap :deep(.world-region-snap){
-  scroll-snap-align:center;
- }
- .personnel-scroll-snap :deep(.personnel-directory .operator-dossier){
   scroll-snap-align:start;
   scroll-margin-block-start:var(--space-1);
- }
- /* Give the final centered card room to reach its snap position. */
- .world-scroll-snap :deep(.country-view:has(.world-region-snap))::after{
-  content:"";
-  display:block;
-  block-size:50cqh;
-  pointer-events:none;
  }
 }
 .command-overview{display:grid;gap:var(--space-3)}
@@ -508,6 +500,7 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
 .command-map--workspace{display:block;width:100%;margin:0;padding:0}
 .campaign-scroll--command-map-expanded{overflow:hidden!important}
 .command-workspace--map-expanded,.command-workspace--map-expanded>.command-map--workspace{height:100%}
+@media(max-width:999px){.command-workspace{--command-content-inset:var(--mobile-gutter)}}
 .command-activity{display:grid;gap:var(--space-3);padding:var(--space-3) var(--command-content-inset)}
 .command-overview-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-1)}
 .command-stat{display:grid;gap:var(--space-1);justify-items:start;align-content:start;min-height:var(--control-touch-size);padding:var(--space-2);font:inherit;text-align:left;color:var(--color-text);white-space:normal;overflow-wrap:anywhere}
@@ -516,8 +509,9 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
 .command-stat:hover:not(:disabled){border-color:var(--command-accent)}
 .command-preview-list{display:grid;gap:var(--space-2)}
 .command-preview-heading{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);min-width:0}
+.command-preview-heading>*{min-width:0}
 .command-preview-heading h2{font-size:var(--text-section);margin:0;overflow-wrap:anywhere}
-.command-text-action{min-height:var(--control-compact-size);border:0;background:transparent;color:var(--command-accent);padding:0 var(--space-1);font:inherit}
+.command-text-action{min-height:var(--control-compact-size);border:0;background:transparent;color:var(--command-accent);padding:0 var(--space-1);font:inherit;white-space:normal;overflow-wrap:anywhere}
 .command-pending-section{display:grid;gap:var(--space-2);margin:0 var(--command-content-inset) var(--space-3)}
 .command-pending-row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:var(--space-1) var(--space-2);min-height:var(--control-touch-size);width:100%;padding:var(--space-2) var(--space-3);border:0;background:transparent;color:var(--color-text);font:inherit;text-align:left;white-space:normal;overflow-wrap:anywhere}
 .command-pending-row+.command-pending-row{border-top:1px solid var(--command-line)}
@@ -536,7 +530,7 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
 .command-overview>.command-details:not([open]){padding-block:0}
 .command-contracts{justify-self:start}
 .preparation-return-link{grid-column:1/-1;display:flex;align-items:center;gap:var(--space-2);min-width:0;min-height:44px;text-align:left;padding:6px 10px;font-size:var(--text-caption)}
-.preparation-return-link strong{white-space:nowrap}
+.preparation-return-link strong{min-width:0;white-space:normal;overflow-wrap:anywhere}
 .preparation-return-link>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--command-info)}
 </style>
 

@@ -1089,8 +1089,8 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .contract-list-requirements{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px var(--space-2)}
 .contract-list-requirements>span{max-width:100%}
 .contract-list-heading{display:flex;align-items:start;gap:4px}
-.contract-list-heading h2{margin:0;font-size:var(--text-subtitle);line-height:1.05}
-.contract-card-open{padding:0;min-height:0;min-width:0;border:0;background:none;color:inherit;font:inherit;text-align:start}
+.contract-list-heading h2{min-width:0;overflow-wrap:anywhere;margin:0;font-size:var(--text-subtitle);line-height:1.05}
+.contract-card-open{max-width:100%;white-space:normal;overflow-wrap:anywhere;padding:0;min-height:0;min-width:0;border:0;background:none;color:inherit;font:inherit;text-align:start}
 .contract-card-open::after{content:"";position:absolute;inset:0}
 .contract-list-heading :deep(.card-news){position:relative;z-index:1}
 .contract-list-terms{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--space-1) var(--space-2);min-width:0}
@@ -1134,7 +1134,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .planner-heading{margin-bottom:var(--space-2);color:#b6c9d1}
 .mission-planner>h2{margin:0 0 var(--space-1)}
 .mission-planner .preparation-nav{margin:var(--space-3) 0}
-.mission-planner .preparation-nav button{min-height:48px;padding-block:4px;gap:2px}
+.mission-planner .preparation-nav button{overflow-wrap:anywhere;min-height:var(--control-touch-size);padding-block:4px;gap:2px}
 .planner-briefing{margin-top:var(--space-3)}
 .planner-action{display:grid;gap:var(--space-1);margin-top:var(--space-3);padding:var(--space-2);border:1px solid var(--command-line);border-radius:0;background:var(--command-surface)}
 .planner-action p{font-size:var(--text-caption);line-height:1.4;color:var(--command-warning)}
@@ -1152,6 +1152,12 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
  .contract-filters{grid-template-columns:1fr}
  .contract-list-card{grid-template-columns:clamp(70px,24%,100px) minmax(0,1fr) auto}
  .contract-card-chevron{font-size:var(--text-section)}
+}
+@media(max-width:360px){
+ .contract-list-card{grid-template-columns:64px minmax(0,1fr) auto;gap:var(--space-1)}
+ .mission-planner .preparation-nav{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .formation-operator{grid-template-columns:20px 36px minmax(0,1fr) auto;gap:var(--space-1)}
+ .formation-operator :deep(.operator-portrait){width:36px;height:43px}
 }
 .mission-closing { display:grid; gap:.55rem; margin-bottom:1.25rem; }
 .mission-closing > :is(h3,p) { margin:0; }
