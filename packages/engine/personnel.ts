@@ -120,7 +120,7 @@ function formationPairs(ids:readonly string[]){
  const sorted=[...new Set(ids)].sort();
  return sorted.flatMap((low,i)=>sorted.slice(i+1).map(high=>({low,high})));
 }
-export function formationFamiliarity(p:Personnel,ids:readonly string[]){
+export function formationFamiliarity(p:Pick<Personnel,'familiarity'>,ids:readonly string[]){
  const pairs=formationPairs(ids);
  if(!pairs.length)return 0;
  return pairs.reduce((sum,{low,high})=>sum+(p.familiarity.find(f=>f.operator_low===low&&f.operator_high===high)?.score??0),0)/pairs.length;

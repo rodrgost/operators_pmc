@@ -36,7 +36,7 @@ it('UI contratos: aceitos e aceites agendados precedem ofertas, com próximos pr
 it('UI levantamento atualiza recomendações conforme equipe e kits selecionados',()=>{
  const source=readFileSync('apps/web/components/OperationsPanel.vue','utf8').split('<script setup lang="ts">')[1].split('</script>')[0].replace(/^import .*$/gm,'');
  const ctx:any={evaluateSurveyPreparation,useNavigationNews:()=>({}),useActionFeedback:()=>({feedbackTarget:{value:''},captureAction:()=>{}}),defineProps:()=>({game:{id:'g'},mode:'contracts'}),defineEmits:()=>()=>{},ref:(value:any)=>({value}),computed:(input:any)=>typeof input==='function'?{get value(){return input()}}:{get value(){return input.get()},set value(v){input.set(v)}},useState:(_key:string,init:any)=>({value:init()}),watch:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{}};
- runInNewContext(ts.transpileModule(source+';globalThis.h={data,people,selectedContract,members,reinforcements,equipmentIds,surveyPreparation};',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,ctx);
+ runInNewContext(ts.transpileModule(source+';globalThis.h={data,people,selectedContract,members,equipmentIds,surveyPreparation};',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,ctx);
  const h=ctx.h;
  h.selectedContract.value={returnObjective:{kind:'survey',detail:'detalhado',minimumPerception:55,minimumKitQuality:2}};
  h.people.value={operators:[{id:'a',name:'Ana',attributes:{perception:50}},{id:'b',name:'Bia',attributes:{perception:60}}]};
@@ -44,7 +44,7 @@ it('UI levantamento atualiza recomendações conforme equipe e kits selecionados
  h.members.value=['a'];
  expect(h.surveyPreparation.value.perception.met).toBe(false);
  expect(h.surveyPreparation.value.kit.met).toBe(false);
- h.reinforcements.value=['b'];h.equipmentIds.value=['kit'];
+ h.members.value=['a','b'];h.equipmentIds.value=['kit'];
  expect(h.surveyPreparation.value.perception.best.name).toBe('Bia');
  expect(h.surveyPreparation.value.perception.met).toBe(true);
  expect(h.surveyPreparation.value.kit.met).toBe(true);

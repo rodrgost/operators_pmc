@@ -3,7 +3,7 @@ import {firstMissionGuide,type PreparationStep} from '../utils/firstMission'
 const props=defineProps<{command:any;employed?:number;concise?:boolean;disabled?:boolean}>()
 const emit=defineEmits<{navigate:[destination:string,section?:string]}>()
 const guide=computed(()=>firstMissionGuide(props.command,props.employed))
-const sections:Record<string,string>={recruit:'recruitment',squad:'squads',kits:'catalog',mission:''}
+const sections:Record<string,string>={recruit:'recruitment',kits:'catalog',mission:''}
 function open(step:PreparationStep){emit('navigate',step.tab,sections[step.id]||'')}
 </script>
 <template>

@@ -3,28 +3,30 @@ import {readFileSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
 import ts from 'typescript'
 import {computed,nextTick,ref,watch} from 'vue'
+import {maxFormationSize,missionOperatorEligible,missionReadiness} from '../apps/web/composables/missionReadiness.ts'
+import {formationFamiliarity} from '../packages/engine/personnel.ts'
+import {missionFitWeights,missionFitScore} from '../apps/web/utils/missionFitScore.ts'
 function fixture(requiredEquipment:string[]=[]){
  let status='available'
  let missions:any[]=[]
  let inventory:{id:string;category:string;ready:boolean}[]=[]
- let pendingOrders:{kind:string;target:string;command?:{equipmentIds:string[]}}[]=[]
+ let pendingOrders:{kind:string;target:string;command?:{equipmentIds?:string[];memberIds?:string[]}}[]=[]
  const store:Record<string,any>={}
- const contract=()=>({id:'c',title:'Escolta',status,requiredEquipment})
- const staff={operators:[{id:'a',availability:'available'},{id:'b',availability:'available'}],squads:[{id:'s',ready:true,memberIds:['a','b'],leaderId:'a',directives:{posture:'balanced',priority:'team_safety',riskTolerance:'medium',withdrawalPolicy:'normal'}}]}
- const context:any={useActionFeedback:()=>({feedbackTarget:{value:''},captureAction:()=>{}}),useNavigationNews:()=>({markRead:()=>{},status:()=>undefined}),defineProps:()=>({game:{id:'g'},mode:'contracts'}),defineEmits:()=>()=>{},ref,computed,useState:(key:string,init:any)=>store[key]??(store[key]=ref(init())),watch,nextTick,scrollCampaignElement:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{},crypto:{randomUUID:()=> 'request'},$fetch:async(path:string,options:any={})=>{
+ const contract=()=>({id:'c',title:'Escolta',type:'escort',minimumOperators:2,status,requiredEquipment})
+ const staff={operators:[{id:'a',name:'Ana',employment:{},availability:'available',attributes:{combat:90,leadership:90,perception:90,endurance:90,stealth:90,technical:90}},{id:'b',name:'Bia',employment:{},availability:'available',attributes:{combat:60,leadership:60,perception:60,endurance:60,stealth:60,technical:60}},{id:'c',name:'Caio',employment:{},availability:'mission'}],squads:[],familiarity:[{operator_low:'a',operator_high:'b',score:60}]}
+ const context:any={maxFormationSize,missionOperatorEligible,missionReadiness,formationFamiliarity,missionFitWeights,missionFitScore,useActionFeedback:()=>({feedbackTarget:{value:''},captureAction:()=>{}}),useNavigationNews:()=>({markRead:()=>{},status:()=>undefined}),defineProps:()=>({game:{id:'g'},mode:'contracts'}),defineEmits:()=>()=>{},ref,computed,useState:(key:string,init:any)=>store[key]??(store[key]=ref(init())),watch,nextTick,scrollCampaignElement:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{},crypto:{randomUUID:()=> 'request'},$fetch:async(path:string,options:any={})=>{
   if(path.endsWith('/plan'))return {valid:true}
   if(options.method){status='accepted';return {action:'accept'}}
   if(path.endsWith('/personnel'))return staff
   return {contracts:[contract()],missions,decisions:[],stateVersion:1,logistics:{inventory},pendingOrders}
  }}
  const source=readFileSync('apps/web/components/OperationsPanel.vue','utf8').split('<script setup lang="ts">')[1].split('</script>')[0].replace(/^import .*$/gm,'')
- runInNewContext(ts.transpileModule(source+';globalThis.h={refresh,plan,run,planBody,equipmentIds,selectedContract,missionContext,preparationStep,preview,availableSquads};',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,context)
- staff.squads.unshift({...staff.squads[0],id:'unready',ready:false})
- return {h:context.h,contract,setMissions:(value:any[])=>missions=value,setStatus:(value:string)=>status=value,
+ runInNewContext(ts.transpileModule(source+';globalThis.h={refresh,plan,run,planBody,equipmentIds,selectedContract,missionContext,preparationStep,preview,formationOptions,members,leader,deputy,toggleMember,syncLeadership,familiarity,formationNotice};',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,context)
+ return {h:context.h,contract,staff,setMissions:(value:any[])=>missions=value,setStatus:(value:string)=>status=value,
   setInventory:(value:typeof inventory)=>inventory=value,setPendingOrders:(value:typeof pendingOrders)=>pendingOrders=value}
 }
 it('jornada: aceitar preserva equipe e kits e revisa o plano para confirmar a mobilização',async()=>{
- const {h,contract}=fixture();await h.refresh();h.plan(contract());h.equipmentIds.value=['kit'];h.preparationStep.value='plan'
+ const {h,contract}=fixture();await h.refresh();h.plan(contract());h.toggleMember(h.formationOptions.value[0]);h.toggleMember(h.formationOptions.value[1]);h.leader.value='a';h.deputy.value='b';h.equipmentIds.value=['kit'];h.preparationStep.value='plan'
  const before=JSON.parse(JSON.stringify(h.planBody()));await h.run('/contracts/c/accept');await h.refresh()
  expect(JSON.parse(JSON.stringify(h.planBody()))).toEqual(before);expect(h.selectedContract.value.status).toBe('accepted');expect(h.preparationStep.value).toBe('launch');expect(JSON.parse(JSON.stringify(h.preview.value.body))).toEqual(before);expect(h.missionContext.value.contractId).toBe('c')
 })
@@ -42,15 +44,27 @@ it('relatórios: resposta tardia não substitui a missão selecionada',async()=>
  expect(ctx.h.departure.value).toBe('b');expect(ctx.h.reports.value[0].id).toBe('b-report');expect(ctx.h.reportsLoading.value).toBe(false)
 })
 
-it('jornada: oculta equipe pendente ou em missão e limpa a seleção antiga',async()=>{
- const {h,contract,setMissions}=fixture()
+it('jornada: seleção direta sem equipe, mantém os aptos e limpa somente os papéis inválidos',async()=>{
+ const {h,contract,staff,setPendingOrders}=fixture()
  await h.refresh();h.plan(contract())
- expect(h.availableSquads.value.map((s:any)=>s.id)).toEqual(['s'])
- expect(h.planBody().squadId).toBe('s')
- setMissions([{squadId:'s',status:'returning'}]);await h.refresh()
- expect(h.availableSquads.value).toHaveLength(0)
- expect(h.planBody().squadId).toBe('')
- expect(h.planBody().memberIds).toHaveLength(0)
+ expect(h.planBody().memberIds).toEqual([])
+ expect(h.formationOptions.value.map((o:any)=>o.id)).toEqual(['a','b','c'])
+ expect(h.formationOptions.value[0].fit).toBeGreaterThan(h.formationOptions.value[1].fit)
+ expect(h.planBody()).not.toHaveProperty('squadId')
+ expect(h.planBody()).not.toHaveProperty('reinforcementIds')
+ const get=(id:string)=>h.formationOptions.value.find((o:any)=>o.id===id)
+ h.toggleMember(get('c'));expect(h.members.value).toEqual([])
+ h.toggleMember(get('a'));h.toggleMember(get('b'));h.leader.value='a';h.deputy.value='b'
+ expect(h.familiarity.value).toBe(60)
+ setPendingOrders([{kind:'start',target:'other-contract',command:{memberIds:['a']}}]);await h.refresh()
+ expect(h.planBody().memberIds).toEqual(['b'])
+ expect(h.planBody().leaderId).toBeUndefined()
+ expect(h.planBody().deputyId).toBe('b')
+ expect(h.formationNotice.value).toContain('indisponível')
+ h.leader.value='b';h.syncLeadership();expect(h.planBody().deputyId).toBeNull()
+ staff.operators[2].availability='available';await h.refresh()
+ h.toggleMember(get('c'));expect(h.planBody().memberIds).toEqual(['b','c'])
+ h.toggleMember(get('b'));expect(h.planBody().leaderId).toBeUndefined()
 })
 
 it('jornada: marca um kit obrigatório apto por categoria e preserva as escolhas manuais',async()=>{
@@ -87,4 +101,14 @@ it('jornada: marca um kit obrigatório apto por categoria e preserva as escolhas
  setInventory([...inventory,{id:'medical-ready',category:'medical',ready:true}])
  await h.refresh()
  expect(h.planBody().equipmentIds).toEqual(['recon','medical-ready'])
+})
+
+it('jornada: limite total de formação, sem distinção de especialidade ou equipe',async()=>{
+ const {h,contract,staff}=fixture()
+ for(let i=0;i<9;i++)staff.operators.push({id:'extra-'+i,name:'Operador '+i,employment:{},availability:'available'} as any)
+ await h.refresh();h.plan(contract())
+ for(const operator of h.formationOptions.value)h.toggleMember(operator)
+ expect(h.members.value).toHaveLength(maxFormationSize)
+ h.toggleMember(h.formationOptions.value.find((o:any)=>o.id===h.members.value[0]))
+ expect(h.members.value).toHaveLength(maxFormationSize-1)
 })
