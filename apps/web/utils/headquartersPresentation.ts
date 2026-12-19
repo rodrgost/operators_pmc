@@ -29,3 +29,15 @@ export interface UpgradeMetric {
   currentValue?: number
   nextValue?: number
 }
+
+// Explicitly list artwork created in phase 3; legacy kits use their icon instead.
+const illustratedKitCategories = new Set(['combat','sniper','explosives','drone','medical','communication'])
+export function kitArtwork(category: string): string | undefined {
+  return illustratedKitCategories.has(category) ? '/images/kits/'+category+'.webp' : undefined
+}
+
+// A visual cue only. The server-provided readiness remains authoritative.
+export function conditionTone(value: number, minimum: number): 'normal' | 'warning' | 'danger' {
+  if (value <= 0) return 'danger'
+  return value < minimum ? 'warning' : 'normal'
+}

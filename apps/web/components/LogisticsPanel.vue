@@ -122,6 +122,12 @@ function upgradeTitle(facility:Facility){
 }
 watch([selectedFacility,()=>props.game.id],()=>{upgradeOpen.value=false})
 const kitCategory=ref(''),selectedKitId=ref('')
+const kitView=computed<'owned'|'catalog'>(()=>props.section==='catalog'?'catalog':'owned')
+function setKitView(view:'owned'|'catalog'){
+ if(view===kitView.value)return
+ kitCategory.value=''
+ emit('update:section',view==='catalog'?'catalog':'inventory')
+}
 const purchaseOrders=computed(()=>(data.value?.pendingOrders??[]).filter((order:any)=>order.kind==='purchase'))
 const catalogGroups=computed(()=>kitCatalogGroups(data.value?.catalog??[]))
 const plannedLoad=computed(()=>{
@@ -254,11 +260,11 @@ watch(()=>[props.game.id,props.game.stateVersion],refresh)
 watch(()=>props.game.id,()=>{kitCategory.value='';facilityOrigin.value='headquarters'})
 onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 
-watch(mode,()=>{kitCategory.value=''})
-watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
+watch(()=>props.section,()=>{kitCategory.value=''})
+watch([()=>props.kitNavigation,()=>!!data.value,mode,()=>props.section],([kit,loaded,section,route])=>{
  if(!loaded||section!=='inventory'||!kit?.category)return
  if(kit.catalogId)pendingPurchases.value?.focus()
- else if(props.section==='catalog')openPurchase(kit.category)
+ else if(route==='catalog')openPurchase(kit.category)
  else{
   const item=data.value.inventory.find((item:any)=>item.category===kit.category)
   if(item)document.getElementById('logistics-k-'+item.id)?.focus()
@@ -349,26 +355,29 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
    @cancel="cancelQueued" />
  </template>
  <template v-else-if="!facilityDetail">
-  <dl class="headquarters-maintenance depot-summary">
-   <dt>Armazenagem comprometida</dt><dd>{{plannedLoad}} / {{data.loadCapacity}}</dd>
-   <dt>Vagas de serviço ocupadas</dt><dd>{{preparationUsage}} / {{data.preparationCapacity}}</dd>
-  </dl>
-  <p class="service-note">Reparo e reposição automáticos, com melhora e cobrança por dia trabalhado. Kits aptos podem interromper o serviço na mobilização.</p>
-  <div v-if="availableGroups.length" role="group" aria-labelledby="depot-buy-title">
-   <h3 id="depot-buy-title" class="kit-buy-title">Comprar kits</h3>
-   <div class="kit-buy-options">
-    <button v-for="group in availableGroups" :key="group.category" type="button" class="secondary"
+  <div class="depot-summary">
+   <CapacityBar label="Armazenagem comprometida" :value="plannedLoad" :maximum="data.loadCapacity" />
+   <CapacityBar label="Vagas de serviço ocupadas" :value="preparationUsage" :maximum="data.preparationCapacity" />
+  </div>
+  <ResourceViewTabs :view="kitView" label="Visão do depósito" owned-label="Meus kits" catalog-label="Comprar kits"
+   :owned-count="data.inventory.length" :catalog-count="catalogGroups.length"
+   owned-id="depot-inventory-view" catalog-id="depot-catalog-view" @update:view="setKitView" />
+  <section v-show="kitView==='catalog'" id="depot-catalog-view" aria-label="Comprar kits">
+   <div v-if="availableGroups.length" class="kit-buy-options" role="group" aria-label="Categorias disponíveis">
+    <button v-for="group in availableGroups" :key="group.category" type="button" class="secondary kit-buy-card"
      :aria-label="'Comprar kit '+kitNames[group.category]" aria-haspopup="dialog" :disabled="locked"
      @click="openPurchase(group.category)">
-     <GameLabel kind="kit" :code="group.category" />
+     <ResourceArtwork variant="kit" :src="kitArtwork(group.category)" :icon="'kit-'+group.category" />
+     <strong>{{kitNames[group.category]??group.category}}</strong>
     </button>
    </div>
-  </div>
-  <p v-else>Sem espaço disponível para novos kits.</p>
-  <div v-if="purchaseOrders.length" ref="pendingPurchases" tabindex="-1">
-   <PendingOrderNotice :orders="purchaseOrders" :disabled="locked" @remove="cancelQueued" />
-  </div>
+   <p v-else>Sem espaço disponível para novos kits.</p>
+   <div v-if="purchaseOrders.length" ref="pendingPurchases" tabindex="-1">
+    <PendingOrderNotice :orders="purchaseOrders" :disabled="locked" @remove="cancelQueued" />
+   </div>
+  </section>
   <FocusDialog v-if="kitGroup&&selectedKit" :title="'Comprar kit '+kitNames[kitGroup.category]" :busy="busy" :error="error" @close="kitCategory=''">
+   <ResourceArtwork class="kit-dialog-artwork" variant="kit" :src="kitArtwork(kitGroup.category)" :icon="'kit-'+kitGroup.category" />
    <div class="kit-quality" role="group" aria-label="Nível do kit">
     <button v-for="kit in kitGroup.variants" :key="kit.id" class="secondary" type="button"
      :aria-pressed="selectedKit.id===kit.id" :disabled="locked||!quantityLimit(kit)" @click="selectKit(kit.id)">
@@ -387,13 +396,21 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
     <button v-else type="submit" form="depot-kit-purchase" class="primary action-block" :disabled="locked||!!purchaseIssue">Agendar compra · {{money(selectedKit.priceCents*Number(quantity))}}</button>
    </template>
   </FocusDialog>
-  <p v-if="!data.inventory.length" class="empty">Estoque vazio.</p>
-  <div v-else class="personnel-grid">
+  <section v-show="kitView==='owned'" id="depot-inventory-view" aria-label="Meus kits">
+   <p class="service-note">Reparo e reposição automáticos, com melhora e cobrança por dia trabalhado. Kits aptos podem interromper o serviço na mobilização.</p>
+   <div v-if="!data.inventory.length" class="depot-empty">
+    <p>Estoque vazio.</p>
+    <button type="button" class="secondary action-block" @click="setKitView('catalog')">Comprar kits</button>
+   </div>
+   <div v-else class="personnel-grid depot-resource-grid">
    <ResourceCard v-for="kit in data.inventory" :id="'logistics-k-'+kit.id" :key="kit.id" :status="kit.ready?'ready':kit.status" :status-label="kitStatus(kit)">
-    <template #identity><h3><GameLabel kind="kit" :code="kit.category" :label="'Kit '+kit.name" /></h3></template>
+    <template #artwork><ResourceArtwork variant="kit" :src="kitArtwork(kit.category)" :icon="'kit-'+kit.category" /></template>
+    <template #identity><h3>Kit {{kit.name}}</h3></template>
+    <template #indicators>
+     <ConditionIndicator :value="kit.condition" :tone="conditionTone(kit.condition,data.minimumCondition)" />
+     <ConditionIndicator label="Suprimentos" :value="kit.supplies" :tone="conditionTone(kit.supplies,data.minimumSupplies)" />
+    </template>
     <template #metrics>
-     <div><dt>Condição</dt><dd>{{kit.condition}}%</dd></div>
-     <div><dt>Suprimentos</dt><dd>{{kit.supplies}}%</dd></div>
      <div><dt>Carga em missão</dt><dd>{{kit.missionWeight}}</dd></div>
      <div><dt>Armazenagem</dt><dd>{{kit.weight}}</dd></div>
     </template>
@@ -413,7 +430,8 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
      <PendingOrderNotice :orders="scheduled(kit.id)" label-kind="kit" :label-code="kit.category" :disabled="locked" @remove="cancelQueued" />
     </template>
    </ResourceCard>
-  </div>
+   </div>
+  </section>
  </template>
  </template><p v-else>Carregando infraestrutura…</p>
  <FocusDialog v-if="sale" title="Confirmar venda" :busy="busy" :error="error" @close="sale=null">
@@ -440,7 +458,7 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
 .facility-max{padding:var(--space-3);border:1px solid var(--command-line);background:var(--command-surface);color:var(--color-text-muted);font-size:var(--text-caption)}
 
 .installations-title{margin:0 0 var(--space-3)}
-.depot-summary{display:grid;grid-template-columns:auto auto;align-items:baseline}
+.depot-summary{display:grid;gap:var(--space-3);padding:var(--space-3);border:1px solid var(--command-line);background:var(--command-surface);margin-bottom:var(--space-3)}
 .logistics-service-costs{margin:var(--space-1) 0 0;padding-inline-start:var(--space-4);font-size:var(--text-caption);color:var(--color-text-muted)}
 .headquarters-maintenance{
  display:flex;
@@ -464,9 +482,14 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
 @media(min-width:700px){.facility-map{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .logistics-section-heading{display:grid;justify-items:start;gap:var(--space-3);margin-bottom:var(--space-4)}
 .logistics-section-heading h2{margin:0}
-.kit-buy-title{margin:0 0 var(--space-2);font-size:var(--text-subtitle)}
-.kit-buy-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:var(--space-2);margin-bottom:var(--space-4)}
-.kit-buy-options>button{min-height:48px;min-width:0;overflow-wrap:anywhere}
+.kit-buy-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-2);margin-bottom:var(--space-3)}
+.kit-buy-options>.kit-buy-card{display:grid;grid-template-columns:minmax(0,56px) minmax(0,1fr);align-items:center;gap:var(--space-2);min-height:var(--control-touch-size);min-width:0;padding:var(--space-2);overflow-wrap:anywhere;text-align:left;white-space:normal}
+.kit-buy-card strong{font-size:var(--text-body);line-height:1.3;min-width:0}
+.kit-dialog-artwork{width:min(100%,120px);margin-inline:auto}
+.depot-empty{display:grid;gap:var(--space-3)}
+.depot-resource-grid{gap:var(--space-3)}
+@media(max-width:340px){.kit-buy-options{grid-template-columns:minmax(0,1fr)}}
+@media(min-width:700px){.kit-buy-options{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .kit-buy-form{display:grid;gap:var(--space-3);margin-top:var(--space-4)}
 .kit-buy-form p{margin:0}
 .service-note{color:var(--color-text-muted);margin:0 0 var(--space-4)}

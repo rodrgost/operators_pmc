@@ -403,7 +403,7 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
    <nav class="command-shortcuts action-row" aria-label="Atalhos da companhia">
     <button class="secondary" :disabled="busy||personnelWorking" @click="navigate('operators','recruitment')">Recrutar operadores</button>
     <button class="secondary" :disabled="busy||personnelWorking" @click="navigate('operators','roster')">Ver efetivo</button>
-    <button class="secondary" :disabled="busy||personnelWorking" @click="navigate('infrastructure','inventory')">Comprar kits</button>
+    <button class="secondary" :disabled="busy||personnelWorking" @click="navigate('infrastructure','catalog')">Comprar kits</button>
    </nav>
   </details>
 
