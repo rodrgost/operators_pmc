@@ -1,4 +1,5 @@
 <script setup lang="ts">
+type UpgradeMetric=import('../utils/headquartersPresentation').UpgradeMetric
 const {feedbackTarget,captureAction}=useActionFeedback()
 const props=defineProps<{game:any;section?:string;kitNavigation?:{category:string;catalogId?:string}|null}>(),emit=defineEmits(['changed','processing','update:section'])
 const dateAt=(turn:number|null|undefined,includeYear=false)=>formatCampaignTurn(props.game,turn,includeYear)
@@ -7,7 +8,6 @@ const sale=ref<{type:'equipment'|'garage';item:any}|null>(null)
 const saleValue=computed(()=>sale.value?Math.floor(sale.value.item.priceCents*sale.value.item.condition/200):0)
 async function scheduleSale(){if(!sale.value)return;const target=sale.value;await run('/'+target.type+'/'+target.item.id+'/sell');if(!error.value&&!pending.value)sale.value=null}
 const mode=computed(()=>props.section==='catalog'?'inventory':props.section==='inventory'||props.section==='garage'?props.section:'headquarters')
-const depotButton=()=>document.getElementById('logistics-m-depot')
 const sectionHeading=ref<HTMLElement|null>(null)
 const pendingPurchases=ref<HTMLElement|null>(null)
 const commands=useState<Record<string,any>>('logistics-commands',()=>({})),pending=computed({get:()=>commands.value[props.game.id]??null,set:(v:any)=>commands.value={...commands.value,[props.game.id]:v}}),locked=computed(()=>busy.value||!!pending.value)
@@ -46,8 +46,8 @@ function speedValue(facility:Facility,percent:number){
 }
 const facilityTypes=Object.keys(facilities) as FacilityType[]
 const selectedFacility=computed<FacilityType|null>(()=>facilityTypes.find(type=>props.section==='facility'+type)??null)
-const facilityOrigin=ref<'headquarters'|'garage'>('headquarters')
-const facilityHeading=ref<HTMLElement|null>(null)
+const facilityHeading=ref<{focus:(options?:FocusOptions)=>void}|null>(null)
+const upgradeOpen=ref(false)
 const facilityMap=computed(()=>facilityTypes.flatMap(type=>{
  const facility=(data.value?.modules as Facility[]|undefined)?.find(module=>module.type===type)
  return facility?[facility]:[]
@@ -56,17 +56,76 @@ const facilityDetail=computed(()=>facilityMap.value.find(module=>module.type===s
 const nextGarageModels=computed<string[]>(()=>data.value?.garage.catalog
  .filter((model:{requiredGarageLevel:number})=>model.requiredGarageLevel===data.value.garage.level+1)
  .map((model:{name:string})=>model.name)??[])
-function capacityUsage(facility:Facility){
+function capacityValue(facility:Facility):number{
  const logistics=data.value
  const current={
   ...logistics.facilityOccupancy,
-  depot:logistics.load,
+  depot:plannedLoad.value,
   intelligence:logistics.intelligenceContacts.remaining,
   garage:logistics.garage.occupiedServiceSlots,
  }
- return `${current[facility.type]??0} / ${facility.capacity}`
+ return current[facility.type]??0
 }
+// Reuse the logistics snapshot: the overview is display-only.
+function facilityMetrics(facility:Facility){
+ const metrics=[{
+  label:facility.type==='intelligence'?'Vagas de análise restantes':facilities[facility.type].capacityLabel,
+  value:capacityValue(facility),maximum:facility.capacity,
+ }]
+ if(facility.type==='depot')metrics.push({
+  label:'Vagas de serviço ocupadas',value:preparationUsage.value,maximum:data.value.preparationCapacity,
+ })
+ return metrics
+}
+function facilityFacts(facility:Facility){
+ const facts:{label:string;value:string}[]=[]
+ if(facility.type==='administration')facts.push({label:'Manutenção mensal',value:money(facility.monthlyCostCents)})
+ if(facility.type==='garage')facts.push({label:'Veículos na frota',value:String(data.value.garage.fleet.length)})
+ if(facility.speedPercent!==null)facts.push({label:speedLabels[facility.type]??'Velocidade',value:speedValue(facility,facility.speedPercent)})
+ return facts
+}
+function facilityStatus(facility:Facility){
+ if(facility.targetLevel)return 'Em melhoria · falta '+formatCampaignDuration(remainingUpgradeTurns(facility))
+ if(facilityOrders(facility.type).length)return 'Melhoria agendada'
+ return undefined
+}
+// The dossier uses the same values as the overview and API, with more context.
+function detailMetrics(facility:Facility){
+ return facilityMetrics(facility).map((metric,index)=>index===0&&facility.type==='depot'
+  ?{...metric,label:'Armazenagem comprometida'}:metric)
+}
+function upgradeMetrics(facility:Facility):UpgradeMetric[]{
+ const metrics:UpgradeMetric[]=[]
+ if(facility.nextCapacity!==null)metrics.push({label:facilities[facility.type].capacityLabel,
+  current:facility.capacity,next:facility.nextCapacity,currentValue:facility.capacity,nextValue:facility.nextCapacity})
+ if(facility.nextSpeedPercent!==null&&facility.speedPercent!==null){
+  const base=facility.speedRateBase??0
+  metrics.push({label:speedLabels[facility.type]??'Velocidade',
+   current:speedValue(facility,facility.speedPercent),next:speedValue(facility,facility.nextSpeedPercent),
+   currentValue:base*(1+facility.speedPercent/100),nextValue:base*(1+facility.nextSpeedPercent/100)})
+ }
+ if(facility.type==='depot'&&data.value.nextPreparationCapacity!==null)metrics.push({
+  label:'Vagas de serviço',current:data.value.preparationCapacity,next:data.value.nextPreparationCapacity,
+  currentValue:data.value.preparationCapacity,nextValue:data.value.nextPreparationCapacity,
+ })
+ if(facility.type!=='garage'&&facility.nextMonthlyCostCents!==null)metrics.push({
+  label:'Manutenção mensal',current:money(facility.monthlyCostCents),next:money(facility.nextMonthlyCostCents),
+  currentValue:facility.monthlyCostCents,nextValue:facility.nextMonthlyCostCents,
+ })
+ return metrics
+}
+function upgradeTitle(facility:Facility){
+ if(facility.targetLevel)return 'Melhoria em andamento · nível '+facility.targetLevel
+ return facility.level===0?'Instalação · nível 1':'Melhoria para o nível '+(facility.level+1)
+}
+watch([selectedFacility,()=>props.game.id],()=>{upgradeOpen.value=false})
 const kitCategory=ref(''),selectedKitId=ref('')
+const kitView=computed<'owned'|'catalog'>(()=>props.section==='catalog'?'catalog':'owned')
+function setKitView(view:'owned'|'catalog'){
+ if(view===kitView.value)return
+ kitCategory.value=''
+ emit('update:section',view==='catalog'?'catalog':'inventory')
+}
 const purchaseOrders=computed(()=>(data.value?.pendingOrders??[]).filter((order:any)=>order.kind==='purchase'))
 const catalogGroups=computed(()=>kitCatalogGroups(data.value?.catalog??[]))
 const plannedLoad=computed(()=>{
@@ -104,20 +163,18 @@ async function openSection(section:'inventory'|'garage'){
  sectionHeading.value?.focus({preventScroll:true})
 }
 async function returnToFacilities(){
- const fromGarage=mode.value==='garage'
- emit('update:section','headquarters')
- await nextTick()
- if(fromGarage)document.getElementById('logistics-m-garage')?.focus({preventScroll:true})
- else{
-  depotButton()?.focus({preventScroll:true})
-  await openFacility('depot')
- }
+ // Both management pages return directly to their own dossier, in one route change.
+ await openFacility(mode.value==='garage'?'garage':'depot')
 }
 const serviceLabels:Record<string,string>={maintenance:'Em reparo',resupply:'Em reposição',refurbish:'Em reparo e reposição'}
 function kitStatus(kit:any){
  if(kit.status==='maintenance')return (serviceLabels[kit.task]??'Em preparação')+(kit.ready?' · apto para envio':'')
  if(kit.ready)return 'Apto para envio'
+ if(kit.status==='available')return 'No depósito · não apto para envio'
  return states[kit.status]??kit.status
+}
+function kitBadgeStatus(kit:any){
+ return kit.ready?'ready':kit.status==='available'?'unready':kit.status
 }
 function remainingUpgradeTurns(facility:Facility){
  return facility.dueTurn===null?0:Math.max(0,facility.dueTurn-data.value.currentTurn)
@@ -126,14 +183,15 @@ function upgradeProgress(facility:Facility){
  return Math.max(0,(facility.upgradeTurns??0)-remainingUpgradeTurns(facility))
 }
 async function openFacility(type:FacilityType){
- facilityOrigin.value=mode.value==='garage'?'garage':'headquarters'
+ upgradeOpen.value=false
  emit('update:section','facility'+type)
  await nextTick()
  facilityHeading.value?.focus({preventScroll:true})
 }
 async function closeFacility(){
  const type=selectedFacility.value
- emit('update:section',facilityOrigin.value)
+ upgradeOpen.value=false
+ emit('update:section','headquarters')
  kitCategory.value=''
  await nextTick()
  document.getElementById('logistics-m-'+type)?.focus({preventScroll:true})
@@ -159,6 +217,8 @@ const canScheduleUpgrade=computed(()=>{
  const facility=facilityDetail.value
  return !!facility&&!facility.targetLevel&&facility.upgradeCostCents!==null&&!facilityOrders(facility.type).length
 })
+const upgradeInsufficientCash=computed(()=>spendableCash.value<(facilityDetail.value?.upgradeCostCents??0))
+const upgradeDisabled=computed(()=>locked.value||!!data.value?.headquarters.arrearsCents||upgradeInsufficientCash.value)
 const preparationUsage=computed(()=>{
  const active=(data.value?.inventory??[]).filter((kit:any)=>kit.status==='maintenance')
  const queued=(data.value?.pendingOrders??[]).filter((order:any)=>order.scope==='logistics'&&Object.hasOwn(serviceLabels,order.kind))
@@ -192,14 +252,17 @@ async function run(path=pending.value?.path,body:Record<string,unknown>={}){
  if(done)emit('changed')
 }
 watch(()=>[props.game.id,props.game.stateVersion],refresh)
-watch(()=>props.game.id,()=>{kitCategory.value='';facilityOrigin.value='headquarters'})
+watch(()=>props.game.id,()=>{kitCategory.value=''})
 onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 
-watch(mode,()=>{kitCategory.value=''})
-watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
+watch(()=>props.section,()=>{kitCategory.value=''})
+watch([()=>props.kitNavigation,()=>!!data.value,mode,()=>props.section],async ([kit,loaded,section,route])=>{
  if(!loaded||section!=='inventory'||!kit?.category)return
+ // Route transitions restore scroll position on nextTick; focus afterwards.
+ await nextTick()
+ if(route!==props.section||kit!==props.kitNavigation)return
  if(kit.catalogId)pendingPurchases.value?.focus()
- else if(props.section==='catalog')openPurchase(kit.category)
+ else if(route==='catalog')openPurchase(kit.category)
  else{
   const item=data.value.inventory.find((item:any)=>item.category===kit.category)
   if(item)document.getElementById('logistics-k-'+item.id)?.focus()
@@ -211,74 +274,57 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
  <template v-if="data">
  <div v-if="mode!=='headquarters'&&!facilityDetail" class="logistics-section-heading">
   <button type="button" class="secondary" :disabled="locked" @click="returnToFacilities">
-   {{mode==='garage'?'← Voltar às instalações':'← Voltar ao Depósito'}}
+   ← Voltar à instalação
   </button>
   <h2 ref="sectionHeading" tabindex="-1">{{mode==='garage'?'Garagem':'Depósito'}}</h2>
  </div>
  <div v-if="data.headquarters.arrearsCents" class="error">Manutenção em atraso: {{money(data.headquarters.arrearsCents)}}. Compras, serviços, melhorias, novas missões suspensas. A quitação ocorre ao avançar com caixa suficiente após os salários.</div>
 
   <section v-if="facilityDetail" class="facility-dossier" aria-labelledby="facility-heading">
-   <div class="facility-dossier-heading">
-    <button type="button" class="secondary" @click="closeFacility">← {{facilityOrigin==='garage'?'Voltar à Garagem':'Voltar às instalações'}}</button>
-    <h2 id="facility-heading" ref="facilityHeading" tabindex="-1"><GameIcon :name="facilities[facilityDetail.type].icon" /> {{facilityDetail.name}}</h2>
-   </div>
-   <div class="facility-details">
-    <p v-if="notice" role="status">{{notice}}</p>
-    <dl class="facility-facts">
-     <div><dt>Nível atual</dt><dd>{{facilityDetail.level}} / 5</dd></div>
+   <button type="button" class="secondary facility-back" @click="closeFacility">← Voltar às instalações</button>
+   <FacilityHeader ref="facilityHeading" heading-id="facility-heading"
+    :name="facilityDetail.name" :level="facilityDetail.level"
+    :artwork="'/images/facilities/'+facilityDetail.type+'.webp'" :icon="facilities[facilityDetail.type].icon"
+    :status="facilityStatus(facilityDetail)" />
+   <section class="facility-summary" aria-label="Resumo operacional">
+    <div class="facility-capacities">
+     <CapacityBar v-for="metric in detailMetrics(facilityDetail)" :key="metric.label" v-bind="metric" />
+    </div>
+    <dl v-if="facilityDetail.speedPercent!==null||facilityDetail.type!=='garage'" class="facility-facts">
      <div v-if="facilityDetail.speedPercent!==null"><dt>{{speedLabels[facilityDetail.type]}}</dt><dd>{{speedValue(facilityDetail,facilityDetail.speedPercent)}}</dd></div>
      <div v-if="facilityDetail.type==='intelligence'"><dt>Renovação das vagas</dt><dd>{{dateAt(data.intelligenceContacts.renewalTurn)}}</dd></div>
-     <div>
-      <dt>{{facilityDetail.type==='depot'?'Armazenagem comprometida':facilityDetail.type==='intelligence'?'Vagas de análise restantes':facilities[facilityDetail.type].capacityLabel}}</dt>
-      <dd>{{capacityUsage(facilityDetail)}}</dd>
-     </div>
-     <div v-if="facilityDetail.type==='depot'">
-      <dt>Vagas de serviço ocupadas</dt><dd>{{preparationUsage}} / {{data.preparationCapacity}}</dd>
-     </div>
      <div v-if="facilityDetail.type!=='garage'"><dt>Manutenção mensal</dt><dd>{{money(facilityDetail.monthlyCostCents)}}</dd></div>
     </dl>
-    <button v-if="facilityDetail.type==='garage'" type="button" class="secondary" :disabled="locked" @click="openSection('garage')">Gerenciar frota</button>
-    <button v-if="facilityDetail.type==='depot'"  type="button" class="secondary" :disabled="locked" @click="openSection('inventory')">Gerenciar kits</button>
+    <button v-if="facilityDetail.type==='garage'" type="button" class="secondary action-block" :disabled="locked" @click="openSection('garage')">Gerenciar frota</button>
+    <button v-if="facilityDetail.type==='depot'" type="button" class="secondary action-block" :disabled="locked" @click="openSection('inventory')">Gerenciar kits</button>
+   </section>
 
-    <section v-if="facilityDetail.targetLevel||facilityDetail.upgradeCostCents!==null" class="facility-upgrade">
-     <h3>{{facilityDetail.targetLevel?'Melhoria em andamento':'Melhoria para o nível '+(facilityDetail.level+1)}}</h3>
-     <section v-if="facilityDetail.targetLevel" class="facility-progress">
-      <p>Conclusão do nível {{facilityDetail.targetLevel}} prevista para {{dateAt(facilityDetail.dueTurn)}}.</p>
-      <label>
-       Tempo restante <strong>{{formatCampaignDuration(remainingUpgradeTurns(facilityDetail))}}</strong>
-       <progress :value="upgradeProgress(facilityDetail)" :max="facilityDetail.upgradeTurns??1" />
-      </label>
-     </section>
-     <dl class="facility-facts">
-      <div v-if="!facilityDetail.targetLevel&&facilityDetail.upgradeCostCents!==null">
-       <dt>Custo ao avançar o tempo</dt><dd>{{money(facilityDetail.upgradeCostCents)}}</dd>
-      </div>
-      <div v-if="!facilityDetail.targetLevel&&facilityDetail.upgradeTurns!==null">
-       <dt>Prazo</dt><dd>{{formatCampaignDuration(facilityDetail.upgradeTurns)}}</dd>
-      </div>
-      <div><dt>{{facilities[facilityDetail.type].capacityLabel}}</dt><dd>{{facilityDetail.capacity}} → {{facilityDetail.nextCapacity}}</dd></div>
-      <div v-if="facilityDetail.nextSpeedPercent!==null&&facilityDetail.speedPercent!==null"><dt>{{speedLabels[facilityDetail.type]}}</dt><dd>{{speedValue(facilityDetail,facilityDetail.speedPercent)}} → {{speedValue(facilityDetail,facilityDetail.nextSpeedPercent)}}</dd></div>
-      <div v-if="facilityDetail.type==='depot'">
-       <dt>Vagas de serviço</dt><dd>{{data.preparationCapacity}} → {{data.nextPreparationCapacity}}</dd>
-      </div>
-      <div v-if="facilityDetail.type==='garage'&&nextGarageModels.length">
-       <dt>Novos modelos</dt><dd>{{nextGarageModels.join(', ')}}</dd>
-      </div>
-      <div v-if="facilityDetail.type!=='garage'&&facilityDetail.nextMonthlyCostCents!==null">
-       <dt>Manutenção mensal após a melhoria</dt><dd>{{money(facilityDetail.nextMonthlyCostCents)}}</dd>
-      </div>
-     </dl>
-     <PendingOrderNotice :orders="facilityOrders(facilityDetail.type)" :disabled="locked" @remove="cancelQueued" />
+   <FacilityUpgradeDrawer v-if="facilityDetail.targetLevel||facilityDetail.upgradeCostCents!==null"
+    v-model:open="upgradeOpen" :title="upgradeTitle(facilityDetail)">
+    <section v-if="facilityDetail.targetLevel" class="facility-progress">
+     <p>Conclusão do nível {{facilityDetail.targetLevel}} prevista para {{dateAt(facilityDetail.dueTurn)}}.</p>
+     <label>
+      Tempo restante <strong>{{formatCampaignDuration(remainingUpgradeTurns(facilityDetail))}}</strong>
+      <progress :value="upgradeProgress(facilityDetail)" :max="facilityDetail.upgradeTurns??1" />
+     </label>
     </section>
-    <p v-else>Nível máximo atingido.</p>
-   </div>
-   <div v-if="canScheduleUpgrade||(pending&&!busy)" class="facility-dossier-actions">
-    <button v-if="pending&&!busy" type="button" class="primary action-block" @click="run()">Repetir comando</button>
-    <button v-else type="button" class="primary action-block"
-     :disabled="locked||!!data.headquarters.arrearsCents||spendableCash<(facilityDetail.upgradeCostCents??0)"
-     @click="scheduleUpgrade(facilityDetail.type)">{{facilityDetail.level===0?'Agendar instalação':'Agendar melhoria'}}</button>
-    <p v-if="canScheduleUpgrade&&spendableCash<(facilityDetail.upgradeCostCents??0)" role="status">Saldo disponível insuficiente para agendar.</p>
-   </div>
+    <dl v-else class="facility-facts upgrade-costs">
+     <div v-if="facilityDetail.upgradeCostCents!==null"><dt>Custo ao avançar o tempo</dt><dd>{{money(facilityDetail.upgradeCostCents)}}</dd></div>
+     <div v-if="facilityDetail.upgradeTurns!==null"><dt>Prazo</dt><dd>{{formatCampaignDuration(facilityDetail.upgradeTurns)}}</dd></div>
+    </dl>
+    <UpgradeComparison :metrics="upgradeMetrics(facilityDetail)" />
+    <dl v-if="facilityDetail.type==='garage'&&nextGarageModels.length" class="facility-facts">
+     <div><dt>Novos modelos</dt><dd>{{nextGarageModels.join(', ')}}</dd></div>
+    </dl>
+    <PendingOrderNotice :orders="facilityOrders(facilityDetail.type)" :disabled="locked" @remove="cancelQueued" />
+    <template v-if="canScheduleUpgrade" #actions>
+     <button type="button" class="primary action-block"
+      :disabled="upgradeDisabled"
+      @click="scheduleUpgrade(facilityDetail.type)">{{facilityDetail.level===0?'Agendar instalação':'Agendar melhoria'}}</button>
+     <p v-if="upgradeInsufficientCash" class="facility-upgrade-message" role="status">Saldo disponível insuficiente para agendar.</p>
+    </template>
+   </FacilityUpgradeDrawer>
+   <p v-else class="facility-max">Nível máximo atingido.</p>
   </section>
  <template v-if="mode==='headquarters'&&!facilityDetail">
   <h2 class="installations-title section-page-title">Instalações</h2>
@@ -286,47 +332,16 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
    <dt>Manutenção mensal</dt><dd>{{money(data.headquarters.monthlyMaintenanceCents)}}</dd>
   </dl>
   <div class="facility-map" role="group" aria-label="Instalações da sede">
-   <button
+   <FacilityCard
     v-for="facility in facilityMap" :id="'logistics-m-'+facility.type" :key="facility.type"
-    type="button" class="facility-room"
-    data-action-card
+    :name="facility.name" :level="facility.level" :icon="facilities[facility.type].icon"
+    :artwork="'/images/facilities/'+facility.type+'.webp'"
+    :metrics="facility.level>0?facilityMetrics(facility):[]"
+    :facts="facility.level>0?facilityFacts(facility):[]"
+    :status="facilityStatus(facility)"
     :disabled="facility.type==='garage'&&locked"
-    @click="openFacility(facility.type)"
-   >
-    <GameIcon class="facility-room-icon" :name="facilities[facility.type].icon" />
-    <span class="facility-room-content">
-     <span class="facility-room-top">
-      <strong class="facility-room-name">{{facility.name}}</strong>
-      <span class="facility-room-level">Nível {{facility.level}} / 5</span>
-     </span>
-     <span v-if="facility.level===0" class="facility-room-metric">Ainda não instalada</span>
-     <template v-else>
-      <span class="facility-room-metric">
-       <span>{{facility.type==='intelligence'?'Vagas de análise restantes':facilities[facility.type].capacityLabel}}</span>
-       <strong>{{capacityUsage(facility)}}</strong>
-      </span>
-      <template v-if="facility.type==='administration'">
-       <span class="facility-room-metric"><span>Manutenção mensal</span><strong>{{money(facility.monthlyCostCents)}}</strong></span>
-      </template>
-      <span v-if="facility.type==='depot'" class="facility-room-metric">
-       <span>Vagas de serviço ocupadas</span><strong>{{preparationUsage}} / {{data.preparationCapacity}}</strong>
-      </span>
-      <span v-if="facility.type==='garage'" class="facility-room-metric">
-       <span>Veículos na frota</span><strong>{{data.garage.fleet.length}}</strong>
-      </span>
-     </template>
-     <span v-if="facility.speedPercent!==null" class="facility-room-metric">
-      <span>{{speedLabels[facility.type]}}</span><strong>{{speedValue(facility,facility.speedPercent)}}</strong>
-     </span>
-    </span>
-    <span class="facility-room-arrow" aria-hidden="true">›</span>
-    <span v-if="facility.targetLevel" class="facility-room-status">
-     <GameIcon name="clock" /> Em melhoria · falta {{formatCampaignDuration(remainingUpgradeTurns(facility))}}
-    </span>
-    <span v-else-if="facilityOrders(facility.type).length" class="facility-room-status">
-     <GameIcon name="clock" /> Melhoria agendada
-    </span>
-   </button>
+    @open="openFacility(facility.type)"
+   />
   </div>
 
  </template>
@@ -338,26 +353,29 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
    @cancel="cancelQueued" />
  </template>
  <template v-else-if="!facilityDetail">
-  <dl class="headquarters-maintenance depot-summary">
-   <dt>Armazenagem comprometida</dt><dd>{{plannedLoad}} / {{data.loadCapacity}}</dd>
-   <dt>Vagas de serviço ocupadas</dt><dd>{{preparationUsage}} / {{data.preparationCapacity}}</dd>
-  </dl>
-  <p class="service-note">Reparo e reposição automáticos, com melhora e cobrança por dia trabalhado. Kits aptos podem interromper o serviço na mobilização.</p>
-  <div v-if="availableGroups.length" role="group" aria-labelledby="depot-buy-title">
-   <h3 id="depot-buy-title" class="kit-buy-title">Comprar kits</h3>
-   <div class="kit-buy-options">
-    <button v-for="group in availableGroups" :key="group.category" type="button" class="secondary"
+  <div class="depot-summary">
+   <CapacityBar label="Armazenagem comprometida" :value="plannedLoad" :maximum="data.loadCapacity" />
+   <CapacityBar label="Vagas de serviço ocupadas" :value="preparationUsage" :maximum="data.preparationCapacity" />
+  </div>
+  <ResourceViewTabs :view="kitView" label="Visão do depósito" owned-label="Meus kits" catalog-label="Comprar kits"
+   :owned-count="data.inventory.length" :catalog-count="catalogGroups.length"
+   owned-id="depot-inventory-view" catalog-id="depot-catalog-view" @update:view="setKitView" />
+  <section v-show="kitView==='catalog'" id="depot-catalog-view" aria-label="Comprar kits">
+   <div v-if="availableGroups.length" class="kit-buy-options" role="group" aria-label="Categorias disponíveis">
+    <button v-for="group in availableGroups" :key="group.category" type="button" class="secondary kit-buy-card"
      :aria-label="'Comprar kit '+kitNames[group.category]" aria-haspopup="dialog" :disabled="locked"
      @click="openPurchase(group.category)">
-     <GameLabel kind="kit" :code="group.category" />
+     <ResourceArtwork variant="kit" :src="kitArtwork(group.category)" :icon="'kit-'+group.category" />
+     <strong>{{kitNames[group.category]??group.category}}</strong>
     </button>
    </div>
-  </div>
-  <p v-else>Sem espaço disponível para novos kits.</p>
-  <div v-if="purchaseOrders.length" ref="pendingPurchases" tabindex="-1">
-   <PendingOrderNotice :orders="purchaseOrders" :disabled="locked" @remove="cancelQueued" />
-  </div>
+   <p v-else>Sem espaço disponível para novos kits.</p>
+   <div v-if="purchaseOrders.length" ref="pendingPurchases" tabindex="-1">
+    <PendingOrderNotice :orders="purchaseOrders" :disabled="locked" @remove="cancelQueued" />
+   </div>
+  </section>
   <FocusDialog v-if="kitGroup&&selectedKit" :title="'Comprar kit '+kitNames[kitGroup.category]" :busy="busy" :error="error" @close="kitCategory=''">
+   <ResourceArtwork class="kit-dialog-artwork" variant="kit" :src="kitArtwork(kitGroup.category)" :icon="'kit-'+kitGroup.category" />
    <div class="kit-quality" role="group" aria-label="Nível do kit">
     <button v-for="kit in kitGroup.variants" :key="kit.id" class="secondary" type="button"
      :aria-pressed="selectedKit.id===kit.id" :disabled="locked||!quantityLimit(kit)" @click="selectKit(kit.id)">
@@ -376,13 +394,21 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
     <button v-else type="submit" form="depot-kit-purchase" class="primary action-block" :disabled="locked||!!purchaseIssue">Agendar compra · {{money(selectedKit.priceCents*Number(quantity))}}</button>
    </template>
   </FocusDialog>
-  <p v-if="!data.inventory.length" class="empty">Estoque vazio.</p>
-  <div v-else class="personnel-grid">
-   <ResourceCard v-for="kit in data.inventory" :id="'logistics-k-'+kit.id" :key="kit.id" :status="kit.ready?'ready':kit.status" :status-label="kitStatus(kit)">
-    <template #identity><h3><GameLabel kind="kit" :code="kit.category" :label="'Kit '+kit.name" /></h3></template>
+  <section v-show="kitView==='owned'" id="depot-inventory-view" aria-label="Meus kits">
+   <p class="service-note">Reparo e reposição automáticos, com melhora e cobrança por dia trabalhado. Kits aptos podem interromper o serviço na mobilização.</p>
+   <div v-if="!data.inventory.length" class="depot-empty">
+    <p>Estoque vazio.</p>
+    <button type="button" class="secondary action-block" @click="setKitView('catalog')">Comprar kits</button>
+   </div>
+   <div v-else class="personnel-grid depot-resource-grid">
+   <ResourceCard v-for="kit in data.inventory" :id="'logistics-k-'+kit.id" :key="kit.id" :status="kitBadgeStatus(kit)" :status-label="kitStatus(kit)">
+    <template #artwork><ResourceArtwork variant="kit" :src="kitArtwork(kit.category)" :icon="'kit-'+kit.category" /></template>
+    <template #identity><h3>Kit {{kit.name}}</h3></template>
+    <template #indicators>
+     <ConditionIndicator :value="kit.condition" :tone="conditionTone(kit.condition,data.minimumCondition)" />
+     <ConditionIndicator label="Suprimentos" :value="kit.supplies" :tone="conditionTone(kit.supplies,data.minimumSupplies)" />
+    </template>
     <template #metrics>
-     <div><dt>Condição</dt><dd>{{kit.condition}}%</dd></div>
-     <div><dt>Suprimentos</dt><dd>{{kit.supplies}}%</dd></div>
      <div><dt>Carga em missão</dt><dd>{{kit.missionWeight}}</dd></div>
      <div><dt>Armazenagem</dt><dd>{{kit.weight}}</dd></div>
     </template>
@@ -402,7 +428,8 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
      <PendingOrderNotice :orders="scheduled(kit.id)" label-kind="kit" :label-code="kit.category" :disabled="locked" @remove="cancelQueued" />
     </template>
    </ResourceCard>
-  </div>
+   </div>
+  </section>
  </template>
  </template><p v-else>Carregando infraestrutura…</p>
  <FocusDialog v-if="sale" title="Confirmar venda" :busy="busy" :error="error" @close="sale=null">
@@ -415,22 +442,21 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
 
 <style scoped>
 .logistics-panel{min-width:0;padding-bottom:var(--space-3)}
-.facility-dossier{display:grid;gap:var(--space-4);min-width:0}
-.facility-dossier button{min-height:var(--control-touch-size);white-space:normal}
-.facility-dossier .facility-facts div{min-width:0;flex-wrap:wrap}
-.facility-dossier .facility-facts dd{overflow-wrap:anywhere}
+.facility-dossier{display:grid;gap:var(--space-3);min-width:0}
+.facility-back{justify-self:start;white-space:normal;min-height:var(--control-touch-size)}
+.facility-summary{display:grid;gap:var(--space-3);min-width:0;padding:var(--space-3);border:1px solid var(--command-line);background:var(--command-surface)}
+.facility-capacities{display:grid;gap:var(--space-3)}
+.facility-facts{display:grid;gap:var(--space-2);margin:0;min-width:0}
+.facility-facts div{display:flex;justify-content:space-between;align-items:baseline;gap:var(--space-2);flex-wrap:wrap;min-width:0;padding-block:var(--space-1);border-bottom:1px solid var(--command-line)}
+.facility-facts dt{min-width:0;font-size:var(--text-caption);color:var(--color-text-muted)}
+.facility-facts dd{margin:0;font-weight:var(--weight-emphasis);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;min-width:0}
 .facility-dossier progress{display:block;width:100%;max-width:100%}
-@media(max-width:360px){.facility-room{grid-template-columns:24px minmax(0,1fr) 10px;gap:var(--space-2)}.facility-room-icon{width:24px;height:24px}.facility-room-level{margin-inline-start:0}}
-.facility-dossier-heading{display:grid;justify-items:start;gap:var(--space-3);padding-bottom:var(--space-3);border-bottom:1px solid var(--command-line)}
-.facility-dossier-heading h2{display:flex;align-items:center;gap:var(--space-2);margin:0;overflow-wrap:anywhere;scroll-margin-top:var(--space-4)}
-.facility-dossier-actions{display:grid;gap:var(--space-2)}
-.facility-dossier-actions p{margin:0;color:var(--command-warning)}
-.facility-dossier .facility-facts{grid-template-columns:minmax(0,1fr)}
-.facility-dossier .facility-facts div{display:flex;justify-content:space-between;align-items:baseline;gap:var(--space-3)}
-.facility-dossier .facility-facts dd{text-align:right;margin:0}
+.facility-dossier :deep(.scheduled-order){display:grid;grid-template-columns:minmax(0,1fr)}
+.facility-upgrade-message{margin:0;color:var(--command-warning);font-size:var(--text-caption)}
+.facility-max{padding:var(--space-3);border:1px solid var(--command-line);background:var(--command-surface);color:var(--color-text-muted);font-size:var(--text-caption)}
 
 .installations-title{margin:0 0 var(--space-3)}
-.depot-summary{display:grid;grid-template-columns:auto auto;align-items:baseline}
+.depot-summary{display:grid;gap:var(--space-3);padding:var(--space-3);border:1px solid var(--command-line);background:var(--command-surface);margin-bottom:var(--space-3)}
 .logistics-service-costs{margin:var(--space-1) 0 0;padding-inline-start:var(--space-4);font-size:var(--text-caption);color:var(--color-text-muted)}
 .headquarters-maintenance{
  display:flex;
@@ -448,61 +474,20 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode],([kit,loaded,section])=>{
 }
 .headquarters-maintenance dd{margin:0;color:var(--color-text);font-weight:var(--weight-emphasis);font-variant-numeric:tabular-nums}
 .headquarters-overview-maintenance{width:100%;justify-content:space-between;box-sizing:border-box}
-.facility-map{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-2)}
-.facility-room{
- display:grid;
- grid-template-columns:32px minmax(0,1fr) 12px;
- align-items:center;
- gap:var(--space-3);
- min-width:0;
- min-height:80px;
- padding:var(--space-3);
- border:1px solid var(--command-line);
- border-radius:var(--radius-panel);
- background:var(--command-surface);
- color:var(--color-text);
- text-align:left;
- line-height:1.35;
-}
-.facility-room:hover{border-color:var(--command-accent);background:var(--command-raised)}
-.facility-room:focus-visible{outline:2px solid var(--command-accent);outline-offset:2px}
-.facility-room-icon{color:var(--command-accent);width:28px;height:28px}
-.facility-room-content{display:grid;gap:var(--space-1);min-width:0}
-.facility-room-top{display:flex;align-items:baseline;flex-wrap:wrap;gap:var(--space-1) var(--space-2)}
-.facility-room-level{margin-inline-start:auto;color:var(--color-text-muted);font-size:var(--text-caption);font-weight:400;white-space:nowrap}
-.facility-room-arrow{color:var(--command-accent);font-size:1.5rem}
-.facility-room-name{font-size:var(--text-subtitle);overflow-wrap:anywhere}
-.facility-room-metric{display:flex;justify-content:space-between;gap:var(--space-2);color:var(--color-text-muted);font-size:var(--text-caption);font-weight:400}
-.facility-room-metric strong{color:var(--color-text);white-space:nowrap;font-variant-numeric:tabular-nums}
-.facility-room-status{
- grid-column:2 / -1;
- display:flex;
- align-items:center;
- gap:var(--space-1);
- color:var(--command-warning);
- font-size:var(--text-caption);
-}
-.facility-room-status .game-icon{width:15px;height:15px}
-.facility-details,.facility-upgrade{display:grid;gap:var(--space-3)}
-.facility-details p,.facility-upgrade h3{margin:0}
-.facility-upgrade{border-top:1px solid var(--command-line);padding-top:var(--space-3)}
-.facility-facts {
- display:grid;
- grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));
- gap:var(--space-2);
- margin:0;
-}
-.facility-facts div{padding:var(--space-2) var(--space-3);background:var(--command-raised);border-radius:var(--radius-panel)}
-.facility-facts dt{font-size:var(--text-caption);color:var(--color-text-muted)}
-.facility-facts dd{margin:var(--space-1) 0 0;font-weight:var(--weight-emphasis);font-variant-numeric:tabular-nums}
+/* Compact two-column overview, with a single column on very narrow phones. */
+.facility-map{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-2);align-items:stretch}
+@media(max-width:340px){.facility-map{grid-template-columns:minmax(0,1fr)}}
+@media(min-width:700px){.facility-map{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .logistics-section-heading{display:grid;justify-items:start;gap:var(--space-3);margin-bottom:var(--space-4)}
 .logistics-section-heading h2{margin:0}
-.facility-details>button,.facility-upgrade>button{width:100%}
-.facility-upgrade :deep(.scheduled-order){display:grid;grid-template-columns:minmax(0,1fr)}
-.facility-room-metric>span{min-width:0;overflow-wrap:anywhere}
-.kit-buy-title{margin:0 0 var(--space-2);font-size:var(--text-subtitle)}
-.kit-buy-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:var(--space-2);margin-bottom:var(--space-4)}
-.kit-buy-options>button{min-height:48px;min-width:0;overflow-wrap:anywhere}
+.kit-buy-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-2);margin-bottom:var(--space-3)}
+.kit-buy-options>.kit-buy-card{display:grid;grid-template-columns:minmax(0,56px) minmax(0,1fr);align-items:center;gap:var(--space-2);min-height:var(--control-touch-size);min-width:0;padding:var(--space-2);overflow-wrap:anywhere;text-align:left;white-space:normal}
+.kit-buy-card strong{font-size:var(--text-body);line-height:1.3;min-width:0}
+.kit-dialog-artwork{width:min(100%,120px);margin-inline:auto}
+.depot-empty{display:grid;gap:var(--space-3)}
+.depot-resource-grid{gap:var(--space-3)}
+@media(max-width:340px){.kit-buy-options{grid-template-columns:minmax(0,1fr)}}
+@media(min-width:700px){.kit-buy-options{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .kit-buy-form{display:grid;gap:var(--space-3);margin-top:var(--space-4)}
 .kit-buy-form p{margin:0}
 .service-note{color:var(--color-text-muted);margin:0 0 var(--space-4)}
