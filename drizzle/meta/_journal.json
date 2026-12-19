@@ -120,6 +120,13 @@
       "when": 1796860800000,
       "tag": "0016_daily_services",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1797639670341,
+      "tag": "0017_dynamic_formations",
+      "breakpoints": true
     }
   ]
 }

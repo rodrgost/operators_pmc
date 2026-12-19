@@ -1,0 +1,81 @@
+import {expect,it} from 'vitest';
+import {setup,setupImmediate} from './online-helpers.ts';
+import {emptyPersonnel,formationFamiliarity,gainFamiliarity,baseRoutine} from '../packages/engine/personnel.ts';
+
+it('entrosamento contabiliza todas as duplas, inclusive as desconhecidas, sem duplicar operadores',()=>{
+ const p=emptyPersonnel();
+ gainFamiliarity(p,['b','a','a'],90);
+ expect(formationFamiliarity(p,['a','b','c'])).toBe(30);
+ expect(formationFamiliarity(p,['c','b','a'])).toBe(30);
+ expect(formationFamiliarity(p,['a'])).toBe(0);
+ gainFamiliarity(p,['c','a','b'],20);
+ expect(p.familiarity).toHaveLength(3);
+ expect(p.familiarity.find(f=>f.operator_low==='a'&&f.operator_high==='b').score).toBe(100);
+ expect(formationFamiliarity(p,['a','b','c'])).toBeCloseTo(140/3);
+});
+
+it('rotina automática atende operadores livres sem equipe e exclui reservados, feridos e desligados',()=>{
+ const p=emptyPersonnel();
+ p.operators=['free','busy','wounded','dismissed','fresh'].map(id=>({id,health:id==='wounded'?1:100,fatigue:id==='fresh'?0:50}));
+ p.contracts=p.operators.filter(op=>op.id!=='dismissed').map(op=>({operator_id:op.id,status:'active',start_turn:0}));
+ p.reservations=[{operator_id:'busy',kind:'mission'}];
+ expect(baseRoutine(p,1).resting).toEqual(['free']);
+});
+
+for(const queued of [false,true])it('formação sem equipe permanente: planejamento, reserva e histórico (fila='+queued+')',async()=>{
+ const s=queued?setup():setupImmediate();
+ try{
+  const game=(await s.call('/games',{requestId:'create',name:'Dynamic PMC',seed:'dynamic'})).data;
+  const path='/games/'+game.id;
+  const action=async(url:string,requestId:string,body:any={})=>s.call(path+url,{requestId,expectedVersion:(await s.call(path)).data.stateVersion,...body});
+  const personnel=(await s.call(path+'/personnel')).data;
+  const ids=personnel.candidates.slice(0,3).map((c:any)=>'operator-'+c.id);
+  for(let i=0;i<3;i++)expect((await action('/recruitment/hire','hire-'+i,{candidateId:personnel.candidates[i].id})).status).toBeLessThan(300);
+  if(queued)expect((await action('/advance','hire-turn',{turns:1,stopOnImportant:false})).data.status).toBe('completed');
+  const people=(await s.call(path+'/personnel')).data;
+  expect(people.operators).toHaveLength(3);expect(people.squads).toEqual([]);
+  await s.call(path+'/logistics');
+  s.db.prepare("INSERT INTO online_equipment (game_id,id,catalog_id,condition,supplies,status) VALUES (?,?,'combat-1',100,100,'available')").run(game.id,'kit');
+  const contract=(await s.call(path+'/contracts')).data.find((c:any)=>c.type==='security'&&c.minimumOperators===2);
+  expect(contract).toBeDefined();
+  s.db.prepare('UPDATE online_contracts SET risk=1,difficulty=1 WHERE id=?').run(contract.id);
+  const route='/contracts/'+contract.id;
+  expect((await action(route+'/accept','accept')).status).toBe(200);
+  const pair=[ids[0],ids[1]].sort();
+  s.db.prepare('INSERT INTO online_familiarity (game_id,operator_low,operator_high,score) VALUES (?,?,?,?)').run(game.id,...pair,90);
+  const plan={memberIds:ids,leaderId:ids[2],deputyId:ids[0],equipmentIds:['kit'],directives:{posture:'cautious',priority:'objective',riskTolerance:'low',withdrawalPolicy:'conservative'}};
+  const review=await s.call(path+route+'/plan',plan);
+  expect(review.status,JSON.stringify(review.data)).toBe(200);
+  expect(review.data).toMatchObject({squadId:null,operatorIds:ids,leaderId:ids[2],deputyId:ids[0],familiarity:30,directives:plan.directives});
+  expect((await s.call(path+route+'/plan',{...plan,memberIds:[ids[0],ids[0]]})).data.code).toBe('DUPLICATE_OPERATOR');
+  expect((await s.call(path+route+'/plan',{...plan,leaderId:'absent'})).data.code).toBe('INVALID_LEADER');
+  expect((await s.call(path+route+'/plan',{...plan,deputyId:ids[2]})).data.code).toBe('INVALID_DEPUTY');
+  expect((await s.call(path+route+'/plan',{...plan,memberIds:[ids[0],ids[1],'absent']})).data.code).toBe('OPERATOR_UNAVAILABLE');
+  const started=await action(route+'/start','start',plan);
+  expect(started.status,JSON.stringify(started.data)).toBeLessThan(300);
+  if(queued)expect((await action('/advance','start-turn',{turns:1,stopOnImportant:false})).data.status).toBe('completed');
+  const mission=(await s.call(path+'/missions/mission-start')).data;
+  expect(mission).toMatchObject({squadId:null,leaderId:ids[2],deputyId:ids[0],directives:plan.directives});
+  expect(mission.crew).toHaveLength(3);
+  expect(mission.crew.every((a:any)=>a.assignmentType==='member')).toBe(true);
+  expect(s.db.prepare('SELECT count(*) AS n FROM online_reservations WHERE kind=\'mission\'').get()).toMatchObject({n:3});
+  expect((await s.call(path+'/personnel')).data.operators.every((o:any)=>o.availability==='mission')).toBe(true);
+  expect((await s.call(path+'/personnel')).data.squads).toEqual([]);
+  if(!queued)expect((await action('/advance','stage',{turns:1,stopOnImportant:false})).data.status).toBe('completed');
+  const stage=(await s.call(path+'/missions/mission-start/reports')).data.find((r:any)=>r.assessment);
+  expect(stage.assessment.familiarityImpact).toBeGreaterThan(0);
+  // Make room for a second mission, so the same operators are rejected for their reservation rather than capacity.
+  s.db.prepare("UPDATE online_hq_modules SET level=2 WHERE game_id=? AND type='operations'").run(game.id);
+  const second=(await s.call(path+'/contracts')).data.find((c:any)=>c.id!==contract.id&&c.status==='available'&&c.minimumOperators<=3);
+  expect(second).toBeDefined();
+  expect((await action('/contracts/'+second.id+'/accept','accept-second')).status).toBe(200);
+  expect((await s.call(path+'/contracts/'+second.id+'/plan',plan)).data.code).toBe('OPERATOR_UNAVAILABLE');
+  expect((await action('/missions/mission-start/withdraw','withdraw')).status).toBe(200);
+  expect((await action('/advance','return',{turns:2,stopOnImportant:false})).data.status).toBe('completed');
+  const returned=(await s.call(path+'/personnel')).data;
+  expect(returned.operators.every((o:any)=>o.availability!=='mission')).toBe(true);
+  expect(returned.familiarity.map((p:any)=>p.score).sort((a:number,b:number)=>a-b)).toEqual([3,3,93]);
+  expect((await s.call(path+'/missions/mission-start')).data.crew).toEqual(mission.crew);
+  expect(s.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+ }finally{s.db.close();}
+});

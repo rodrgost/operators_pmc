@@ -48,7 +48,7 @@ it('descanso desnecessário é recusado e descanso curto termina no primeiro ava
   expect((await s.people()).operators[0]).toMatchObject({fatigue:0,reservation:null});
  }finally{s.db.close()}
 });
-it('desfazer descanso antes de avançar libera o operador sem reduzir a fadiga',async()=>{
+it('desfazer descanso libera o operador; a rotina automática recupera fadiga no avanço',async()=>{
  const s=await fixture(false);try{
   s.db.prepare('UPDATE online_operators SET fatigue=12 WHERE game_id=?').run(s.g.id);
   const url='/operators/'+s.operatorId+'/activities';
@@ -56,7 +56,7 @@ it('desfazer descanso antes de avançar libera o operador sem reduzir a fadiga',
   const undone=await s.action(url+'/cancel','undo');
   expect(undone.data).toMatchObject({activityUndone:true,refundedCents:0,cashCents:started.data.cashCents,currentTurn:1});
   await s.pass('after-undo');
-  expect((await s.people()).operators[0]).toMatchObject({fatigue:12,reservation:null});
+  expect((await s.people()).operators[0]).toMatchObject({fatigue:7,reservation:null});
  }finally{s.db.close()}
 });
 it('descanso antigo estende a previsão até zerar sem perder progresso',async()=>{

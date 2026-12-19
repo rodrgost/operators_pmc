@@ -9,7 +9,7 @@ import {specialtyEffects} from './specialties.ts';
 import {stageEquipment,returnEquipment,type Logistics} from './logistics.ts';
 import config from '../rules/operations.json' with {type:'json'};
 import {countries,organizations} from '../rules/index.ts';
-import {availability,employment,injurySeverity,shockTurnsRemaining,type Personnel,type Digest} from './personnel.ts';
+import {availability,employment,injurySeverity,shockTurnsRemaining,formationFamiliarity,gainFamiliarity,type Personnel,type Digest} from './personnel.ts';
 export {config};
 // Acceptance starts a separate mobilization window. Older saves retain their deadline.
 export const mobilizationTurns=config.mobilizationTurns;
@@ -105,7 +105,7 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
    }
    history.push({id:'mission:'+m.id+':'+id,turn,event_type:'mission_'+status,title:'Missão '+(status==='completed'?'concluída':status==='withdrawn'?'retirada':'fracassada'),data_json:JSON.stringify({operatorId:id,missionId:m.id})});
   }
-  for(let i=0;i<ids.length;i++)for(let j=i+1;j<ids.length;j++){let f=p.familiarity.find(f=>f.operator_low===ids[i]&&f.operator_high===ids[j]);if(!f){f={operator_low:ids[i],operator_high:ids[j],score:0};p.familiarity.push(f);}f.score=clamp(f.score+config.missionFamiliarity);}
+  gainFamiliarity(p,ids,config.missionFamiliarity);
   const transportDecision=o.decisions.find(d=>d.mission_id===m.id&&isEvacuationDecision(d)&&d.status==='resolved');
   const evacuationChoice=transportDecision?{
    label:evacuationDecision.options.find(option=>option.id===transportDecision.chosen_action)?.label,
@@ -219,9 +219,9 @@ export async function operationsTurn(original:Operations,personnel:Personnel,tur
   const leader=operators.find(({op})=>op.id===m.leader_id)!;const profile=JSON.parse(leader.assignment.snapshot_json);
   const leadershipImpact=profile.attributes.leadership*config.leaderWeight;
   capacity+=leadershipImpact;
-  const ids=crew.map(a=>a.operator_id).sort(),familiarity=p.familiarity.filter(f=>ids.includes(f.operator_low)&&ids.includes(f.operator_high));
+  const familiarity=formationFamiliarity(p,crew.map(a=>a.operator_id));
   const scoreBeforeFamiliarity=capacity;
-  capacity*=1+Math.min(config.familiarityMaximum,familiarity.reduce((n,f)=>n+f.score,0)/Math.max(1,familiarity.length)/config.familiarityDivisor);
+  capacity*=1+Math.min(config.familiarityMaximum,familiarity/config.familiarityDivisor);
   const familiarityImpact=capacity-scoreBeforeFamiliarity;
   const successWeight=directives.priority==='objective'?config.objectiveWeight:directives.priority==='team_safety'?config.safetyWeight:config.deadlineWeight;
   const safetyWeight=config.riskWeights[directives.riskTolerance as keyof typeof config.riskWeights];
