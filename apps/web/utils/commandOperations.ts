@@ -14,7 +14,7 @@ type Order = {kind:string; target:string; command?:{memberIds?:string[];leaderId
 
 export type CommandOperation = {
  id:string; contractId?:string; title:string; type:string; region?:string; regionId?:string|null; formation?:string; members?:string[]; deputy?:string; scheduled?:boolean;
- status:string; tone:'decision'|'active'|'preparation'|'recent';
+ status:string; state?:string; tone:'decision'|'active'|'preparation'|'recent';
  timing?:{label:string; turn:number};
  decision?:Decision
 }
@@ -57,14 +57,14 @@ export function commandOperations(
    formation:formationLabel(mission.crew?.length??0,mission.crew?.find(member=>member.operatorId===mission.leaderId&&mission.leaderId!=null)?.name??mission.crew?.find(member=>member.role==='leader')?.name),
   }
   if(isRecentMissionEnd(mission.endedTurn,turn)){
-   recent.push({...summary,status:endLabels[mission.status]??'Encerrada',tone:'recent'})
+   recent.push({...summary,status:endLabels[mission.status]??'Encerrada',state:mission.status,tone:'recent'})
    continue
   }
   if(!['active','awaiting_decision','returning'].includes(mission.status))continue
   const timing=decision?{label:'Decidir em',turn:decision.expiresTurn}:mission.stageDueTurn!=null&&mission.status!=='awaiting_decision'
    ?{label:mission.status==='returning'?'Retorno em':'Próxima etapa em',turn:mission.stageDueTurn}:undefined
   const status=mission.status==='awaiting_decision'?(queuedMissions.has(mission.id)&&!decision?'Decisão registrada':'Aguardando decisão'):mission.status==='returning'?'Retornando':'Em andamento'
-  active.push({...summary,decision,timing,status,tone:decision?'decision':'active'})
+  active.push({...summary,decision,timing,status,state:decision?'awaiting_decision':mission.status==='awaiting_decision'?'planned':mission.status,tone:decision?'decision':'active'})
  }
  const rankedActive=active.sort((a,b)=>
   Number(!a.decision)-Number(!b.decision)||(a.timing?.turn??Infinity)-(b.timing?.turn??Infinity))
@@ -79,10 +79,19 @@ export function commandOperations(
    scheduled:!!launch,
    members:launch?.command?.memberIds?.map(id=>operatorNames.get(id)).filter((name):name is string=>!!name),
    deputy:operatorNames.get(launch?.command?.deputyId??''),
+   state:launch?'planned':'accepted',
    status:launch?(planningError?'Mobilização a revisar':'Mobilização agendada'):'Aguardando preparação',tone:'preparation',
    timing:contract.mobilizationDueTurn==null?undefined:{label:'Mobilizar em',turn:contract.mobilizationDueTurn},
   })
  }
  preparations.sort((a,b)=>(a.timing?.turn??Infinity)-(b.timing?.turn??Infinity))
  return {current:[...rankedActive,...preparations],recent,alerts:rankedActive.filter(item=>item.decision)}
+}
+
+// Comando é uma visão geral; nunca esconder uma decisão pendente por causa do limite de cards.
+export function commandOperationPreview(items:CommandOperation[],limit=3){
+ const active=items.filter(item=>item.tone==='active'||item.tone==='decision')
+ const urgent=active.filter(item=>item.decision)
+ const routine=active.filter(item=>!item.decision)
+ return [...urgent,...routine.slice(0,Math.max(0,limit-urgent.length))]
 }

@@ -35,3 +35,10 @@ Não usar indicadores de apresentação para determinar elegibilidade, custo ou 
 - `assignedMissionResources` só apresenta os recursos efetivamente vinculados a uma missão em andamento; não usa o inventário atual para reconstruir uma missão encerrada.
 - O resumo do dossiê usa os dados de formação, kits, frota e boletim já disponibilizados pela API. A solicitação de retirada exige confirmação e usa a mesma fila de ordens/versão da partida.
 - Contratos, preparação, motor, cálculos e API não foram modificados.
+
+## Fase 3 — Comando
+
+- Mapa horizontal e expansão preservados; os contadores são atalhos para as telas de origem.
+- Resumo das operações com miniatura, estado semântico e prazo real; até três operações rotineiras, sem ocultar decisões urgentes. Duas mobilizações agendadas no resumo.
+- Recursos mobilizáveis usam barras do sistema visual, distinguindo ressalvas, recursos indisponíveis, ocupados e comprometidos. Os motivos detalhados ficam recolhidos.
+- Pendências com prazo e ordens agendadas ficam visíveis, preservando a agenda e ações originais; alertas gerais permanecem no resumo da companhia.
