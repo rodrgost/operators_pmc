@@ -27,3 +27,11 @@ Não se alteram regras, estados, rotas, API ou partidas neste trabalho de aprese
 
 Evitar cores literais em novos componentes do comando enquanto houver token correspondente.
 Não usar indicadores de apresentação para determinar elegibilidade, custo ou resultado de uma ação.
+
+## Fase 2 — Operações
+
+- `OperationOverviewCard.vue` é uma superfície ilustrada reutilizável: status, prazo conhecido, progresso por etapas, contagem de operadores e recursos vinculados. O histórico usa uma miniatura compacta.
+- `OperationsPanel.vue` conserva decisões urgentes e ordens pendentes no cartão, e abre um dossiê com resumo/formação e relatórios. Os atalhos de histórico continuam abrindo diretamente os relatórios.
+- `assignedMissionResources` só apresenta os recursos efetivamente vinculados a uma missão em andamento; não usa o inventário atual para reconstruir uma missão encerrada.
+- O resumo do dossiê usa os dados de formação, kits, frota e boletim já disponibilizados pela API. A solicitação de retirada exige confirmação e usa a mesma fila de ordens/versão da partida.
+- Contratos, preparação, motor, cálculos e API não foram modificados.
