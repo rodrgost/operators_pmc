@@ -20,14 +20,8 @@ export function kitCatalogGroups(catalog:any[],category=''){
  for(const item of catalog){if(category&&item.category!==category)continue;const variants=groups.get(item.category)??[];variants.push(item);groups.set(item.category,variants)}
  return [...groups].map(([category,variants])=>({category,variants:[...variants].sort((a,b)=>a.quality-b.quality)}))
 }
-export function squadStatus(squad:any,operators:any[]){
- const crew=squad.memberIds.map((id:string)=>operators.find(o=>o.id===id))
- const available=crew.filter((o:any)=>o?.availability==='available').length
- const issues:string[]=[]
- if(squad.memberIds.length<2)issues.push('Inclua pelo menos dois membros.')
- if(!squad.effectiveLeaderId)issues.push('Nenhum líder ou substituto disponível.')
- if(available<crew.length)issues.push((crew.length-available)+' membro(s) indisponível(is).')
- return {available,total:crew.length,issues}
+export function rosterList(operators:any[],specialty='',search=''){
+ return sortPersonnelBySpecialty(operators.filter(operator=>matchesPersonnel(operator,specialty,search)))
 }
 export function kitPurchaseIssue(item:any,quantity:number,data:any,cash:number){
  if(data.headquarters.arrearsCents)return 'Quite a manutenção da sede antes de comprar.'

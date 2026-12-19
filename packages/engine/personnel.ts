@@ -19,8 +19,8 @@ const specializationAttributes={
  medic:['technical','perception'],
 } satisfies Record<(typeof specializations)[number],readonly [Attribute,Attribute]>;
 export type Digest=(value:unknown)=>Promise<string>;
-export interface Personnel {operators:any[];contracts:any[];candidates:any[];squads:any[];members:any[];familiarity:any[];reservations:any[]}
-export const emptyPersonnel=():Personnel=>({operators:[],contracts:[],candidates:[],squads:[],members:[],familiarity:[],reservations:[]});
+export interface Personnel {operators:any[];contracts:any[];candidates:any[];familiarity:any[];reservations:any[]}
+export const emptyPersonnel=():Personnel=>({operators:[],contracts:[],candidates:[],familiarity:[],reservations:[]});
 const clamp=(n:number)=>Math.max(0,Math.min(100,n));
 export function uniqueCandidateNames(candidates:any[],operators:any[]=[]){
  const used=new Set<string>(operators.map(o=>JSON.parse(o.profile_json).name));
@@ -109,34 +109,28 @@ export function missionEligible(p:Personnel,op:any,turn:number,activities:any[]=
  return !treatment||treatment.minimum_end_turn<=turn;
 }
 export function baseRoutine(p:Personnel,turn:number){
- const resting:string[]=[];
- for(const squad of p.squads){
-  if(JSON.parse(squad.directives_json).disbanded)continue;
-  for(const member of p.members.filter(m=>m.squad_id===squad.id)){
-   const op=p.operators.find(o=>o.id===member.operator_id);
-   if(!op)continue;
-   const status=availability(p,op,turn);
-   if(status==='exhausted'||(status==='available'&&op.fatigue>0))resting.push(op.id);
-  }
- }
+ const resting=p.operators.filter(op=>{
+  const status=availability(p,op,turn);
+  return status==='exhausted'||(status==='available'&&op.fatigue>0);
+ }).map(op=>op.id);
  return {resting,training:[] as string[][]};
 }
-export function gainFamiliarity(p:Personnel,sortedIds:string[],gain:number){
- for(let i=0;i<sortedIds.length;i++)for(let j=i+1;j<sortedIds.length;j++){
-  const low=sortedIds[i],high=sortedIds[j];
+// Every unordered pair contributes, including pairs that have never worked together.
+function formationPairs(ids:readonly string[]){
+ const sorted=[...new Set(ids)].sort();
+ return sorted.flatMap((low,i)=>sorted.slice(i+1).map(high=>({low,high})));
+}
+export function formationFamiliarity(p:Pick<Personnel,'familiarity'>,ids:readonly string[]){
+ const pairs=formationPairs(ids);
+ if(!pairs.length)return 0;
+ return pairs.reduce((sum,{low,high})=>sum+(p.familiarity.find(f=>f.operator_low===low&&f.operator_high===high)?.score??0),0)/pairs.length;
+}
+export function gainFamiliarity(p:Personnel,ids:readonly string[],gain:number){
+ for(const {low,high} of formationPairs(ids)){
   let pair=p.familiarity.find(f=>f.operator_low===low&&f.operator_high===high);
   if(!pair){pair={operator_low:low,operator_high:high,score:0};p.familiarity.push(pair);}
   pair.score=clamp(pair.score+gain);
  }
-}
-export function squadProjection(p:Personnel,s:any,turn:number,activities:any[]=[]){
- const ids=p.members.filter(m=>m.squad_id===s.id).map(m=>m.operator_id).sort();
- const apt=(id:string)=>ids.includes(id)&&p.operators.some(o=>o.id===id&&availability(p,o,turn)==='available');
- const leader=apt(s.leader_id)?s.leader_id:apt(s.deputy_id)?s.deputy_id:null;
- const missionApt=(id:string)=>ids.includes(id)&&p.operators.some(o=>o.id===id&&missionEligible(p,o,turn,activities));
- const missionLeader=missionApt(s.leader_id)?s.leader_id:missionApt(s.deputy_id)?s.deputy_id:null;
- const scores:number[]=[];for(let i=0;i<ids.length;i++)for(let j=i+1;j<ids.length;j++)scores.push(p.familiarity.find(f=>f.operator_low===ids[i]&&f.operator_high===ids[j])?.score??0);
- return {id:s.id,name:s.name,specialization:s.specialization,leaderId:s.leader_id,deputyId:s.deputy_id,effectiveLeaderId:leader,memberIds:ids,directives:JSON.parse(s.directives_json),familiarity:scores.length?Math.round(scores.reduce((a,b)=>a+b,0)/scores.length):0,missionReady:ids.length>=balance.squadMin&&!!missionLeader&&ids.every(missionApt),missionLeaderId:missionLeader,ready:ids.length>=balance.squadMin&&!!leader&&ids.every(apt)};
 }
 export function canonical(p:Personnel){return Object.fromEntries(Object.entries(p).map(([key,rows])=>[key,[...rows].sort((a:any,b:any)=>JSON.stringify(a).localeCompare(JSON.stringify(b),'en'))]));}
 export async function personnelTurn(original:Personnel,turn:number,cash:number,seed:string,reputation:number,digest:Digest,managedIds:string[]=[],routine=baseRoutine(original,turn),startDate:string=rules.startDate,dailyFromTurn=0,restRate=restFatiguePerTurn){

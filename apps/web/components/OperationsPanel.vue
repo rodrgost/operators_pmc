@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import {campaignDayOffset,campaignTimeAt} from '../../../packages/rules/campaign-time.ts'
+import {formationFamiliarity} from '../../../packages/engine/personnel.ts'
+import {maxFormationSize,missionOperatorEligible} from '../composables/missionReadiness'
 import {specialtyEffects} from '../../../packages/engine/specialties.ts'
 import {operationStage} from '../../../packages/engine/operation-stages.ts'
 import {evaluateSurveyPreparation} from '../../../packages/engine/survey-recommendations.ts'
@@ -13,7 +15,7 @@ function contractCardTitle(contract:any){
  return countrySuffix&&contract.title.endsWith(countrySuffix)?contract.title.slice(0,-countrySuffix.length):contract.title
 }
 const navigationNews=useNavigationNews()
-const data=ref<any>({contracts:[],missions:[],decisions:[]}),people=ref<any>({operators:[],squads:[]}),busy=ref(false),error=ref(''),notice=ref(''),filter=ref(''),selectedContract=ref<any>(null),selectedMission=ref<any>(null),reports=ref<any[]>([]),preview=ref<any>(null),withdrawal=ref<any>(null)
+const data=ref<any>({contracts:[],missions:[],decisions:[]}),people=ref<any>({operators:[],familiarity:[]}),busy=ref(false),error=ref(''),notice=ref(''),filter=ref(''),selectedContract=ref<any>(null),selectedMission=ref<any>(null),reports=ref<any[]>([]),preview=ref<any>(null),withdrawal=ref<any>(null)
 const panelElement=ref<HTMLElement|null>(null)
 const dossierId=ref<string|null>(null),dossierIntelProcessing=ref(false)
 const briefingPages=ref(new Set<string>())
@@ -84,7 +86,7 @@ const preparationStep=ref('team'),launchContract=ref(''),plannerElement=ref<HTML
 let preparationScrollTop:number|undefined
 const missionContext=useState<any>('mission-preparation',()=>null)
 const readiness=computed(()=>missionReadiness(selectedContract.value,people.value,planBody(),data.value.logistics?.inventory??[]))
-const preparationSteps=[['team','Equipe'],['kits','Kits'],['plan','Plano'],['launch','Mobilização']]
+const preparationSteps=[['team','Formação'],['kits','Kits'],['plan','Plano'],['launch','Mobilização']]
 type PlanningKit={id:string;category:string;catalogId:string;name:string;quality:number;missionWeight:number;condition:number;supplies:number;ready:boolean}
 const readyKits=computed(()=>((data.value.logistics?.inventory as PlanningKit[]|undefined)??[])
  .filter(kit=>kit.ready&&kit.category!=='logistics'&&!(data.value.pendingOrders??[]).some((order:any)=>order.kind==='start'&&order.command?.equipmentIds?.includes(kit.id))))
@@ -137,7 +139,13 @@ function acceptBeforePreparation(){
 }
 
 const ongoingMissionStatuses=['active','awaiting_decision','returning']
-const visibleMissions=computed(()=>data.value.missions.filter((mission:any)=>{
+const focusedArchive=ref<{gameId:string;mission:any}|null>(null)
+const missionDirectory=computed(()=>{
+ const missions=data.value.missions
+ const focused=focusedArchive.value
+ return focused&&focused.gameId===props.game.id&&!missions.some((mission:any)=>mission.id===focused.mission.id)?[focused.mission,...missions]:missions
+})
+const visibleMissions=computed(()=>missionDirectory.value.filter((mission:any)=>{
  const ongoing=ongoingMissionStatuses.includes(mission.status)
  if(operationSection.value==='history')return !ongoing
  return ongoing||isRecentMissionEnd(mission.endedTurn,data.value.currentTurn)
@@ -193,27 +201,83 @@ watch(availableVehicles,vehicles=>{
  }
 })
 
-const squadId=ref(''),members=ref<string[]>([]),reinforcements=ref<string[]>([]),leader=ref(''),deputy=ref(''),posture=ref('balanced'),priority=ref('team_safety'),risk=ref('medium'),policy=ref('normal')
-const operatorCount=computed(()=>members.value.length+reinforcements.value.length)
+const members=ref<string[]>([]),leader=ref(''),deputy=ref(''),posture=ref('balanced'),priority=ref('team_safety'),risk=ref('medium'),policy=ref('normal')
+const operatorCount=computed(()=>members.value.length)
+const formationNotice=ref('')
+const familiarity=computed(()=>Math.round(formationFamiliarity({familiarity:people.value.familiarity??[]},members.value)))
+const fitWeights=computed(()=>missionFitWeights(selectedContract.value?.type))
+const specialtyNames:Record<string,string>={assault:'Combatente',sniper:'Atirador de precisão',explosives:'Especialista em explosivos',drone:'Operador de drone',medic:'Médico'}
+const formationAttributeNames:Record<string,string>={combat:'Combate',stealth:'Furtividade',technical:'Técnica',perception:'Percepção',endurance:'Resistência',leadership:'Liderança'}
+const pendingOperatorIds=computed(()=>new Set<string>((data.value.pendingOrders??[]).filter((order:any)=>order.kind==='start').flatMap((order:any)=>[...(order.command?.memberIds??[])])))
+function canSelectOperator(operator:any){return missionOperatorEligible(operator)&&!pendingOperatorIds.value.has(operator.id)}
+const formationOptions=computed(()=>people.value.operators.filter((o:any)=>o.employment).map((o:any)=>({...o,fit:missionFitScore(fitWeights.value,o.attributes)})).sort((a:any,b:any)=>Number(canSelectOperator(b))-Number(canSelectOperator(a))||b.fit-a.fit||a.name.localeCompare(b.name,'pt-BR')))
+// The last mobilized formation is a suggestion, never a persistent assignment.
+const lastFormation=computed(()=>data.value.missions.find((mission:any)=>mission.crew?.length))
+function repeatFormation(){
+ if(locked.value||!lastFormation.value||!selectedContract.value)return
+ const previous=lastFormation.value,eligible=formationOptions.value.filter(canSelectOperator)
+ const originalIds=previous.crew.map((member:any)=>member.operatorId) as string[]
+ const chosen=new Set<string>(originalIds.filter(id=>eligible.some((operator:any)=>operator.id===id)))
+ const replacements=new Map<string,string>()
+ for(const id of originalIds){
+  if(chosen.has(id))continue
+  const original=people.value.operators.find((operator:any)=>operator.id===id)
+  const available=eligible.filter((operator:any)=>!chosen.has(operator.id))
+  const replacement=available.find((operator:any)=>original?.specialization&&operator.specialization===original.specialization)??available[0]
+  if(replacement&&chosen.size<maxFormationSize){chosen.add(replacement.id);replacements.set(id,replacement.id)}
+ }
+ for(const operator of eligible){
+  if(chosen.size>=Math.min(maxFormationSize,selectedContract.value.minimumOperators))break
+  chosen.add(operator.id)
+ }
+ members.value=[...chosen].slice(0,maxFormationSize)
+ const role=(id:string)=>members.value.includes(id)?id:replacements.get(id)??''
+ leader.value=role(previous.leaderId)||members.value[0]||''
+ deputy.value=role(previous.deputyId)||''
+ if(deputy.value===leader.value||!deputy.value)deputy.value=members.value.find(id=>id!==leader.value)??''
+ syncLeadership();preview.value=null;planError.value=''
+ const unavailable=originalIds.filter(id=>!members.value.includes(id)).length
+ formationNotice.value=(unavailable?unavailable+' integrante(s) anterior(es) indisponível(is); '+replacements.size+' substituído(s). ':'Formação anterior recuperada. ')+(members.value.length<selectedContract.value.minimumOperators?'Ainda faltam operadores aptos.':'Revise integrantes, liderança e transporte antes de mobilizar.')
+}
+function syncLeadership(){
+ if(!members.value.includes(leader.value))leader.value=''
+ if(!members.value.includes(deputy.value)||deputy.value===leader.value)deputy.value=''
+}
+function toggleMember(operator:any){
+ if(locked.value)return
+ if(members.value.includes(operator.id))members.value=members.value.filter(id=>id!==operator.id)
+ else if(canSelectOperator(operator)&&members.value.length<maxFormationSize)members.value=[...members.value,operator.id]
+ else return
+ syncLeadership();preview.value=null;planError.value='';formationNotice.value=''
+}
+function reconcileFormation(){
+ const eligible=new Set(people.value.operators.filter(canSelectOperator).map((o:any)=>o.id))
+ const kept=members.value.filter(id=>eligible.has(id))
+ if(kept.length!==members.value.length){
+  const removed=members.value.length-kept.length
+  members.value=kept;syncLeadership();preview.value=null;preparationStep.value='team'
+  formationNotice.value=removed===1?'Um operador ficou indisponível e foi removido da formação.':removed+' operadores ficaram indisponíveis e foram removidos da formação.'
+ }
+}
 const transportCatalogId=computed(()=>selectedVehicle.value?.catalogId??clientVehicle.value?.id)
 const operatorCapacity=computed(()=>transportOperatorCapacity(transportCatalogId.value))
 const transportFull=computed(()=>!!selectedVehicle.value&&operatorCount.value>operatorCapacity.value)
 const kitForecast=computed(()=>{
- const formation=new Set([...members.value,...reinforcements.value])
+ const formation=new Set(members.value)
  const specializations=new Set<string>(people.value.operators
   .filter((operator:any)=>formation.has(operator.id))
   .map((operator:any)=>operator.specialization))
  return missionKitEffects(readyKits.value,equipmentIds.value,selectedContract.value?.type??'',specializations,transportCatalogId.value)
 })
 const specialtyForecast=computed(()=>{
- const ids=new Set([...members.value,...reinforcements.value])
+ const ids=new Set(members.value)
  const crew=people.value.operators.filter((o:any)=>ids.has(o.id)).map((o:any)=>({name:o.name,specialization:o.specialization,health:o.health,fatigue:o.fatigue,morale:o.morale,eligible:o.injurySeverity!=='serious'}))
  return [0,1,2,3].flatMap(stage=>specialtyEffects(crew,selectedContract.value?.type??'',stage).contributions.map(item=>({...item,stage:operationStage(selectedContract.value?.type??'',stage)?.name??'Etapa'})))
 })
 const surveyPreparation=computed(()=>{
  const goal=surveyObjective.value
  if(!goal)return null
- const formation=new Set([...members.value,...reinforcements.value])
+ const formation=new Set(members.value)
  const selected=new Set(equipmentIds.value)
  return evaluateSurveyPreparation(goal,people.value.operators.filter((o:any)=>formation.has(o.id)),readyKits.value.filter(k=>selected.has(k.id)))
 })
@@ -281,7 +345,7 @@ function missionCrew(mission:any){
  const conditions=finished?snapshot:people.value.operators
  return mission.crew.map((member:any)=>{
   const condition=conditions.find((entry:any)=>(finished?entry.operatorId:entry.id)===member.operatorId)
-  const role=member.operatorId===mission.leaderId?'Líder':member.assignmentType==='reinforcement'?'Reforço':''
+  const role=member.operatorId===mission.leaderId?'Líder':member.operatorId===mission.deputyId?'Substituto':''
   const availability=condition?(availabilityLabels[condition.availability]??'Vínculo encerrado'):'Condição sem registro'
   return {...member,condition,caption:[role,availability].filter(Boolean).join(' · ')}
  })
@@ -344,14 +408,12 @@ function openContract(contract:any){
  if(selectedContract.value?.id!==contract.id)plan(contract)
  else nextTick(()=>scrollCampaignElement(plannerElement.value))
 }
-const availableSquads=computed(()=>people.value.squads.filter((s:any)=>(s.missionReady??s.ready)&&
- !data.value.missions.some((m:any)=>m.squadId===s.id&&ongoingMissionStatuses.includes(m.status))))
-const permanentOptions=computed(()=>people.value.operators.filter((o:any)=>people.value.squads.find((s:any)=>s.id===squadId.value)?.memberIds.includes(o.id)))
 const availabilityLabels:Record<string,string>={
  available:'Disponível',training:'Em treinamento',rest:'Em descanso',recovery:'Em recuperação',
  mission:'Em missão',contract_pending:'Renovação pendente',recovery_needed:'Precisa de recuperação',exhausted:'Precisa descansar',
 }
 function planningAvailability(operator:any){
+ if(pendingOperatorIds.value.has(operator.id))return 'Mobilização agendada'
  const label=(availabilityLabels[operator.availability]??'Indisponível')+(operator.missionAvailable&&operator.reservation&&operator.reservation.kind!=='mission'?' · interrompe na mobilização':'')
  const reservation=operator.reservation
  const contract=selectedContract.value
@@ -379,7 +441,7 @@ const launchedMission=computed(()=>activeMissionsByContract.value.get(launchCont
 const name=(id:string)=>people.value.operators.find((o:any)=>o.id===id)?.name||id
 const leadershipLabel=(id:string)=>{const op=people.value.operators.find((o:any)=>o.id===id);return `${name(id)} · Liderança ${op?.attributes?.leadership??'—'}`}
 async function refresh(){try{const [ops,staff]=await Promise.all([$fetch<any>(base()+'/operations'),$fetch<any>(base()+'/personnel')]);data.value=ops;people.value=(staff as any).plannedPersonnel??staff;
- if(selectedContract.value){const updated=ops.contracts.find((c:any)=>c.id===selectedContract.value.id);if(updated&&['available','accepted'].includes(updated.status)){selectedContract.value=updated;if(!availableSquads.value.some((s:any)=>s.id===squadId.value)){squadId.value=availableSquads.value[0]?.id||'';chooseSquad();preparationStep.value='team'}}else closePreparation()}
+ if(selectedContract.value){const updated=ops.contracts.find((c:any)=>c.id===selectedContract.value.id);if(updated&&['available','accepted'].includes(updated.status)){selectedContract.value=updated;reconcileFormation()}else closePreparation()}
  return true}catch(e:any){error.value=e.data?.message||'Não foi possível carregar as operações.';return false}}
 function resolveDecision(decisionId:string,choice:string){return run('/decisions/'+decisionId+'/resolve',{choice})}
 async function run(path:string,body:any={}){
@@ -395,9 +457,14 @@ async function run(path:string,body:any={}){
  finally{busy.value=false;emit('processing',!!pending.value)}
  if(done){if(command.path.endsWith('/accept')&&selectedContract.value?.status==='accepted'&&preparationStep.value==='plan')await review();emit('changed')}
 }
-function chooseSquad(){const s=availableSquads.value.find((s:any)=>s.id===squadId.value);members.value=[...(s?.memberIds??[])];reinforcements.value=[];leader.value=s?.missionLeaderId||s?.effectiveLeaderId||s?.leaderId||'';deputy.value=s?.deputyId===leader.value?'':s?.deputyId||'';posture.value=s?.directives.posture||'balanced';priority.value=s?.directives.priority||'team_safety';risk.value=s?.directives.riskTolerance||'medium';policy.value=s?.directives.withdrawalPolicy||'normal';preview.value=null}
-function plan(c:any){preparationScrollTop=contractScrollport?.scrollTop;preparationStep.value='team';missionContext.value={gameId:props.game.id,contractId:c.id,title:c.title,type:c.type,requiredEquipment:c.requiredEquipment};planError.value='';preselectedKitCategories.clear();equipmentIds.value=[];vehicleId.value='';selectedContract.value=c;preview.value=null;squadId.value=availableSquads.value[0]?.id||'';chooseSquad()}
-function planBody(){return {equipmentIds:equipmentIds.value,vehicleId:selectedVehicle.value?.id??null,squadId:squadId.value,memberIds:members.value,reinforcementIds:reinforcements.value,leaderId:leader.value||undefined,deputyId:deputy.value||null,directives:{posture:posture.value,priority:priority.value,riskTolerance:risk.value,withdrawalPolicy:policy.value}}}
+function plan(c:any){
+ preparationScrollTop=contractScrollport?.scrollTop;preparationStep.value='team'
+ missionContext.value={gameId:props.game.id,contractId:c.id,title:c.title,type:c.type,requiredEquipment:c.requiredEquipment}
+ planError.value='';formationNotice.value='';preselectedKitCategories.clear();equipmentIds.value=[];vehicleId.value=''
+ selectedContract.value=c;preview.value=null;members.value=[];leader.value='';deputy.value=''
+ posture.value='balanced';priority.value='team_safety';risk.value='medium';policy.value='normal'
+}
+function planBody(){return {equipmentIds:[...equipmentIds.value],vehicleId:selectedVehicle.value?.id??null,memberIds:[...members.value],leaderId:leader.value||undefined,deputyId:deputy.value||null,directives:{posture:posture.value,priority:priority.value,riskTolerance:risk.value,withdrawalPolicy:policy.value}}}
 async function review(){if(locked.value)return;busy.value=true;emit('processing',true);error.value='';notice.value='';planError.value='';preview.value=null;try{const body=planBody();preview.value={...await $fetch<any>(base()+'/contracts/'+selectedContract.value.id+'/plan',{method:'POST',body}),body};preparationStep.value='launch'}catch(e:any){planError.value=e.data?.message||'Formação inválida.'}finally{busy.value=false;emit('processing',false)}}
 const reportsLoading=ref(false)
 let reportRequest=0
@@ -415,9 +482,24 @@ async function details(m:any){
  reportsLoading.value=false
 }
 
-watch(()=>[props.cardTarget,data.value,operationSection.value,props.active],()=>{
+let loadingArchiveTarget:any=null
+async function loadArchiveTarget(target:{id:string;report?:boolean}){
+ const prefix='operations-m-'
+ if(!target.id.startsWith(prefix)||loadingArchiveTarget===target)return
+ const id=target.id.slice(prefix.length),gameId=props.game.id
+ if(missionDirectory.value.some((mission:any)=>mission.id===id))return
+ loadingArchiveTarget=target
+ try{
+  const mission=await $fetch<any>(base()+'/missions/'+encodeURIComponent(id))
+  if(props.game.id===gameId&&props.cardTarget===target&&props.active)focusedArchive.value={gameId,mission}
+ }catch{
+  if(props.game.id===gameId&&props.cardTarget===target){error.value='Não foi possível localizar a missão. Tente abrir novamente pelo histórico do operador.';emit('card-opened',target)}
+ }finally{if(loadingArchiveTarget===target)loadingArchiveTarget=null}
+}
+watch(()=>[props.cardTarget,data.value,focusedArchive.value,operationSection.value,props.active],()=>{
  const target=props.cardTarget
  if(!target||!props.active)return
+ void loadArchiveTarget(target)
  requestAnimationFrame(()=>{
   if(props.cardTarget!==target||!props.active)return
   const card=document.getElementById(target.id)
@@ -430,7 +512,7 @@ watch(()=>[props.cardTarget,data.value,operationSection.value,props.active],()=>
   card.focus({preventScroll:true})
   scrollCampaignElement(card)
   if(target.report){
-   const mission=data.value.missions.find((item:any)=>'operations-m-'+item.id===target.id)
+   const mission=missionDirectory.value.find((item:any)=>'operations-m-'+item.id===target.id)
    if(mission)details(mission)
   }
   emit('card-opened',target)
@@ -438,7 +520,7 @@ watch(()=>[props.cardTarget,data.value,operationSection.value,props.active],()=>
 },{flush:'post'})
 
 watch(operationSection,()=>{selectedMission.value=null;withdrawal.value=null;briefingPages.value.clear()})
-watch(()=>props.game.id,()=>{if(props.mode==='contracts'){launchContract.value='';closePreparation();closeDossier()}})
+watch(()=>props.game.id,()=>{focusedArchive.value=null;if(props.mode==='contracts'){launchContract.value='';closePreparation();closeDossier()}})
 watch(()=>[props.game.id,props.game.stateVersion],async()=>{if(preview.value?.stateVersion!==props.game.stateVersion)preview.value=null;selectedMission.value=null;await refresh()})
 watch(()=>[props.active,props.agendaContractId],()=>closeDossier())
 onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
@@ -467,7 +549,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
   <p v-if="launchScheduled">Confira a ordem e os custos antes de confirmar o próximo avanço.</p>
   <button v-else type="button" class="primary action-block" :disabled="locked" @click="emit('follow-operation',launchedMission.id)">Acompanhar operação →</button>
  </section>
- <section v-if="mode==='operations'&&!viewingHistory&&(data.pendingOrders??[]).some((o:any)=>o.kind==='start')" class="panel mission-handoff"><h2>Mobilização aguardando confirmação</h2><p>Avance o tempo para confirmar o início. A equipe e os kits ainda não estão reservados.</p><button class="secondary action-block" :disabled="locked" @click="emit('navigate','contracts')">Revisar contratos →</button></section>
+ <section v-if="mode==='operations'&&!viewingHistory&&(data.pendingOrders??[]).some((o:any)=>o.kind==='start')" class="panel mission-handoff"><h2>Mobilização aguardando confirmação</h2><p>Avance o tempo para confirmar o início. Os operadores e recursos estão comprometidos no planejamento; as reservas são confirmadas no avanço.</p><button class="secondary action-block" :disabled="locked" @click="emit('navigate','contracts')">Revisar contratos →</button></section>
  <h1 v-if="viewingHistory" class="operations-history-title section-page-title">Histórico de operações</h1>
  <div v-else-if="mode==='operations'" class="personnel-summary"><span>{{data.missions.filter((m:any)=>ongoingMissionStatuses.includes(m.status)).length}} / {{data.capacity||1}} operações simultâneas</span><span>{{data.decisions.length}} decisões pendentes</span></div>
  <SectionNav :game-id="game.id" scope="operations" v-if="mode==='operations'&&!viewingHistory" v-model="operationSection" label="Seções de operações" :disabled="locked" :items="[['missions','Em andamento'],['history','Histórico']]" />
@@ -491,7 +573,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 
    <form id="mission-preparation-form" @submit.prevent="review" @change="preview=null;planError=''">
     <section v-show="preparationStep==='team'" class="preparation-stage">
-     <h3>Equipe · mínimo {{selectedContract.minimumOperators}}</h3>
+     <h3>Formação da missão</h3>
      <p v-if="surveyObjective">Recomendados: percepção, furtividade e técnica. Um atirador de precisão ou operador de drone pode ajudar na observação.</p>
      <div v-if="surveyPreparation" class="survey-advice" role="status">
       <p v-if="surveyPreparation.perception.recommended!==null"><strong>Percepção recomendada: {{surveyPreparation.perception.recommended}}</strong> · {{surveyPreparation.perception.best?'Maior na equipe: '+surveyPreparation.perception.best.value+' ('+surveyPreparation.perception.best.name+')':'Nenhum operador selecionado'}}.</p>
@@ -502,43 +584,50 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
      <p v-if="specialtyForecast.length">Contribuições estimadas das especialidades com a condição atual:</p>
      <ul v-if="specialtyForecast.length"><li v-for="item in specialtyForecast" :key="item.stage+item.specialization">{{item.operator}} · {{item.label}} · {{item.stage}}: +{{item.impact.toFixed(1)}} de desempenho</li></ul>
      <p v-if="transportFull">{{operatorCount}} operadores selecionados. Escolha um transporte com vagas suficientes na etapa Kits ou reduza a equipe.</p>
-     <label class="personnel-label">Equipe permanente
-      <select v-model="squadId" :disabled="locked" required @change="chooseSquad">
-       <option value="">Selecione</option>
-       <option v-for="s in availableSquads" :key="s.id" :value="s.id">{{s.name}}</option>
-      </select>
-     </label>
-     <p v-if="!availableSquads.length">Nenhuma equipe disponível para esta missão.</p>
-     <fieldset v-if="permanentOptions.length" :disabled="locked">
-      <legend>Membros enviados</legend>
-      <label v-for="o in permanentOptions" :key="o.id" class="member-check"><input v-model="members" type="checkbox" :value="o.id" :disabled="!(o.missionAvailable??o.availability==='available')">{{o.name}} · {{planningAvailability(o)}}</label>
+     <div class="formation-summary">
+      <strong>{{operatorCount}} / {{maxFormationSize}} operadores</strong>
+      <small>Mínimo {{selectedContract.minimumOperators}}</small>
+      <span v-if="operatorCount>=2">Entrosamento: <strong>{{familiarity}}/100</strong></span>
+     </div>
+     <button v-if="lastFormation" type="button" class="secondary action-block" :disabled="locked" @click="repeatFormation">Repetir última formação</button>
+     <p v-if="formationNotice" role="status" class="formation-notice">{{formationNotice}}</p>
+     <p v-if="!formationOptions.length">Nenhum operador contratado. Recrute para iniciar a preparação.</p>
+     <fieldset v-else :disabled="locked" class="formation-list">
+      <legend>Selecionar operadores <span v-if="fitWeights.length">· Compatibilidade de atributos /100</span></legend>
+      <label v-for="o in formationOptions" :key="o.id" class="member-check formation-operator" :class="{selected:members.includes(o.id),unavailable:!canSelectOperator(o)}">
+       <input type="checkbox" :checked="members.includes(o.id)" :disabled="!members.includes(o.id)&&(!canSelectOperator(o)||operatorCount>=maxFormationSize)" @change="toggleMember(o)">
+       <OperatorPortrait :name="o.name" :specialization="o.specialization" :gender="o.gender" :portrait-variant="o.portraitVariant" />
+       <span class="formation-operator-info">
+        <strong>{{o.name}}</strong>
+        <small>{{specialtyNames[o.specialization]??o.specialization}} · {{planningAvailability(o)}}</small>
+        <small v-if="fitWeights.length">{{fitWeights.slice(0,3).map(([key])=>formationAttributeNames[key]+' '+(o.attributes?.[key]??0)).join(' · ')}}</small>
+       </span>
+       <span v-if="fitWeights.length" class="formation-fit" :aria-label="'Compatibilidade de atributos '+o.fit+' de 100'">
+        <strong>{{o.fit}}<small>/100</small></strong>
+        <span class="formation-fit-track" aria-hidden="true"><span :style="{width:Math.min(100,Math.max(0,o.fit))+'%'}"></span></span>
+       </span>
+      </label>
      </fieldset>
-     <label v-if="members.length||reinforcements.length" class="personnel-label">Líder
-      <select v-model="leader" :disabled="locked">
-       <option value="">Selecionar líder</option>
-       <option v-for="id in [...members,...reinforcements]" :key="id" :value="id">{{leadershipLabel(id)}}</option>
-      </select>
-     </label>
-     <details v-if="squadId" class="card-details">
-      <summary>Reforços e substituto{{reinforcements.length?' · '+reinforcements.length+' reforço(s)':''}}</summary>
-      <fieldset :disabled="locked">
-       <legend>Reforços temporários (até 2)</legend>
-       <label v-for="o in people.operators.filter((o:any)=>!members.includes(o.id)&&o.employment)" :key="o.id" class="member-check"><input v-model="reinforcements" type="checkbox" :value="o.id" :disabled="!(o.missionAvailable??o.availability==='available')||(!reinforcements.includes(o.id)&&reinforcements.length>=2)">{{o.name}} · {{planningAvailability(o)}}</label>
-      </fieldset>
+     <div v-if="members.length" class="planning-directives formation-leadership">
+      <label class="personnel-label">Líder
+       <select v-model="leader" :disabled="locked" @change="syncLeadership">
+        <option value="">Selecionar líder</option>
+        <option v-for="id in members" :key="id" :value="id">{{leadershipLabel(id)}}</option>
+       </select>
+      </label>
       <label class="personnel-label">Substituto
        <select v-model="deputy" :disabled="locked">
         <option value="">Sem substituto</option>
-        <option v-for="id in [...members,...reinforcements].filter(id=>id!==leader)" :key="id" :value="id">{{leadershipLabel(id)}}</option>
+        <option v-for="id in members.filter(id=>id!==leader)" :key="id" :value="id">{{leadershipLabel(id)}}</option>
        </select>
       </label>
-     </details>
+     </div>
      <details class="card-details">
-      <summary>Atributos recomendados e gestão da equipe</summary>
-      <MissionFit :contract="selectedContract" :operators="people.operators" />
+      <summary>Atributos recomendados</summary>
+      <MissionFit :contract="selectedContract" :operators="formationOptions" />
       <div class="preparation-links action-row">
-       <button type="button" class="secondary" :disabled="locked" @click="leavePreparation('operators','squads')">Gerenciar equipes</button>
+       <button type="button" class="secondary" :disabled="locked" @click="leavePreparation('operators','roster')">Ver efetivo</button>
        <button type="button" class="secondary" :disabled="locked" @click="leavePreparation('operators','recruitment')">Recrutar operadores</button>
-       <button v-if="squadId" type="button" class="secondary" :disabled="locked" @click="chooseSquad">Restaurar formação</button>
       </div>
      </details>
     </section>
@@ -621,7 +710,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 
     <section v-show="preparationStep==='plan'" class="preparation-stage">
      <h3>Revise o plano</h3>
-     <p>{{members.length+reinforcements.length}} operadores · {{equipmentIds.length}} {{equipmentIds.length===1?'kit':'kits'}} · líder {{name(leader)||'não definido'}}.</p>
+     <p>{{operatorCount}} operadores · {{equipmentIds.length}} {{equipmentIds.length===1?'kit':'kits'}} · líder {{name(leader)||'não definido'}}.</p>
      <details v-if="blockedStep&&selectedContract.status==='available'" class="card-details">
       <summary>Aceitar com pendências</summary>
       <p>O prazo de mobilização começa no aceite. Termine a preparação antes de agendar a missão.</p>
@@ -643,6 +732,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     <h3>Revisão de mobilização</h3>
     <p v-if="preview.intelligenceAdvice">{{preview.intelligenceAdvice}}</p>
     <p>{{preview.operatorIds.map(name).join(', ')}}</p>
+    <p>Líder: {{name(preview.leaderId)}}<span v-if="preview.deputyId"> · Substituto: {{name(preview.deputyId)}}</span> · Entrosamento: {{preview.familiarity}}/100</p>
     <p>{{selectedVehicle?.name??clientVehicle?.name??'A pé'}} · {{preview.operatorIds.length}} / {{preview.operatorCapacity}} operadores</p>
     <p v-if="preview.securityCoverage">Cobertura · {{formatCampaignDuration(preview.securityCoverage.turns)}} no posto, além da mobilização e entrega.</p>
     <p v-if="preview.returnPlan">{{surveyObjective?'Levantamento':escortCarrier?'Partida':'Retorno'}} · {{returnRequirement(preview.returnPlan.objective,selectedContract.type)}}. {{preview.returnPlan.capacity.load.free}} de carga livre<span v-if="preview.returnPlan.objective.kind==='passengers'"> · {{preview.returnPlan.capacity.seats.free}} lugares livres</span>.</p>
@@ -663,9 +753,8 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 
    <div class="planner-action">
     <template v-if="preparationStep==='team'">
-     <p v-if="readiness.teamIssues.length" role="status">{{people.squads.length?readiness.teamIssues[0]:'A missão exige uma equipe permanente.'}}</p>
-     <button v-if="!people.squads.length&&people.operators.filter((o:any)=>o.employment).length<selectedContract.minimumOperators" type="button" class="primary" :disabled="locked" @click="leavePreparation('operators','recruitment')">Recrutar operadores</button>
-     <button v-else-if="!people.squads.length" type="button" class="primary" :disabled="locked" @click="leavePreparation('operators','squads')">Montar equipe</button>
+     <p v-if="readiness.teamIssues.length" role="status">{{readiness.teamIssues[0]}}</p>
+     <button v-if="formationOptions.length<selectedContract.minimumOperators" type="button" class="primary" :disabled="locked" @click="leavePreparation('operators','recruitment')">Recrutar operadores</button>
      <button v-else type="button" class="primary" :disabled="locked||!stepReady('team')" @click="preparationStep='kits'">Continuar para kits</button>
     </template>
     <template v-else-if="preparationStep==='kits'">
@@ -719,7 +808,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
    </details>
    </template>
 
-  <section v-if="!visibleContracts.length" class="empty action-empty"><h3>Nenhum contrato encontrado</h3><template v-if="search||filter||regionId||statusFilter!=='board'"><p>Tente ampliar os filtros para consultar outras ofertas.</p><button class="secondary" :disabled="locked" @click="search='';filter='';statusFilter='board';emit('clear-region')">Limpar filtros →</button></template><template v-else><p>Novas ofertas chegam em {{dateAt(nextCommercialContractRefresh(game.currentTurn))}}. Enquanto isso, prepare os operadores, a equipe e os kits.</p><button class="secondary" :disabled="locked" @click="emit('navigate','overview')">Preparar companhia →</button></template></section>
+  <section v-if="!visibleContracts.length" class="empty action-empty"><h3>Nenhum contrato encontrado</h3><template v-if="search||filter||regionId||statusFilter!=='board'"><p>Tente ampliar os filtros para consultar outras ofertas.</p><button class="secondary" :disabled="locked" @click="search='';filter='';statusFilter='board';emit('clear-region')">Limpar filtros →</button></template><template v-else><p>Novas ofertas chegam em {{dateAt(nextCommercialContractRefresh(game.currentTurn))}}. Enquanto isso, prepare os operadores e os kits.</p><button class="secondary" :disabled="locked" @click="emit('navigate','overview')">Preparar companhia →</button></template></section>
    <div class="contract-list">
     <article v-for="c in visibleContracts" :key="c.id" :id="'operations-c-'+c.id" data-action-card tabindex="-1"
      class="contract-list-card" :class="{'contract-rival-active':c.status==='rival_active','contract-has-impediment':impediments(c).length>0}">
@@ -859,11 +948,11 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 <MissionTurnBrief :mission="m" :game="game" :current-turn="data.currentTurn" />
 <div class="personnel-actions">
  <button class="primary" @click="details(m)">{{m.endedTurn==null?'Ver relatório':'Ver resultado'}}</button><button v-if="['active','awaiting_decision'].includes(m.status)" class="secondary" :disabled="locked||!!scheduled(m.id).length" @click="withdrawal=m">Solicitar retirada</button></div>  <PendingOrderNotice :orders="scheduled(m.id)" label-kind="mission" :label-code="m.contractType" :disabled="locked" @remove="run('/orders/'+$event+'/cancel')" />
- <button v-if="m.crew.length" type="button" class="secondary action-block briefing-open" @click="showBriefing($event,m.id,true)">{{m.endedTurn==null?'Equipe atual':'Equipe no retorno'}} · {{m.crew.length}} →</button>
+ <button v-if="m.crew.length" type="button" class="secondary action-block briefing-open" @click="showBriefing($event,m.id,true)">{{m.endedTurn==null?'Formação atual':'Formação no retorno'}} · {{m.crew.length}} →</button>
 </section>
-<section v-if="m.crew.length" class="panel operator-card contract-briefing-page" :inert="!briefingPages.has(m.id)" :aria-label="m.endedTurn==null?'Equipe atual':'Equipe no retorno'">
+<section v-if="m.crew.length" class="panel operator-card contract-briefing-page" :inert="!briefingPages.has(m.id)" :aria-label="m.endedTurn==null?'Formação atual':'Formação no retorno'">
  <button type="button" class="secondary briefing-back" @click="showBriefing($event,m.id,false)">← Resumo da operação</button>
- <h3>{{m.endedTurn==null?'Equipe atual':'Equipe no retorno'}}</h3>
+ <h3>{{m.endedTurn==null?'Formação atual':'Formação no retorno'}}</h3>
  <MissionSnapshot v-for="member in missionCrew(m)" :key="member.operatorId" :name="member.name" :caption="member.caption" :metrics="missionCrewMetrics(member.condition)" />
 </section>
 </div>
@@ -917,7 +1006,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
    </div>
   </details>
   <details v-if="returnCrew.length" class="card-details">
-   <summary>Equipe no retorno</summary>
+   <summary>Formação no retorno</summary>
    <MissionSnapshot v-for="operator in returnCrew" :key="operator.operatorId"
     :name="operator.name" :caption="[operator.injurySeverity==='serious'?'Ferimento grave':undefined,operator.shakenTurns?'Abalado por '+formatCampaignDuration(operator.shakenTurns):undefined,operator.availability?availabilityLabels[operator.availability]:undefined].filter(Boolean).join(' · ')" :metrics="missionCrewMetrics(operator)" />
   </details>
@@ -1092,4 +1181,21 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .report-meta { font-size:.875em; opacity:.85; }
 .report-detail-body :is(h4,p) { margin:.4rem 0; }
 .report-departure { margin-top:.8rem; }
+/* Mobile-friendly formation selection: single compact list, no nested cards. */
+.formation-summary{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;margin:var(--space-2) 0;font-size:var(--text-body)}
+.formation-summary small,.formation-summary span{color:var(--command-info);font-size:var(--text-caption)}
+.formation-notice{color:var(--command-warning)}
+.mission-planner .formation-list{min-width:0;margin:0;padding:0;border:0}
+.formation-list legend{padding:0;margin-bottom:var(--space-1);font-size:var(--text-caption);color:var(--command-info)}
+.formation-operator{display:grid;grid-template-columns:20px 40px minmax(0,1fr) 46px;gap:8px;align-items:center;border-bottom:1px solid var(--command-line);padding:8px 4px;cursor:pointer}
+.formation-operator.selected{background:#a8b58a19;box-shadow:inset 2px 0 #a8b58a}
+.formation-operator.unavailable{cursor:default;opacity:.65}
+.formation-operator :deep(.operator-portrait){width:40px;height:48px}
+.formation-operator-info{min-width:0;display:grid;gap:2px;overflow-wrap:anywhere}
+.formation-operator-info small{font-size:var(--text-caption);color:var(--command-info)}
+.formation-fit{display:grid;gap:4px;text-align:right;font-variant-numeric:tabular-nums}
+.formation-fit small{font-size:10px;font-weight:400}
+.formation-fit-track{height:4px;background:var(--command-line);overflow:hidden}
+.formation-fit-track>span{height:100%;display:block;background:#a8b58a}
+.formation-leadership{margin-top:var(--space-3)}
 </style>

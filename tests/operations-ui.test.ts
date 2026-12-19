@@ -36,7 +36,7 @@ it('UI contratos: aceitos e aceites agendados precedem ofertas, com próximos pr
 it('UI levantamento atualiza recomendações conforme equipe e kits selecionados',()=>{
  const source=readFileSync('apps/web/components/OperationsPanel.vue','utf8').split('<script setup lang="ts">')[1].split('</script>')[0].replace(/^import .*$/gm,'');
  const ctx:any={evaluateSurveyPreparation,useNavigationNews:()=>({}),useActionFeedback:()=>({feedbackTarget:{value:''},captureAction:()=>{}}),defineProps:()=>({game:{id:'g'},mode:'contracts'}),defineEmits:()=>()=>{},ref:(value:any)=>({value}),computed:(input:any)=>typeof input==='function'?{get value(){return input()}}:{get value(){return input.get()},set value(v){input.set(v)}},useState:(_key:string,init:any)=>({value:init()}),watch:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{}};
- runInNewContext(ts.transpileModule(source+';globalThis.h={data,people,selectedContract,members,reinforcements,equipmentIds,surveyPreparation};',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,ctx);
+ runInNewContext(ts.transpileModule(source+';globalThis.h={data,people,selectedContract,members,equipmentIds,surveyPreparation};',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,ctx);
  const h=ctx.h;
  h.selectedContract.value={returnObjective:{kind:'survey',detail:'detalhado',minimumPerception:55,minimumKitQuality:2}};
  h.people.value={operators:[{id:'a',name:'Ana',attributes:{perception:50}},{id:'b',name:'Bia',attributes:{perception:60}}]};
@@ -44,9 +44,27 @@ it('UI levantamento atualiza recomendações conforme equipe e kits selecionados
  h.members.value=['a'];
  expect(h.surveyPreparation.value.perception.met).toBe(false);
  expect(h.surveyPreparation.value.kit.met).toBe(false);
- h.reinforcements.value=['b'];h.equipmentIds.value=['kit'];
+ h.members.value=['a','b'];h.equipmentIds.value=['kit'];
  expect(h.surveyPreparation.value.perception.best.name).toBe('Bia');
  expect(h.surveyPreparation.value.perception.met).toBe(true);
  expect(h.surveyPreparation.value.kit.met).toBe(true);
  h.equipmentIds.value=[];expect(h.surveyPreparation.value.kit.met).toBe(false);
+});
+
+it('UI operações: histórico individual consegue abrir missão fora das últimas 30 e descarta resposta de campanha antiga',async()=>{
+ const source=readFileSync('apps/web/components/OperationsPanel.vue','utf8');
+ const start=source.indexOf('let loadingArchiveTarget');
+ const code=source.slice(start,source.indexOf('watch(()=>[props.cardTarget',start));
+ const props:any={game:{id:'g'},active:true,cardTarget:{id:'operations-m-old',report:true}};
+ const focusedArchive={value:null as any},calls:string[]=[],resolvers:((m:any)=>void)[]=[];
+ const context:any={props,focusedArchive,missionDirectory:{value:[]},base:()=>'/api/v1/games/'+props.game.id,error:{value:''},emit:()=>{},$fetch:(url:string)=>{calls.push(url);return new Promise(resolve=>resolvers.push(resolve))}};
+ runInNewContext(ts.transpileModule(code+';globalThis.load=loadArchiveTarget;',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,context);
+ const first=context.load(props.cardTarget);await context.load(props.cardTarget);
+ expect(calls).toEqual(['/api/v1/games/g/missions/old']);
+ resolvers[0]({id:'old',crew:[],endedTurn:10});await first;
+ expect(focusedArchive.value).toMatchObject({gameId:'g',mission:{id:'old'}});
+ props.cardTarget={id:'operations-m-other',report:true};
+ const second=context.load(props.cardTarget);props.game={id:'new'};
+ resolvers[1]({id:'other'});await second;
+ expect(focusedArchive.value.mission.id).toBe('old');
 });

@@ -6,28 +6,36 @@ type Contract = {
 }
 type Mission = {
  id:string; contractId:string; contractTitle?:string|null; contractType?:string|null;
- status:string; squadId?:string|null; endedTurn?:number|null; stageDueTurn?:number|null; regionId?:string|null;
- crew?:{name:string;role:string}[]
+ status:string; leaderId?:string|null; deputyId?:string|null; endedTurn?:number|null; stageDueTurn?:number|null; regionId?:string|null;
+ crew?:{operatorId?:string;name:string;role:string}[]
 }
 type Decision = {id:string; missionId:string; status:string; expiresTurn:number; title:string}
-type Order = {kind:string; target:string; command?:{squadId?:string}}
+type Order = {kind:string; target:string; command?:{memberIds?:string[];leaderId?:string;deputyId?:string|null}}
 
 export type CommandOperation = {
- id:string; contractId?:string; title:string; type:string; region?:string; regionId?:string|null; team?:string;
+ id:string; contractId?:string; title:string; type:string; region?:string; regionId?:string|null; formation?:string; members?:string[]; deputy?:string; scheduled?:boolean;
  status:string; tone:'decision'|'active'|'preparation'|'recent';
  timing?:{label:string; turn:number};
  decision?:Decision
 }
 
+// Names of pending recruits remain available even when planning cannot be replayed.
+export function commandRosterNames(people:any):{id:string;name:string}[]{
+ const candidates=(people?.candidates??[]).map((candidate:any)=>({id:'operator-'+candidate.id,name:candidate.name}))
+ const all=[...candidates,...(people?.operators??[]),...(people?.plannedPersonnel?.operators??[])]
+ return [...new Map<string,{id:string;name:string}>(all.map(person=>[person.id,{id:person.id,name:person.name}])).values()]
+}
 export function commandOperations(
  operations:{contracts?:Contract[];missions?:Mission[];decisions?:Decision[]},
- squads:{id:string;name:string}[],
+ operators:{id:string;name:string}[],
  orders:Order[],
  turn:number,
+ planningError=false,
 ){
  const contracts=new Map((operations.contracts??[]).map(item=>[item.id,item]))
- const squadNames=new Map(squads.map(item=>[item.id,item.name]))
- const orderedDecisions=new Set(orders.filter(order=>order.kind==='decision').map(order=>order.target))
+ const operatorNames=new Map(operators.map(item=>[item.id,item.name]))
+ const formationLabel=(count:number,leader?:string)=>count?count+(count===1?' operador':' operadores')+(leader?' · Líder: '+leader:''):undefined
+ const orderedDecisions=new Set(orders.filter(order=>order.kind==='decision'&&!planningError).map(order=>order.target))
  const byMission=new Map<string,Decision>()
  const queuedMissions=new Set<string>()
  for(const decision of [...(operations.decisions??[])].sort((a,b)=>a.expiresTurn-b.expiresTurn)){
@@ -44,7 +52,9 @@ export function commandOperations(
   const summary={
    id:mission.id,contractId:mission.contractId,title:mission.contractTitle??contract?.title??'Operação',
    type:mission.contractType??contract?.type??'',region:contract?.regionName,regionId:mission.regionId??contract?.regionId,
-   team:squadNames.get(mission.squadId??'')??mission.crew?.find(member=>member.role==='leader')?.name,
+   members:mission.crew?.map(member=>member.name),
+   deputy:mission.deputyId&&mission.deputyId!==mission.leaderId?mission.crew?.find(member=>member.operatorId===mission.deputyId)?.name:undefined,
+   formation:formationLabel(mission.crew?.length??0,mission.crew?.find(member=>member.operatorId===mission.leaderId&&mission.leaderId!=null)?.name??mission.crew?.find(member=>member.role==='leader')?.name),
   }
   if(isRecentMissionEnd(mission.endedTurn,turn)){
    recent.push({...summary,status:endLabels[mission.status]??'Encerrada',tone:'recent'})
@@ -65,8 +75,11 @@ export function commandOperations(
   if(cancellations.has(contract.id)||(!launch&&contract.status!=='accepted'))continue
   preparations.push({
    id:contract.id,contractId:contract.id,title:contract.title,type:contract.type,region:contract.regionName,regionId:contract.regionId,
-   team:squadNames.get(launch?.command?.squadId??''),
-   status:launch?'Mobilização agendada':'Aguardando preparação',tone:'preparation',
+   formation:formationLabel(new Set([...(launch?.command?.memberIds??[])]).size,operatorNames.get(launch?.command?.leaderId??'')),
+   scheduled:!!launch,
+   members:launch?.command?.memberIds?.map(id=>operatorNames.get(id)).filter((name):name is string=>!!name),
+   deputy:operatorNames.get(launch?.command?.deputyId??''),
+   status:launch?(planningError?'Mobilização a revisar':'Mobilização agendada'):'Aguardando preparação',tone:'preparation',
    timing:contract.mobilizationDueTurn==null?undefined:{label:'Mobilizar em',turn:contract.mobilizationDueTurn},
   })
  }

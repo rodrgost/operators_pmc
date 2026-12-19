@@ -6,7 +6,7 @@ import {emptyOperations,operationsTurn} from '../packages/engine/operations.ts';
 const operator=(specialization:string,name=specialization)=>({name,specialization,health:100,fatigue:0,morale:100,eligible:true});
 
 it('especialidades contribuem nas etapas e tipos correspondentes, mesmo sem kit',()=>{
- for(const [specialization,type,stage] of [['assault','security',2],['sniper','reconnaissance',1],['drone','reconnaissance',1],['explosives','recovery',2]]){
+ for(const [specialization,type,stage] of [['assault','security',2],['sniper','reconnaissance',1],['drone','reconnaissance',1],['explosives','recovery',2]] as const){
   const effect=specialtyEffects([operator(specialization)],type,stage);
   expect(effect.capacity).toBeGreaterThan(0);
   expect(effect.contributions[0].specialization).toBe(specialization);

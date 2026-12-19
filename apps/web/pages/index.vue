@@ -2,7 +2,7 @@
 import {isImportantMissionEvent} from '../../../packages/domain/index'
 import type {AgendaItem} from '../utils/agendaItem'
 import {campaignDateTime} from '../../../packages/rules/campaign-time'
-import {commandOperations,type CommandOperation} from '../utils/commandOperations'
+import {commandOperations,commandRosterNames,type CommandOperation} from '../utils/commandOperations'
 import {commandMapSummary} from '../utils/commandMapSummary'
 import {commandMobilization} from '../utils/commandMobilization'
 const logisticsSummary=ref<any>(null)
@@ -35,7 +35,7 @@ const area=computed(()=>['contracts','operations'].includes(tab.value)?'missions
 const areaItems=[['overview','◈','Comando'],['missions','▤','Missões'],['company','♙','Companhia']]
 const mobileDestinations=[
  {label:'Comando',icon:'antenna',tab:'overview',section:'',scopes:['overview','operations','world']},
- {label:'Equipes',icon:'company',tab:'operators',section:'',scopes:['operators']},
+ {label:'Operadores',icon:'company',tab:'operators',section:'',scopes:['operators']},
  {label:'Contratos',icon:'clipboard',tab:'contracts',section:'',scopes:['contracts']},
  {label:'Sede',icon:'headquarters',tab:'infrastructure',section:'headquarters',scopes:['infrastructure']},
 ]
@@ -52,7 +52,7 @@ function navigate(destination:string,section='',kit?:{category:string;catalogId?
   kitNavigation.value=kit??null
  }
  if(next==='operators'){
-  section=section||(personnelSummary.value.employed===0?'recruitment':'squads')
+  section=['roster','recruitment'].includes(section)?section:section?'roster':(personnelSummary.value.employed===0?'recruitment':'roster')
   personnelDestination.value={section}
  }
  if(next==='finance'){
@@ -121,7 +121,7 @@ let agendaFocus:(()=>void)|undefined
 const activeOperations=computed(()=>(operationsSummary.value.missions??[]).filter((mission:any)=>['active','awaiting_decision','returning'].includes(mission.status)))
 const recentOperations=computed(()=>(operationsSummary.value.missions??[]).filter((mission:any)=>isRecentMissionEnd(mission.endedTurn,game.value?.currentTurn)))
 const operationsToShow=computed(()=>[...activeOperations.value,...recentOperations.value])
-const commandCards=computed(()=>commandOperations(operationsSummary.value,personnelSummary.value.squads??[],command.value?.pendingOrders??[],game.value.currentTurn))
+const commandCards=computed(()=>commandOperations(operationsSummary.value,commandRosterNames(personnelSummary.value),command.value?.pendingOrders??[],game.value.currentTurn,!!command.value?.planningError))
 const mapSummary=computed(()=>commandMapSummary(world.value,operationsSummary.value.contracts??[],commandCards.value,game.value?.currentTurn??0))
 const mapCounts=computed(()=>Object.fromEntries(Object.entries(mapSummary.value.byCountry).map(([id,scope])=>[id,scope.counts])))
 const commandCountryScope=computed(()=>commandMapCountryId.value?mapSummary.value.byCountry[commandMapCountryId.value]??mapSummary.value.global:mapSummary.value.global)
@@ -143,12 +143,15 @@ function openOperationCard(section:string,id:string,report=false){
 function openInterruptedDecision(){
  if(interruptedDecision.value)openOperationCard('missions','operations-d-'+interruptedDecision.value.id)
 }
+function openCommandContract(id:string){
+ navigate('contracts')
+ agendaContractId.value=id
+ focusAgendaCard('operations-c-'+id)
+}
 function openCommandOperation(operation:CommandOperation){
  if(operation.decision)return openOperationCard('missions','operations-d-'+operation.decision.id)
  if(operation.tone==='preparation'){
-  navigate('contracts')
-  agendaContractId.value=operation.id
-  return focusAgendaCard('operations-c-'+operation.id)
+  return openCommandContract(operation.id)
  }
  return openOperationCard(operation.tone==='recent'?'history':'missions','operations-m-'+operation.id,operation.tone==='recent')
 }
@@ -266,7 +269,7 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
   <img src="/favicon.svg?v=shield" width="40" height="40" alt="">
   <div>OPERATORS<span>PMC COMMAND</span></div>
  </a><span class="home-private"><i class="live-dot"></i> {{authState==='signedIn'?'CAMPANHAS PESSOAIS':'PMC COMMAND'}}</span></header>
- <main class="home-content"><InstallApp /><section class="home-intro"><div><div class="eyebrow">SEU CENTRO DE OPERAÇÕES</div><h1>{{authState==='signedOut'?'Seu comando começa aqui.':'Escolha sua companhia.'}}</h1><p>{{authState==='signedOut'?'Recrute operadores, organize equipes e comande missões em Asterra. Entre para criar sua companhia e salvar seu progresso.':'Retome uma campanha em andamento ou estabeleça um novo comando em Asterra.'}}</p></div><button v-if="setupReady&&games.length" class="primary" :disabled="busy||!!pendingCreation" @click="showCreate=!showCreate">{{showCreate?'Fechar criação':'Criar companhia'}}</button></section>
+ <main class="home-content"><InstallApp /><section class="home-intro"><div><div class="eyebrow">SEU CENTRO DE OPERAÇÕES</div><h1>{{authState==='signedOut'?'Seu comando começa aqui.':'Escolha sua companhia.'}}</h1><p>{{authState==='signedOut'?'Recrute operadores, monte formações e comande missões em Asterra. Entre para criar sua companhia e salvar seu progresso.':'Retome uma campanha em andamento ou estabeleça um novo comando em Asterra.'}}</p></div><button v-if="setupReady&&games.length" class="primary" :disabled="busy||!!pendingCreation" @click="showCreate=!showCreate">{{showCreate?'Fechar criação':'Criar companhia'}}</button></section>
  <p v-if="browserStorage" class="panel">Suas campanhas ficam salvas somente neste navegador e aparelho, sem precisar de conta. Limpar os dados do site ou usar navegação anônima pode apagar seu progresso. Não há sincronização entre aparelhos.</p>
  <div v-if="error" class="error" role="alert">{{error}} <button v-if="!pendingCreation" class="secondary action-block" :disabled="busy" @click="home">Tentar novamente</button></div>
  <section v-if="authState==='signedOut'" class="panel sign-in-panel"><h2>Entre para jogar</h2><p>Use sua conta ChatGPT. Cada jogador acessa somente suas próprias companhias.</p><a class="primary sign-in-link action-block" href="/signin-with-chatgpt?return_to=%2F" target="_top">Entrar com ChatGPT →</a></section>
@@ -350,10 +353,13 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
     <div v-if="activeOperations.length" class="command-operation-list">
      <CommandOperationCard v-for="operation in commandCards.current.filter(item=>item.tone!=='preparation')" :key="operation.id" :operation="operation" :current-turn="game.currentTurn" :disabled="busy||personnelWorking" @open="openCommandOperation(operation)" />
     </div>
+    <div v-if="commandCards.current.some(item=>item.tone==='preparation'&&item.scheduled)" class="command-operation-list">
+     <CommandOperationCard v-for="operation in commandCards.current.filter(item=>item.tone==='preparation'&&item.scheduled)" :key="operation.id" :operation="operation" :current-turn="game.currentTurn" :disabled="busy||personnelWorking" @open="openCommandOperation(operation)" />
+    </div>
     <button v-if="mapSummary.global.counts.preparations" type="button" class="command-activity-line" :disabled="busy||personnelWorking" @click="contractRegion='';agendaContractId='';navigate('contracts')">{{mapSummary.global.counts.preparations}} em preparação</button>
     <button type="button" class="command-activity-line" :disabled="busy||personnelWorking" @click="contractRegion='';agendaContractId='';navigate('contracts')"><span><strong>{{mapSummary.global.counts.available}}</strong> {{mapSummary.global.counts.available===1?'contrato disponível':'contratos disponíveis'}}</span><span class="command-activity-link">Consultar</span></button>
    </section>
-   <FirstMissionGuide :command="command" :employed="personnelSummary.employed||0" concise :disabled="busy||personnelWorking" @navigate="navigate" />
+   <FirstMissionGuide :command="command" :employed="personnelSummary.employed||0" concise :disabled="busy||personnelWorking" @navigate="navigate" @open-contract="openCommandContract" @review-orders="agendaOpen=true" />
    <CommandMobilization :rows="mobilizationRows" :disabled="busy||personnelWorking" @navigate="navigate" />
    <details class="command-secondary"><summary>Resumo da companhia</summary><div class="command-overview">
   <section v-if="commandDeadlines.length||command?.pendingOrders?.length||companyAlerts.length" class="panel command-attention">
@@ -396,7 +402,7 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
    <div class="brief-line"><span>Custo mensal</span><strong>{{currency(command?.finance?.monthlyTotalCents||0)}}</strong></div>
    <nav class="command-shortcuts action-row" aria-label="Atalhos da companhia">
     <button class="secondary" :disabled="busy||personnelWorking" @click="navigate('operators','recruitment')">Recrutar operadores</button>
-    <button class="secondary" :disabled="busy||personnelWorking" @click="navigate('operators','squads')">Gerenciar equipes</button>
+    <button class="secondary" :disabled="busy||personnelWorking" @click="navigate('operators','roster')">Ver efetivo</button>
     <button class="secondary" :disabled="busy||personnelWorking" @click="navigate('infrastructure','inventory')">Comprar kits</button>
    </nav>
   </details>
@@ -415,7 +421,7 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
  <CampaignAlerts v-if="tab==='infrastructure'" :alerts="depotAlerts" />
  <CampaignAlerts v-if="tab==='operators'" :alerts="personnelAlerts" />
  <LogisticsPanel v-if="visited.includes('infrastructure')" v-show="tab==='infrastructure'" :game="game" :section="sectionRoutes.infrastructure" :kit-navigation="kitNavigation" @update:section="kitNavigation=null;sectionRoutes.infrastructure=$event" @changed="select(game.id)" @processing="personnelWorking=$event" />
- <PersonnelPanel v-if="visited.includes('operators')" v-show="tab==='operators'" :game="game" :destination="personnelDestination" @changed="select(game.id)" @processing="personnelWorking=$event" />
+ <PersonnelPanel v-if="visited.includes('operators')" v-show="tab==='operators'" :game="game" :destination="personnelDestination" @open-mission="openOperationCard($event.endedTurn==null?'missions':'history','operations-m-'+$event.missionId,$event.endedTurn!=null)" @changed="select(game.id)" @processing="personnelWorking=$event" />
  <OperationsPanel v-for="panelMode in ['contracts','operations'].filter(t=>visited.includes(t))" :key="panelMode" v-show="tab===panelMode" :game="game" :mode="panelMode" :active="tab===panelMode" :region-id="contractRegion" :region-name="contractCountryName" :ledger="ledger" :agenda-contract-id="agendaContractId" @clear-agenda-contract="agendaContractId=''" :card-target="panelMode==='operations'?operationTarget:null" @card-opened="operationTarget===$event&&(operationTarget=null)" @navigate="navigate" @follow-operation="openOperationCard('missions','operations-m-'+$event)" @clear-region="contractRegion=''" @open-world="openWorld($event)" @changed="select(game.id)" @processing="personnelWorking=$event" />
 
 

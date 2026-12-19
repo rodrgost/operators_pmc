@@ -1,7 +1,6 @@
 import {it,expect} from 'vitest';
 import {createHash} from 'node:crypto';
 import {setup} from './online-helpers.ts';
-import {personnelAction,activitySchema,commandSchema} from '../worker/personnel.ts';
 import {enqueue,orderRoute} from '../worker/planning.ts';
 import {nextTurnCount} from '../apps/web/utils/turnSelection.ts';
 
@@ -11,23 +10,16 @@ async function fixture(logistics=true){
  const people=()=>s.call(path+'/personnel').then(r=>r.data);
  const state=()=>s.call(path).then(r=>r.data);
  const action=async(url:string,id:string,body:any={})=>s.call(path+url,{requestId:id,expectedVersion:(await state()).stateVersion,...body});
- // Open sessions using the legacy domain action to exercise saves from before automatic training.
- const legacyTraining=async(requestId:string,target:string,joint=false)=>{
-  const body={requestId,expectedVersion:(await state()).stateVersion,type:'training',attribute:'combat'};
-  return personnelAction(s.DB,g.id,'owner',joint?'squad_training':'activity',target,
-   joint?commandSchema.parse({requestId,expectedVersion:body.expectedVersion}):activitySchema.parse(body),digest);
- };
  const pass=(id:string,turns=1)=>action('/advance',id,{turns,stopOnImportant:false});
  if(logistics)await s.call(path+'/logistics');
  const p=await people();for(let i=0;i<2;i++)await action('/recruitment/hire','hire'+i,{candidateId:p.candidates[i].id,weeks:4});
  if(logistics)await action('/equipment/purchases','kit',{catalogId:'combat-1',quantity:1});
  expect((await pass('prepare',4)).data.status).toBe('completed');
  const ids=(await people()).operators.map((o:any)=>o.id);
- await action('/squads','team',{name:'Alpha',memberIds:ids,leaderId:ids[0],deputyId:ids[1]});
  const contract=(await s.call(path+'/contracts')).data.find((c:any)=>c.type==='security');
  s.db.prepare('UPDATE online_contracts SET difficulty=1,risk=1 WHERE id=?').run(contract.id);
- const plan={squadId:'squad-team',memberIds:ids,leaderId:ids[0],deputyId:ids[1],reinforcementIds:[],equipmentIds:logistics?['kit-kit-0']:[]};
- return {...s,g,path,people,state,action,legacyTraining,pass,ids,contract,plan};
+ const plan={memberIds:ids,leaderId:ids[0],deputyId:ids[1],equipmentIds:logistics?['kit-kit-0']:[]};
+ return {...s,g,path,people,state,action,pass,ids,contract,plan};
 }
 
 it('renovação, aceite e cancelamento são imediatos, sem custo de tempo, e retries não repetem',async()=>{

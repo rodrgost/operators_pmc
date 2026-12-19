@@ -12,11 +12,15 @@ export function applyMigrations(db,directory='drizzle'){
  db.exec('PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS preview_migrations(name TEXT PRIMARY KEY)');
  for(const file of readdirSync(directory).filter(f=>f.endsWith('.sql')).sort()){
   if(db.prepare('SELECT name FROM preview_migrations WHERE name=?').get(file))continue;
+  const sql=readFileSync(directory+'/'+file,'utf8').replaceAll('--> statement-breakpoint','');
+  const rebuild=/PRAGMA foreign_keys=OFF;/i.test(sql);
+  if(rebuild)db.exec('PRAGMA foreign_keys=OFF');
   db.exec('BEGIN IMMEDIATE');try{
    // Original previews could have the first schema before migration tracking was introduced.
    const legacy=file==='0000_open_wilson_fisk.sql'&&db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='online_campaigns'").get();
-   if(!legacy)db.exec(readFileSync(directory+'/'+file,'utf8').replaceAll('--> statement-breakpoint',''));
+   if(!legacy)db.exec(sql);
+   if(rebuild&&db.prepare('PRAGMA foreign_key_check').all().length)throw Error('Foreign key violation after migration '+file);
    db.prepare('INSERT INTO preview_migrations VALUES(?)').run(file);db.exec('COMMIT');
-  }catch(e){db.exec('ROLLBACK');throw e}
+  }catch(e){db.exec('ROLLBACK');throw e}finally{if(rebuild)db.exec('PRAGMA foreign_keys=ON');}
  }
 }

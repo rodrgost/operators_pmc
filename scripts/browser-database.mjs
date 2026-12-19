@@ -33,12 +33,15 @@ export function migrateBrowserDatabase(db, migrations) {
  for (const { name, sql } of migrations) {
   const tracked = db.exec('SELECT name FROM preview_migrations WHERE name=$name', { $name: name });
   if (tracked.length) continue;
+  const rebuild=/PRAGMA foreign_keys=OFF;/i.test(sql);
+  if(rebuild)db.run('PRAGMA foreign_keys=OFF');
   db.run('BEGIN IMMEDIATE');
   try {
    db.run(sql.replaceAll('--> statement-breakpoint', ''));
+   if(rebuild&&db.exec('PRAGMA foreign_key_check').length)throw Error('Foreign key violation after migration '+name);
    db.run('INSERT INTO preview_migrations VALUES(?)', [name]);
    db.run('COMMIT');
-  } catch (error) { db.run('ROLLBACK'); throw error; }
+  } catch (error) { db.run('ROLLBACK'); throw error; } finally { if(rebuild)db.run('PRAGMA foreign_keys=ON'); }
  }
 }
 

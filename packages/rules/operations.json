@@ -2,7 +2,6 @@
   "version": "operations-0.2-countries",
   "capacity": 1,
   "contractRefreshTurns": 7,
-  "maxReinforcements": 2,
   "maxMembers": 8,
   "mobilizationTurns": 8,
   "decisionTurns": 2,

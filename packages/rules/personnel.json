@@ -1,8 +1,6 @@
 {
   "version": "personnel-0.1",
   "candidatesPerCycle": 6,
-  "squadMin": 2,
-  "squadMax": 6,
   "contractWeeks": [
     4,
     8,
@@ -14,7 +12,6 @@
   "recoveryHealth": 16,
   "trainingFatigue": 8,
   "familiarityGain": 2,
-  "routineFamiliarityGain": 1,
   "missedPayMorale": 10,
   "missedPayLoyalty": 5,
   "recruitmentAttributes": {

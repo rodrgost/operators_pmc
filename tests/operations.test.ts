@@ -13,7 +13,6 @@ async function fixture(hook?:(sql:string,args:any[])=>void,type='security',db?:D
  async function data(){return (await s.call(path+'/personnel')).data}
  for(let i=0;i<3;i++){const p=await data();expect((await s.call(path+'/recruitment/hire',{requestId:'hire-'+i,expectedVersion:p.stateVersion,candidateId:p.candidates[0].id,weeks:4})).status).toBe(201)}
  const p=await data(),ids=p.operators.map((o:any)=>o.id);
- const squad=(await s.call(path+'/squads',{requestId:'squad',expectedVersion:p.stateVersion,name:'Alfa',memberIds:ids.slice(0,2),leaderId:ids[0],deputyId:ids[1]})).data.squadId;
  const view=(await s.call(path+'/operations')).data;
  const contract=view.contracts.find((c:any)=>c.type===type);
  if(legacyExtraction)s.db.prepare("UPDATE online_contracts SET intel_json=json_remove(intel_json,'$.returnObjective') WHERE id=?").run(contract.id);
@@ -24,9 +23,9 @@ async function fixture(hook?:(sql:string,args:any[])=>void,type='security',db?:D
  const vehicleId='test-car',kitId='test-kit';
  s.db.prepare("INSERT INTO online_vehicles (game_id,id,catalog_id,condition,status) VALUES (?,?,'car-1',100,'available')").run(g.id,vehicleId);
  s.db.prepare("INSERT INTO online_equipment (game_id,id,catalog_id,condition,supplies,status) VALUES (?,?,'combat-1',100,100,'available')").run(g.id,kitId);
- const plan={squadId:squad,memberIds:ids.slice(0,2),reinforcementIds:[ids[2]],leaderId:ids[0],deputyId:ids[1],vehicleId,equipmentIds:[kitId]};
+ const plan={memberIds:ids,leaderId:ids[0],deputyId:ids[1],vehicleId,equipmentIds:[kitId]};
  async function start(){expect((await action('/contracts/'+contract.id+'/accept','accept')).status).toBe(200);return action('/contracts/'+contract.id+'/start','start',plan)}
- return {...s,g,path,ids,squad,contract,plan,action,advance,start};
+ return {...s,g,path,ids,contract,plan,action,advance,start};
 }
 it('operações: seis tipos, estimativas estáveis e projeções sem segredos',async()=>{
  const s=await fixture();try{
@@ -84,7 +83,7 @@ it('operações: aceitar, planejar sem reservar e executar gera relatório e led
   const news=(await s.call(s.path+'/command-center')).data.navigationNews;
   expect(news['operations.missions:'+missionId]).toBeUndefined();
   expect(news['operations.history:'+missionId]).toBe(5);
-  const mission=(await s.call(s.path+'/missions/'+started.data.missionId)).data;expect(mission.status).toBe('completed');expect(mission.crew.filter((a:any)=>a.assignmentType==='reinforcement')).toHaveLength(1);
+  const mission=(await s.call(s.path+'/missions/'+started.data.missionId)).data;expect(mission.status).toBe('completed');expect(mission.crew.map((a:any)=>a.assignmentType)).toEqual(['member','member','member']);
   const reports=(await s.call(s.path+'/missions/'+mission.id+'/reports')).data;expect(reports.some((r:any)=>r.outcome==='completed')).toBe(true);expect(JSON.stringify(reports)).not.toMatch(/difficulty|complicationDraw|capacity|audit_json/);
   const ledger=(await s.call(s.path+'/finances/ledger')).data;expect(ledger.reduce((n:number,e:any)=>n+e.amountCents,0)).toBe((await s.call(s.path)).data.cashCents);
   const serviceCosts=ledger.filter((entry:any)=>entry.sourceId.startsWith('service:')||entry.sourceId.startsWith('auto-kit:')||entry.sourceId.startsWith('auto-vehicle:'))
@@ -175,7 +174,7 @@ it('operações: snapshots permanecem imutáveis e reserva impede atividade e se
  const s=await fixture();try{
   const mission=(await s.start()).data.missionId;const snapshot=s.db.prepare('SELECT snapshot_json FROM online_mission_assignments WHERE mission_id=? ORDER BY operator_id').all(mission);
   expect((await s.action('/operators/'+s.ids[0]+'/activities','rest',{type:'rest'})).data.code).toBe('OPERATOR_BUSY');
-  const edit={name:'Equipe alterada',memberIds:[s.ids[1]],leaderId:s.ids[1],deputyId:null};expect((await s.action('/squads/'+s.squad,'edit',edit)).data.code).toBe('SQUAD_BUSY');
+  expect((await s.action('/operators/'+s.ids[0]+'/dismiss','dismiss')).data.code).toBe('OPERATOR_BUSY');
   expect(s.db.prepare('SELECT snapshot_json FROM online_mission_assignments WHERE mission_id=? ORDER BY operator_id').all(mission)).toEqual(snapshot);
   expect((await s.call(s.path+'/missions/'+mission)).data.crew).toHaveLength(3);
   const other=(await s.call(s.path+'/contracts')).data.find((c:any)=>c.id!==s.contract.id);await s.action('/contracts/'+other.id+'/accept','accept-other');
@@ -214,7 +213,7 @@ it('operações: cancelar antes do início não movimenta caixa; requisitos inv�
   const initial=(await s.call(s.path)).data.cashCents;
   await s.action('/contracts/'+s.contract.id+'/accept','accept');
   expect((await s.action('/contracts/'+s.contract.id+'/start','bad-leader',{...s.plan,leaderId:'outside'})).data.code).toBe('INVALID_LEADER');
-  expect((await s.action('/contracts/'+s.contract.id+'/start','duplicate',{...s.plan,reinforcementIds:[s.ids[0]]})).data.code).toBe('DUPLICATE_OPERATOR');
+  expect((await s.action('/contracts/'+s.contract.id+'/start','duplicate',{...s.plan,memberIds:[...s.plan.memberIds,s.ids[0]]})).data.code).toBe('DUPLICATE_OPERATOR');
   expect((s.db.prepare('SELECT count(*) AS n FROM online_reservations').get() as any).n).toBe(0);
   await s.action('/contracts/'+s.contract.id+'/cancel','cancel');expect((await s.call(s.path)).data.cashCents).toBe(initial);
   expect((await s.call(s.path+'/contracts/'+s.contract.id)).data.status).toBe('cancelled');
@@ -262,13 +261,12 @@ it('operações: inícios concorrentes com mesmo ID criam somente uma missão e 
   expect((await s.call(s.path+'/finances/ledger')).data.filter((e:any)=>e.entryType==='mission_advance')).toHaveLength(1);
  }finally{s.db.close()}
 });
-it('operações: incapacidade dos líderes força retorno e reforço conserva equipe permanente',async()=>{
+it('operações: incapacidade dos líderes força retorno e libera os demais operadores',async()=>{
  const s=await fixture();try{
-  const reserveTeam=(await s.action('/squads','reserve',{name:'Reserva',memberIds:[s.ids[2]],leaderId:s.ids[2]})).data.squadId;
   const m=(await s.start()).data.missionId;
   s.db.prepare('UPDATE online_operators SET health=20 WHERE game_id=? AND id IN (?,?)').run(s.g.id,s.ids[0],s.ids[1]);
   await s.advance(2);expect((await s.call(s.path+'/missions/'+m)).data.status).toBe('withdrawn');
-  expect((await s.call(s.path+'/squads/'+reserveTeam)).data.memberIds).toEqual([s.ids[2]]);
+  expect((await s.call(s.path+'/personnel')).data.operators.find((op:any)=>op.id===s.ids[2]).reservation).toBeNull();
   expect(s.db.prepare("SELECT count(*) AS n FROM online_reservations WHERE kind='mission'").get()).toEqual({n:0});
   expect(s.db.prepare("SELECT count(*) AS n FROM online_reservations WHERE kind='recovery'").get()).toEqual({n:2});
  }finally{s.db.close()}
@@ -637,7 +635,7 @@ it.each([false,true])('segurança estendida reserva a equipe e registra toda a c
   s.db.prepare("UPDATE online_contracts SET minimum_operators=3,intel_json=json_set(intel_json,'$.securityCoverage',json(?)) WHERE id=?")
    .run(JSON.stringify({turns:5,minimumOperators:3}),s.contract.id);
   expect((await s.action(route+'/accept','accept')).status).toBe(200);
-  expect((await s.call(s.path+route+'/plan',{...s.plan,reinforcementIds:[]})).data.code).toBe('FORMATION_TOO_SMALL');
+  expect((await s.call(s.path+route+'/plan',{...s.plan,memberIds:s.ids.slice(0,2)})).data.code).toBe('FORMATION_TOO_SMALL');
   const preview=await s.call(s.path+route+'/plan',s.plan);
   expect(preview.data).toMatchObject({securityCoverage:{turns:5,minimumOperators:3},maxTurns:opsConfig.maxMissionTurns+3});
   const started=await s.action(route+'/start','long-guard',s.plan);
@@ -671,7 +669,6 @@ it('mobilização interrompe descanso e tratamento aptos, liberando vagas',async
   }
   const before=(await s.call(s.path+'/personnel')).data;
   expect(before.operators.every((o:any)=>o.missionAvailable)).toBe(true);
-  expect(before.squads[0].missionReady).toBe(true);
   s.db.prepare("INSERT INTO online_training_progress VALUES(?,?,?,?)").run(s.g.id,s.ids[1],'combat',45);
   s.db.prepare("UPDATE online_equipment SET condition=60,supplies=60,status='maintenance',task='resupply',due_turn=4,service_json=? WHERE id=?")
    .run(JSON.stringify({remaining:4,budget:400,prepaid:false}),s.plan.equipmentIds[0]);

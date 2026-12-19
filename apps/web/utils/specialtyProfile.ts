@@ -1,6 +1,6 @@
 import specialtyRules from '../../../packages/rules/specialties.json' with {type:'json'}
 import operationRules from '../../../packages/rules/operations.json' with {type:'json'}
-import {missionTypeNames} from './gameLabels'
+import {missionTypeNames} from './gameLabels.ts'
 
 export function specialtyProfile(specialization:string|undefined){
  if(specialization==='medic')return {

@@ -1,5 +1,5 @@
 import {it,expect} from 'vitest'
-import {candidateList,kitCatalogGroups,squadStatus,kitPurchaseIssue,sortPersonnelBySpecialty} from '../apps/web/composables/companyUi.ts'
+import {candidateList,kitCatalogGroups,rosterList,kitPurchaseIssue,sortPersonnelBySpecialty} from '../apps/web/composables/companyUi.ts'
 import {missionFitScore,missionFitWeights} from '../apps/web/utils/missionFitScore.ts'
 it('ordena pessoas pela especialidade exibida e depois pelo nome sem alterar a lista original',()=>{
  const people=[{name:'Zeca',specialization:'medic'},{name:'Ana',specialization:'sniper'},{name:'Bruno',specialization:'assault'},{name:'Alice',specialization:'medic'}]
@@ -25,9 +25,11 @@ it('companhia: seis categorias mantêm as variantes separadas e ordenadas',()=>{
  const groups=kitCatalogGroups(catalog)
  expect(groups).toHaveLength(6);expect(groups[0].variants.map(v=>v.quality)).toEqual([1,2,3]);expect(kitCatalogGroups(catalog,'medical')).toHaveLength(1);expect(catalog[0].quality).toBe(3)
 })
-it('companhia: prontidão explica reservas e liderança sem declarar equipe pronta',()=>{
- const view=squadStatus({memberIds:['a','b'],effectiveLeaderId:null},[{id:'a',availability:'mission'},{id:'b',availability:'available'}])
- expect(view.available).toBe(1);expect(view.issues).toHaveLength(2)
+it('companhia: efetivo lista contratados e antigos vínculos individualmente, com filtros',()=>{
+ const people=[{id:'a',name:'João',callsign:'Falcão',specialization:'medic',employment:{}},{id:'b',name:'Ana',specialization:'assault',employment:null}]
+ expect(rosterList(people).map(op=>op.id)).toEqual(['b','a'])
+ expect(rosterList(people,'medic','falcao').map(op=>op.id)).toEqual(['a'])
+ expect(rosterList(people,'assault','falcao')).toEqual([])
 })
 it('companhia: compra explica quantidade, caixa, armazenagem e dívida',()=>{
  const item={priceCents:100,weight:2},data={headquarters:{arrearsCents:0},load:0,loadCapacity:4}

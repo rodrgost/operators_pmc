@@ -2,33 +2,7 @@ import {it,expect} from 'vitest';
 import {setup} from './online-helpers.ts';
 import {config as logisticsConfig} from '../packages/engine/logistics.ts';
 
-it('planejamento: reserva integrantes para uma equipe e confirma transferências na ordem planejada',async()=>{
- const s=await fixture();try{
-  const people=(await s.call(s.path+'/personnel')).data;
-  const candidates:string[]=people.candidates.slice(0,4).map((c:any)=>c.id);
-  const [original,free,nextHire,otherHire]=candidates.map(id=>'operator-'+id);
-  for(const candidateId of candidates.slice(0,2))await s.action('/recruitment/hire','hire-'+candidateId,{candidateId,weeks:4});
-  expect((await s.pass('initial-hires')).data.status).toBe('completed');
-  const alpha=(await s.action('/squads','alpha',{name:'Alfa',memberIds:[original]})).data.squadId;
-  const charlie=(await s.action('/squads','charlie',{name:'Charlie'})).data.squadId;
-  for(const candidateId of candidates.slice(2))await s.action('/recruitment/hire','hire-'+candidateId,{candidateId,weeks:4});
-  const current=(await s.call(s.path)).data;
-  const edit=await s.call(s.path+'/squads/'+alpha,{requestId:'edit-alpha',expectedVersion:current.stateVersion,name:'Alfa',memberIds:[free,nextHire]},'owner','PATCH');
-  expect(edit.data.queued).toBe(true);
-  expect((await s.action('/squads','immediate-conflict',{name:'Conflito imediato',memberIds:[free]})).data.code).toBe('ALREADY_ASSIGNED');
-  expect((await s.action('/squads/'+charlie+'/members','add-conflict',{operatorId:free})).data.code).toBe('ALREADY_ASSIGNED');
-  expect((await s.action('/squads','planned-conflict',{name:'Conflito planejado',memberIds:[free,otherHire]})).data.code).toBe('ALREADY_ASSIGNED');
-  const bravo=await s.action('/squads','bravo',{name:'Bravo',memberIds:[original,otherHire]});
-  expect(bravo.data.queued).toBe(true);
-  expect((await s.pass('confirm-transfer')).data.status).toBe('completed');
-  const confirmed=(await s.call(s.path+'/personnel')).data.squads;
-  expect(confirmed.find((team:any)=>team.id===alpha).memberIds).toEqual(expect.arrayContaining([free,nextHire]));
-  expect(confirmed.find((team:any)=>team.id===bravo.data.squadId).memberIds).toEqual(expect.arrayContaining([original,otherHire]));
-  expect(confirmed.flatMap((team:any)=>team.memberIds)).toHaveLength(4);
-  const history=s.db.prepare('SELECT squad_id,left_turn FROM online_squad_members WHERE game_id=? AND operator_id=? ORDER BY joined_version').all(s.g.id,original);
-  expect(history).toEqual([{squad_id:alpha,left_turn:expect.any(Number)},{squad_id:bravo.data.squadId,left_turn:null}]);
- }finally{s.db.close()}
-});
+
 async function fixture(hook?:(sql:string,args:any[])=>void){const s=setup(hook),g=(await s.call('/games',{requestId:'create',name:'Planning PMC',seed:'planning'})).data,path='/games/'+g.id;await s.call(path+'/logistics');await s.call(path+'/intelligence');async function action(url:string,id:string,body:any={}){const current=(await s.call(path)).data;return s.call(path+url,{requestId:id,expectedVersion:current.stateVersion,...body});}const pass=(id='turn',turns=1)=>action('/advance',id,{turns,stopOnImportant:false});return {...s,path,g,action,pass};}
 it('planejamento: análise única pode ser cancelada antes do avanço e entrega no primeiro dia',async()=>{
  const s=await fixture();
@@ -137,9 +111,9 @@ it('planejamento: primeiro turno cobra uma vez, inicia entrega e lote/retry não
 it('planejamento: conjunto inválido não confirma nenhuma ordem nem avança',async()=>{const s=await fixture();try{await s.action('/equipment/purchases','buy',{catalogId:'combat-1',quantity:1});await s.action('/headquarters/modules/depot/upgrade','upgrade');s.db.prepare('UPDATE online_games SET cash_cents=1').run();const a=await s.pass();expect(a.status).toBe(422);expect(a.data.code).toBe('PENDING_ORDER_INVALID');expect((await s.call(s.path)).data.currentTurn).toBe(0);const l=(await s.call(s.path+'/logistics')).data;expect(l.inventory).toHaveLength(0);expect(l.modules.every((m:any)=>m.targetLevel===null)).toBe(true);expect((await s.call(s.path+'/orders')).data.orders).toHaveLength(2);expect((await s.call(s.path+'/finances/ledger')).data).toHaveLength(1);}finally{s.db.close()}});
 it('planejamento: falha SQL no commit reverte ordens, caixa, ledger, atividades e turno',async()=>{let fail=false;const s=await fixture((sql)=>{if(fail&&sql.startsWith('INSERT INTO online_turn_summaries'))throw Error('injected');});try{await s.action('/equipment/purchases','buy',{catalogId:'combat-1',quantity:1});const before=(await s.call(s.path)).data;fail=true;const r=await s.pass();expect(r.data).toMatchObject({status:'failed',processedTurns:0,currentTurn:0});expect((await s.call(s.path)).data.cashCents).toBe(before.cashCents);expect((await s.call(s.path+'/logistics')).data.inventory).toHaveLength(0);expect((await s.call(s.path+'/orders')).data.orders).toHaveLength(1);fail=false;const resumed=await s.call(s.path+'/advances/turn/resume',{expectedVersion:before.stateVersion});expect(resumed.data.status).toBe('completed');expect((await s.call(s.path+'/logistics')).data.inventory).toHaveLength(1);}finally{s.db.close()}});
 it('planejamento: valida capacidade e custo acumulados das ordens e isola usuários',async()=>{const s=await fixture();try{expect((await s.action('/equipment/purchases','first',{catalogId:'combat-1',quantity:2})).status).toBe(201);expect((await s.action('/equipment/purchases','over',{catalogId:'combat-1',quantity:1})).data.code).toBe('DEPOT_CAPACITY');expect((await s.call(s.path+'/orders',undefined,'intruder')).status).toBe(404);expect((await s.call(s.path+'/orders/first/cancel',{requestId:'bad',expectedVersion:0},'intruder')).status).toBe(404);}finally{s.db.close()}});
-it('planejamento: contratação e equipe confirmam juntas; organização posterior é imediata',async()=>{const s=await fixture();try{const p=(await s.call(s.path+'/personnel')).data;for(let i=0;i<2;i++)expect((await s.action('/recruitment/hire','hire'+i,{candidateId:p.candidates[i].id,weeks:4})).data.queued).toBe(true);const ids=p.candidates.slice(0,2).map((c:any)=>'operator-'+c.id);expect((await s.action('/squads','before-hire',{name:'Alpha',memberIds:ids})).data.queued).toBe(true);expect((await s.action('/operators/'+ids[0]+'/activities','train',{type:'training',attribute:'combat'})).data.code).toBe('TRAINING_REMOVED');expect((await s.call(s.path+'/personnel')).data.operators).toHaveLength(0);expect((await s.pass()).data.status).toBe('completed');const current=(await s.call(s.path)).data;const saved=await s.call(s.path+'/squads/squad-before-hire',{requestId:'squad',expectedVersion:current.stateVersion,name:'Alpha',memberIds:ids,leaderId:ids[0],deputyId:ids[1]},'owner','PATCH');expect(saved.data.action).toBe('squad_update');expect(saved.data.currentTurn).toBe(1);const after=(await s.call(s.path+'/personnel')).data;expect(after.operators).toHaveLength(2);expect(after.squads).toHaveLength(1);expect(after.operators.find((o:any)=>o.id===ids[0])).toMatchObject({availability:'available',baseActivity:null});expect(after.squads[0].familiarity).toBe(0);}finally{s.db.close()}});
+it('planejamento: contratação confirma sem precisar criar equipe',async()=>{const s=await fixture();try{const p=(await s.call(s.path+'/personnel')).data;for(let i=0;i<2;i++)expect((await s.action('/recruitment/hire','hire'+i,{candidateId:p.candidates[i].id,weeks:4})).data.queued).toBe(true);const ids=p.candidates.slice(0,2).map((c:any)=>'operator-'+c.id);expect((await s.action('/operators/'+ids[0]+'/activities','train',{type:'training',attribute:'combat'})).data.code).toBe('TRAINING_REMOVED');expect((await s.call(s.path+'/personnel')).data.operators).toHaveLength(0);expect((await s.pass()).data.status).toBe('completed');const after=(await s.call(s.path+'/personnel')).data;expect(after.operators).toHaveLength(2);expect(after).not.toHaveProperty('squads');expect(after.operators.find((o:any)=>o.id===ids[0])).toMatchObject({availability:'available',baseActivity:null});expect(after.familiarity).toEqual([]);}finally{s.db.close()}});
 it('planejamento: análise só é paga e iniciada na confirmação',async()=>{const s=await fixture();try{const before=(await s.call(s.path)).data;const a=await s.action('/intelligence/analyses','analysis',{targetType:'region',targetId:'valdoria',topic:'security'});expect(a.status).toBe(201);expect(a.data.title).toBe('Análise de segurança · República de Valdoria');expect((s.db.prepare('SELECT count(*) n FROM online_intel_analyses').get() as any).n).toBe(0);expect((await s.call(s.path)).data.cashCents).toBe(before.cashCents);expect((await s.pass()).data.status).toBe('completed');expect((s.db.prepare("SELECT count(*) n FROM online_intel_analyses WHERE status='pending'").get() as any).n).toBe(1);expect((await s.call(s.path+'/command-center')).data.agenda.some((a:any)=>a.title.includes('Análise'))).toBe(true);}finally{s.db.close()}});
-it('planejamento: aceite e envio de missão confirmam juntos sem reserva antecipada',async()=>{const s=await fixture();try{const people=(await s.call(s.path+'/personnel')).data;for(let n=0;n<2;n++)await s.action('/recruitment/hire','hire'+n,{candidateId:people.candidates[n].id,weeks:4});const ids=people.candidates.slice(0,2).map((c:any)=>'operator-'+c.id);await s.action('/equipment/purchases','kit',{catalogId:'combat-1',quantity:1});expect((await s.pass('prepare',4)).data.status).toBe('completed');expect((await s.action('/squads','alpha',{name:'Alpha',memberIds:ids,leaderId:ids[0],deputyId:ids[1]})).data.action).toBe('squad_create');const contract=(await s.call(s.path+'/contracts')).data.find((c:any)=>c.type==='security'&&c.source==='commercial'&&c.minimumOperators===2);s.db.prepare('UPDATE online_contracts SET risk=1,difficulty=1 WHERE id=?').run(contract.id);const accepted=await s.action('/contracts/'+contract.id+'/accept','accept');expect(accepted.status).toBe(200);const body={squadId:'squad-alpha',memberIds:ids,leaderId:ids[0],deputyId:ids[1],reinforcementIds:[],equipmentIds:['kit-kit-0']};const started=await s.action('/contracts/'+contract.id+'/start','start',body);expect(started.data,JSON.stringify(started.data)).toMatchObject({queued:true});expect((await s.call(s.path+'/squads/squad-alpha',{requestId:'blocked-edit',expectedVersion:(await s.call(s.path)).data.stateVersion,name:'Changed'},'owner','PATCH')).data.code).toBe('SQUAD_PENDING_ORDER');expect((s.db.prepare('SELECT count(*) n FROM online_missions').get() as any).n).toBe(0);expect((await s.call(s.path+'/logistics')).data.inventory[0].status).toBe('available');const r=await s.pass('launch');expect(r.data.status).toBe('completed');expect((s.db.prepare('SELECT count(*) n FROM online_missions').get() as any).n).toBe(1);expect((await s.call(s.path+'/logistics')).data.inventory[0].status).toBe('in_use');const ledger=(await s.call(s.path+'/finances/ledger')).data;expect(ledger.reduce((n:number,e:any)=>n+e.amountCents,0)).toBe((await s.call(s.path)).data.cashCents);}finally{s.db.close()}});
+it('planejamento: aceite e envio de missão confirmam juntos sem reserva antecipada',async()=>{const s=await fixture();try{const people=(await s.call(s.path+'/personnel')).data;for(let n=0;n<2;n++)await s.action('/recruitment/hire','hire'+n,{candidateId:people.candidates[n].id,weeks:4});const ids=people.candidates.slice(0,2).map((c:any)=>'operator-'+c.id);await s.action('/equipment/purchases','kit',{catalogId:'combat-1',quantity:1});expect((await s.pass('prepare',4)).data.status).toBe('completed');const contract=(await s.call(s.path+'/contracts')).data.find((c:any)=>c.type==='security'&&c.source==='commercial'&&c.minimumOperators===2);s.db.prepare('UPDATE online_contracts SET risk=1,difficulty=1 WHERE id=?').run(contract.id);const accepted=await s.action('/contracts/'+contract.id+'/accept','accept');expect(accepted.status).toBe(200);const body={memberIds:ids,leaderId:ids[0],deputyId:ids[1],equipmentIds:['kit-kit-0']};const started=await s.action('/contracts/'+contract.id+'/start','start',body);expect(started.data,JSON.stringify(started.data)).toMatchObject({queued:true});expect((await s.action('/operators/'+ids[0]+'/dismiss','blocked-dismiss')).data.code).toBe('PENDING_ORDER_CONFLICT');expect((s.db.prepare('SELECT count(*) n FROM online_missions').get() as any).n).toBe(0);expect((await s.call(s.path+'/logistics')).data.inventory[0].status).toBe('available');const r=await s.pass('launch');expect(r.data.status).toBe('completed');expect((s.db.prepare('SELECT count(*) n FROM online_missions').get() as any).n).toBe(1);expect((await s.call(s.path+'/logistics')).data.inventory[0].status).toBe('in_use');const ledger=(await s.call(s.path+'/finances/ledger')).data;expect(ledger.reduce((n:number,e:any)=>n+e.amountCents,0)).toBe((await s.call(s.path)).data.cashCents);}finally{s.db.close()}});
 it('planejamento: duas confirmações concorrentes do mesmo lote não duplicam cobrança',async()=>{const s=await fixture();try{await s.action('/equipment/purchases','buy',{catalogId:'combat-1',quantity:1});const command={requestId:'same',expectedVersion:(await s.call(s.path)).data.stateVersion,turns:4,stopOnImportant:false};const [a,b]=await Promise.all([s.call(s.path+'/advance',command),s.call(s.path+'/advance',command)]);expect(a.data).toEqual(b.data);expect(a.data.currentTurn).toBe(4);expect((await s.call(s.path+'/logistics')).data.inventory).toHaveLength(1);expect((await s.call(s.path+'/finances/ledger')).data.filter((e:any)=>e.entryType==='equipment_purchase')).toHaveLength(1);}finally{s.db.close()}});
 it('recrutamento sinaliza ordem agendada e libera candidato após remoção',async()=>{const s=await fixture();try{
  const initial=(await s.call(s.path+'/personnel')).data,candidate=initial.candidates[0];
@@ -155,43 +129,9 @@ it('recrutamento sinaliza ordem agendada e libera candidato após remoção',asy
  expect((await s.action('/recruitment/hire','new-hire',{candidateId:candidate.id,weeks:8})).data.queued).toBe(true);
  }finally{s.db.close()}});
 
-it('equipes: criar, editar e desfazer são imediatos, sem custo ou avanço, com repetição idempotente',async()=>{
- const s=await fixture();try{
-  const before=(await s.call(s.path)).data;
-  const command={requestId:'instant',expectedVersion:before.stateVersion,name:'Alpha'};
-  const created=await s.call(s.path+'/squads',command);
-  expect(created.status).toBe(201);expect(created.data).toMatchObject({action:'squad_create',currentTurn:before.currentTurn,cashCents:before.cashCents});
-  expect((await s.call(s.path+'/squads',command)).data).toEqual(created.data);
-  expect((await s.call(s.path+'/orders')).data.orders).toHaveLength(0);
-  let g=(await s.call(s.path)).data;
-  expect((await s.call(s.path+'/squads/squad-instant',{requestId:'edit',expectedVersion:g.stateVersion,name:'Bravo'},'owner','PATCH')).status).toBe(200);
-  expect((await s.call(s.path+'/personnel')).data.squads[0].name).toBe('Bravo');
-  g=(await s.call(s.path)).data;
-  expect((await s.call(s.path+'/squads/squad-instant',{requestId:'delete',expectedVersion:g.stateVersion},'owner','DELETE')).status).toBe(200);
-  expect((await s.call(s.path+'/personnel')).data.squads).toHaveLength(0);
-  expect((await s.call(s.path)).data).toMatchObject({currentTurn:before.currentTurn,cashCents:before.cashCents});
- }finally{s.db.close()}
-});
 
-it('equipes: integrantes e liderança mudam sem turno; desfazer preserva operadores',async()=>{
- const s=await fixture();try{
-  const p=(await s.call(s.path+'/personnel')).data;
-  for(let i=0;i<2;i++)await s.action('/recruitment/hire','hire'+i,{candidateId:p.candidates[i].id,weeks:4});
-  await s.pass();const before=(await s.call(s.path)).data,ids=p.candidates.slice(0,2).map((c:any)=>'operator-'+c.id);
-  await s.action('/squads','empty',{name:'Alpha'});
-  for(const operatorId of ids)expect((await s.action('/squads/squad-empty/members','add'+operatorId,{operatorId})).status).toBe(200);
-  let g=(await s.call(s.path)).data;
-  expect((await s.call(s.path+'/squads/squad-empty',{requestId:'leader',expectedVersion:g.stateVersion,name:'Bravo',memberIds:ids,leaderId:ids[1]},'owner','PATCH')).status).toBe(200);
-  expect((await s.call(s.path+'/personnel')).data.squads[0]).toMatchObject({name:'Bravo',leaderId:ids[1],memberIds:ids});
-  g=(await s.call(s.path)).data;
-  expect((await s.call(s.path+'/squads/squad-empty/members/'+ids[1],{requestId:'remove',expectedVersion:g.stateVersion},'owner','DELETE')).status).toBe(200);
-  g=(await s.call(s.path)).data;
-  expect((await s.call(s.path+'/squads/squad-empty',{requestId:'disband',expectedVersion:g.stateVersion},'owner','DELETE')).status).toBe(200);
-  const after=(await s.call(s.path+'/personnel')).data;expect(after.squads).toHaveLength(0);expect(after.operators).toHaveLength(2);
-  expect((await s.call(s.path)).data).toMatchObject({currentTurn:before.currentTurn,cashCents:before.cashCents});
-  expect((await s.call(s.path+'/orders')).data.orders).toHaveLength(0);
- }finally{s.db.close()}
-});
+
+
 
 it('aceite administrativo atualiza o contrato imediatamente e não ocupa a fila',async()=>{const s=await fixture();try{const c=(await s.call(s.path+'/contracts')).data[0],url='/contracts/'+c.id+'/accept',before=(await s.call(s.path)).data,body={requestId:'accept-now',expectedVersion:before.stateVersion};const first=await s.call(s.path+url,body);expect(first.data).toMatchObject({action:'accept',currentTurn:0});expect(first.data.queued).toBeUndefined();expect((await s.call(s.path+url,body)).data).toEqual(first.data);const view=(await s.call(s.path+'/operations')).data;expect(view.pendingOrders).toHaveLength(0);expect(view.contracts.find((x:any)=>x.id===c.id)).toMatchObject({status:'accepted',mobilizationDueTurn:8});expect((await s.action('/contracts/'+c.id+'/cancel','cancel-now')).data.action).toBe('cancel');expect((await s.call(s.path)).data.currentTurn).toBe(0);}finally{s.db.close()}});
 it('compras adicionais permanecem permitidas e visíveis na logística',async()=>{const s=await fixture();try{for(const id of ['buy-one','buy-two'])expect((await s.action('/equipment/purchases',id,{catalogId:'combat-1',quantity:1})).data.queued).toBe(true);expect((await s.call(s.path+'/logistics')).data.pendingOrders.filter((o:any)=>o.kind==='purchase')).toHaveLength(2);}finally{s.db.close()}});

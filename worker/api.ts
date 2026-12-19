@@ -1,3 +1,4 @@
+import {operatorMissionContext,operatorParticipations,operatorRelationships} from './operator-history.ts';
 import {isImportantMissionEvent} from '../packages/domain/index.ts';
 import {difficultyChoices} from '../packages/engine/difficulty.ts';
 import {orderRoute,enqueue,orders,cancelOrder,prepareOrders,plannedFacts,orderCommitWrites} from './planning.ts';
@@ -14,7 +15,7 @@ import { ZodError } from 'zod';
 import {operationsTurn,opsCanonical,config as opsConfig} from '../packages/engine/operations.ts';
 import {ensureOperations,readOperations,operationsWrites,operationsView,operationAction,validatePlan,contractProjection,contractViewSelect,missionProjection,decisionProjection,planSchema,startSchema,decisionSchema} from './operations.ts';
 import { canonical,personnelTurn,baseRoutine,balance } from '../packages/engine/personnel.ts';
-import { ensurePersonnel,readPersonnel,personnelProjection,personnelAction,personnelWrites,hireSchema,renewSchema,squadSchema,activitySchema,commandSchema,memberSchema } from './personnel.ts';
+import { ensurePersonnel,readPersonnel,personnelProjection,personnelAction,personnelWrites,hireSchema,renewSchema,activitySchema,commandSchema } from './personnel.ts';
 import { drawInput, stateInput, drawFromHash, resolveTurn } from '../packages/engine/core.ts';
 import { ApiError, type Database, type Command, getGame,listGames,createGame,deleteGame,snapshot,projection,result,register,commitTurn,failCommand,timeline,turnSummary,financialLedger } from './persistence.ts';
 export type { Database } from './persistence.ts';
@@ -150,29 +151,18 @@ export async function handleApi(request:Request,env:{DB:Database},execution:'que
   }
   if(g.registrationCountryId&&!g.worldInitialized&&['contracts','operations'].includes(path[2]))await ensureWorld(db,id,owner,digest);
   const route=execution==='queued'?orderRoute(path,request.method):null;
-  if(execution==='queued'&&path[2]==='squads'&&['POST','PATCH'].includes(request.method)&&path[4]!=='training'){
-   const body=await request.clone().json(),pending=await orders(db,id);
-   const ids=body.memberIds??(body.operatorId?[body.operatorId]:[]);
-   const previous=await db.prepare('SELECT id FROM online_pending_orders WHERE game_id=? AND id=?').bind(id,body.requestId).first();
-   if(previous||pending.some(o=>o.kind==='hire'&&ids.includes('operator-'+o.command.candidateId))){
-    const kind=path.length===3?'squad_create':path[4]==='members'?'squad_member_add':'squad_update';
-    const schema=kind==='squad_member_add'?memberSchema:squadSchema;
-    return json(await enqueue(db,id,owner,{scope:'personnel',kind,target:path[3]??'',schema},schema.parse(body),digest),201);
-   }
-  }
-  if(route&&['renew','activity','activity_cancel','squad_training','accept','cancel','decision','withdraw'].includes(route.kind)){
+  if(route&&['renew','activity','activity_cancel','accept','cancel','decision','withdraw'].includes(route.kind)){
    const body=route.schema.parse(await request.clone().json());
    // Existing queued commands retain their original protocol, including retries after commit.
    const queued=await db.prepare('SELECT id FROM online_pending_orders WHERE game_id=? AND id=?').bind(id,body.requestId).first();
    const previous=await db.prepare('SELECT request_id FROM online_actions WHERE game_id=? AND request_id=?').bind(id,body.requestId).first();
-   if(!previous&&(route.kind==='squad_training'||(route.kind==='activity'&&body.type==='training'))){
+   if(!previous&&(route.kind==='activity'&&body.type==='training')){
     throw new ApiError(422,'TRAINING_REMOVED','O treinamento foi removido. Os operadores evoluem em missões.');
    }
    const pending=await orders(db,id);
    const futureHire=['renew','activity'].includes(route.kind)&&pending.some(o=>o.kind==='hire'&&'operator-'+o.command.candidateId===route.target);
-   const futureSquad=route.kind==='squad_training'&&pending.some(o=>o.kind==='squad_create'&&'squad-'+o.id===route.target);
-   if(!queued&&!futureHire&&!futureSquad){
-    if(!previous&&pending.some(o=>o.target===route.target&&(route.kind==='renew'?o.kind==='renew':true)))throw new ApiError(422,'PENDING_ORDER_CONFLICT','Remova a ordem planejada deste alvo antes de confirmar esta ação.');
+   if(!queued&&!futureHire){
+    if(!previous&&pending.some(o=>(o.target===route.target&&(route.kind==='renew'?o.kind==='renew':true))||(route.scope==='personnel'&&o.kind==='start'&&o.command.memberIds?.includes(route.target))))throw new ApiError(422,'PENDING_ORDER_CONFLICT','Remova a ordem planejada deste alvo antes de confirmar esta ação.');
     return json(route.scope==='personnel'?await personnelAction(db,id,owner,route.kind,route.target,body,digest):await operationAction(db,id,owner,route.kind,route.target,body,digest));
    }
   }
@@ -254,26 +244,26 @@ export async function handleApi(request:Request,env:{DB:Database},execution:'que
    }
   }
 
-  if(['personnel','operators','recruitment','squads'].includes(path[2])||(path[2]==='finances'&&path[3]==='summary')){
+  if(['personnel','operators','recruitment'].includes(path[2])||(path[2]==='finances'&&path[3]==='summary')){
    await ensurePersonnel(db,id,owner,digest);
    if(request.method==='GET'){
     const {g:current,p}=await readPersonnel(db,id,owner);const view=personnelProjection(current,p,current.logisticsInitialized?await readLogistics(db,id):undefined);
     const pendingOrders=await orders(db,id);Object.assign(view,{pendingOrders});const pendingHires=pendingOrders.filter(o=>o.kind==='hire');
     if(pendingOrders.length){try{const {context}=await prepareOrders(db,current,digest,pendingOrders);Object.assign(view,{plannedPersonnel:personnelProjection(current,context.p,context.l)});}catch(e){if(!(e instanceof ApiError))throw e;Object.assign(view,{planningError:e.message});}}
     for(const candidate of view.candidates)Object.assign(candidate,{scheduledOrderId:pendingHires.find(o=>o.command.candidateId===candidate.id)?.id??null});
+    if(path[2]==='personnel'||path[2]==='operators'){
+     const missions=await operatorMissionContext(db,id,pendingOrders);
+     for(const operator of view.operators)Object.assign(operator,{currentMission:missions.current.get(operator.id)??null,pendingMission:missions.pending.get(operator.id)??null});
+    }
     if(path[2]==='personnel'||(path[2]==='finances'&&path[3]==='summary'))return json(view);
     if(path[2]==='recruitment'&&path[3]==='candidates')return json(view.candidates);
-    if(path[2]==='squads'){
-     if(!path[3])return json(view.squads);
-     const squad=view.squads.find(s=>s.id===path[3]);if(!squad)throw new ApiError(404,'NOT_FOUND','Equipe não encontrada.');
-     if(path[4]==='history'){
-      const {offset,limit}=paginationSchema.parse(Object.fromEntries(url.searchParams));
-      const rows=await db.prepare('SELECT operator_id AS operatorId,joined_turn AS joinedTurn,left_turn AS leftTurn FROM online_squad_members WHERE game_id=? AND squad_id=? ORDER BY joined_version DESC LIMIT ? OFFSET ?').bind(id,path[3],limit,offset).all();return json(rows.results);
-     }return json(squad);
-    }
     if(path[2]==='operators'){
      if(!path[3])return json(view.operators);
      const operator=view.operators.find(o=>o.id===path[3]);if(!operator)throw new ApiError(404,'NOT_FOUND','Operador não encontrado.');
+     if(path[4]==='participations'||path[4]==='familiarity'){
+      const {offset,limit}=paginationSchema.parse(Object.fromEntries(url.searchParams));
+      return json(await (path[4]==='participations'?operatorParticipations:operatorRelationships)(db,id,operator.id,limit,offset));
+     }
      if(path[4]==='history'){
       const {offset,limit}=paginationSchema.parse(Object.fromEntries(url.searchParams));
       const rows=await db.prepare("SELECT turn,event_type AS type,title,data_json FROM online_personnel_history WHERE game_id=? AND json_extract(data_json,'$.operatorId')=? ORDER BY turn DESC,rowid DESC LIMIT ? OFFSET ?").bind(id,path[3],limit,offset).all();return json(rows.results.map(r=>({...r,data:JSON.parse(r.data_json),data_json:undefined})));
@@ -287,12 +277,6 @@ export async function handleApi(request:Request,env:{DB:Database},execution:'que
     if(path[2]==='operators'&&path[4]==='renew-contract')return json(await personnelAction(db,id,owner,'renew',path[3],renewSchema.parse(body),digest));
     if(path[2]==='operators'&&path[4]==='activities'&&path[5]==='cancel')return json(await personnelAction(db,id,owner,'activity_cancel',path[3],commandSchema.parse(body),digest));
     if(path[2]==='operators'&&path[4]==='activities')return json(await personnelAction(db,id,owner,'activity',path[3],activitySchema.parse(body),digest));
-    if(path[2]==='squads'&&path[4]==='members'&&request.method==='POST')return json(await personnelAction(db,id,owner,'squad_member_add',path[3],memberSchema.parse(body),digest));
-    if(path[2]==='squads'&&path[4]==='members'&&path[5]&&request.method==='DELETE')return json(await personnelAction(db,id,owner,'squad_member_remove',path[3],{...commandSchema.parse(body),operatorId:path[5]},digest));
-    if(path[2]==='squads'&&path.length===3)return json(await personnelAction(db,id,owner,'squad_create',undefined,squadSchema.parse(body),digest),201);
-    if(path[2]==='squads'&&path[4]==='training')return json(await personnelAction(db,id,owner,'squad_training',path[3],commandSchema.parse(body),digest));
-    if(path[2]==='squads'&&path.length===4&&request.method==='DELETE')return json(await personnelAction(db,id,owner,'squad_delete',path[3],commandSchema.parse(body),digest));
-    if(path[2]==='squads'&&path.length===4)return json(await personnelAction(db,id,owner,'squad_update',path[3],squadSchema.parse(body),digest));
    }
   }
 
