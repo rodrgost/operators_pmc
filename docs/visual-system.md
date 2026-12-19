@@ -1,0 +1,29 @@
+# Sistema visual do OPERATORS
+
+## Princípios
+
+A sede é a referência da interface de comando, sem obrigar todas as telas a terem o mesmo layout.
+Fichas de operadores (papel) e Banco Vértice (aplicativo bancário) mantêm identidades próprias.
+Não se alteram regras, estados, rotas, API ou partidas neste trabalho de apresentação.
+
+## Base compartilhada
+
+- `apps/web/assets/design-tokens.css`: cores, tipografia, espaçamento, tamanho de toque, bordas, foco, espessura de indicadores e tons semânticos de status.
+- `apps/web/assets/visual-primitives.css`: superfícies (`visual-panel`), área de ilustração (`visual-artwork`) e foco (`visual-focus`). Aplicar apenas em elementos que precisam dessas características; sem impor layout.
+- `MetricBar.vue`: indicador de valor conhecido, com rótulo e valor textual, escala limitada apenas para a barra, tons normal/alerta/perigo e duas espessuras. `CapacityBar` e `ConditionIndicator` preservam APIs próprias.
+- `LevelIndicator.vue`: níveis discretos. `EstimateBar.vue` continua apresentando intervalos de incerteza, não valores exatos.
+- `StateBadge.vue`: estado semântico com texto e ícone; cores centralizadas sem modificar o mapeamento de estados.
+- `ResourceArtwork.vue`, `MissionThumbnail.vue`: enquadramento de imagens consistente, mantendo variantes, recorte, carregamento e fallback próprios.
+- `FacilityCard.vue`, `FacilityHeader.vue`, `ResourceCard.vue`: superfícies e foco compartilhados com slots e comportamento específicos.
+- `FacilityUpgradeDrawer.vue`, `ResourceViewTabs.vue`: controles reutilizáveis quando o fluxo pede expansão ou separação de catálogo/estoque.
+
+## Próximas telas
+
+1. Operações: miniaturas e `StateBadge` no resumo; indicadores somente quando há métrica conhecida; abrir detalhes sem misturar as ações de uma operação com o cartão.
+2. Comando: manter mapa; compartilhar resumo operacional, sem recriar a lista de missões.
+3. Mundo: reaproveitar superfícies e ilustrações. Preservar as faixas estimadas e a diferença entre confiança e condição real.
+4. Operadores/contratos: preservar fichas e dossiês, harmonizar interfaces externas.
+5. Android: testar resoluções estreitas, toque, foco, rolagem, textos longos e estados vazios.
+
+Evitar cores literais em novos componentes do comando enquanto houver token correspondente.
+Não usar indicadores de apresentação para determinar elegibilidade, custo ou resultado de uma ação.

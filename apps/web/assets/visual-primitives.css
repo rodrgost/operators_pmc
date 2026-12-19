@@ -1,0 +1,19 @@
+/* Shared command surfaces. Layout, semantics and actions remain with each component. */
+.visual-panel {
+  min-width: 0;
+  background: var(--command-surface);
+  border: 1px solid var(--command-line);
+  border-radius: var(--radius-panel);
+}
+
+.visual-artwork {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--command-raised);
+}
+
+.visual-focus.visual-focus:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: 2px;
+}

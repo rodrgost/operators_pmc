@@ -16,7 +16,7 @@ watch(() => props.src, () => { failed.value = false })
 </script>
 
 <template>
-  <span class="hq-artwork" :class="['artwork-'+variant, { grayscale: grayscale || locked }]">
+  <span class="hq-artwork visual-artwork" :class="['artwork-'+variant, { grayscale: grayscale || locked }]">
     <img v-if="src && !failed" :key="src" :src="src" :alt="alt" :loading="eager?'eager':'lazy'" decoding="async" @error="failed=true">
     <span v-else class="hq-artwork-fallback" :role="alt?'img':undefined" :aria-label="alt||undefined" :aria-hidden="alt?undefined:true">
       <GameIcon :name="icon" />
@@ -26,7 +26,7 @@ watch(() => props.src, () => { failed.value = false })
 </template>
 
 <style scoped>
-.hq-artwork{position:relative;display:block;width:100%;aspect-ratio:16/9;min-width:0;overflow:hidden;background:var(--command-raised)}
+.hq-artwork{display:block;width:100%;aspect-ratio:16/9}
 .hq-artwork.artwork-kit{aspect-ratio:1}
 .hq-artwork.artwork-vehicle{aspect-ratio:4/3}
 .hq-artwork>img,.hq-artwork-fallback{display:block;width:100%;height:100%;object-fit:cover}

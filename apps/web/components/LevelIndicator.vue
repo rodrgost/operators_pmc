@@ -20,6 +20,6 @@ const segments = computed(() => levelSegments(props.level, props.maximum))
 .hq-level-label{color:var(--color-text-muted);font-size:var(--text-caption)}
 .hq-level-label strong{color:var(--color-text);font-variant-numeric:tabular-nums}
 .hq-level-segments{display:flex;gap:var(--space-1)}
-.hq-level-segments>span{flex:1;min-width:0;height:5px;background:var(--command-line)}
+.hq-level-segments>span{flex:1;min-width:0;height:var(--indicator-thin);background:var(--command-line)}
 .hq-level-segments>span.filled{background:var(--command-accent)}
 </style>

@@ -17,7 +17,7 @@ defineExpose({ focus: (options?: FocusOptions) => heading.value?.focus(options) 
 </script>
 
 <template>
-  <div class="hq-facility-header">
+  <div class="hq-facility-header visual-panel">
     <ResourceArtwork :src="artwork" :icon="icon" :locked="level===0" eager />
     <div class="hq-header-content">
       <h2 :id="headingId" ref="heading" tabindex="-1">{{ name }}</h2>
@@ -29,7 +29,7 @@ defineExpose({ focus: (options?: FocusOptions) => heading.value?.focus(options) 
 </template>
 
 <style scoped>
-.hq-facility-header{position:relative;min-width:0;isolation:isolate;background:var(--command-surface);border:1px solid var(--command-line);border-radius:var(--radius-panel);overflow:hidden}
+.hq-facility-header{position:relative;isolation:isolate;overflow:hidden}
 .hq-facility-header>.hq-artwork{aspect-ratio:16/7;max-height:260px}
 .hq-header-content{position:relative;display:grid;gap:var(--space-2);padding:var(--space-3);margin-top:-2rem;background:linear-gradient(180deg,transparent,var(--command-surface) 2rem)}
 .hq-header-content h2{font-size:var(--text-title);line-height:var(--line-heading);margin:0;overflow-wrap:anywhere;color:var(--color-text)}

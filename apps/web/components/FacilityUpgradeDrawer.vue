@@ -27,7 +27,7 @@ const contentId = useId()
 <style scoped>
 .hq-upgrade-drawer{min-width:0;border-block-start:1px solid var(--command-line);background:var(--command-surface)}
 .hq-upgrade-toggle{width:100%;display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);min-height:var(--control-touch-size);padding:var(--space-3);text-align:left;border:0;background:transparent;color:var(--color-text);font:inherit;font-weight:var(--weight-emphasis);white-space:normal;cursor:pointer}
-.hq-upgrade-toggle:focus-visible{outline:2px solid var(--command-accent);outline-offset:-2px}
+.hq-upgrade-toggle:focus-visible{outline:var(--focus-ring-width) solid var(--focus-ring-color);outline-offset:-2px}
 .hq-upgrade-toggle:disabled{opacity:.6;cursor:not-allowed}
 .hq-upgrade-chevron{color:var(--command-accent);font-size:var(--text-value)}
 .hq-upgrade-status{margin:0;padding:0 var(--space-3) var(--space-3);color:var(--command-warning);font-size:var(--text-caption)}

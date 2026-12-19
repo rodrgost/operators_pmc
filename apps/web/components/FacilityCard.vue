@@ -21,7 +21,7 @@ const emit = defineEmits<{ open: [] }>()
 </script>
 
 <template>
-  <button :id="id" type="button" class="hq-facility-card" data-action-card :disabled="disabled" @click="emit('open')">
+  <button :id="id" type="button" class="hq-facility-card visual-panel visual-focus" data-action-card :disabled="disabled" @click="emit('open')">
     <span class="hq-facility-visual">
       <ResourceArtwork :src="artwork" :icon="icon" :locked="level===0" />
       <span class="hq-facility-name">{{ name }}</span>
@@ -42,9 +42,8 @@ const emit = defineEmits<{ open: [] }>()
 </template>
 
 <style scoped>
-.hq-facility-card{display:flex;flex-direction:column;min-width:0;width:100%;min-height:var(--control-touch-size);padding:0;overflow:hidden;text-align:left;border:1px solid var(--command-line);border-radius:var(--radius-panel);background:var(--command-surface);color:var(--color-text);font:inherit;white-space:normal;cursor:pointer}
+.hq-facility-card{display:flex;flex-direction:column;width:100%;min-height:var(--control-touch-size);padding:0;overflow:hidden;text-align:left;color:var(--color-text);font:inherit;white-space:normal;cursor:pointer}
 .hq-facility-card:not(:disabled):hover{border-color:var(--command-accent)}
-.hq-facility-card:focus-visible{outline:2px solid var(--command-accent);outline-offset:2px}
 .hq-facility-card:disabled{opacity:.6;cursor:not-allowed}
 .hq-facility-visual{position:relative;display:block;width:100%;isolation:isolate}
 .hq-facility-visual::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 15%,color-mix(in srgb,var(--command-bg) 75%,transparent) 72%,var(--command-bg) 100%);pointer-events:none}
