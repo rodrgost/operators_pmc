@@ -213,12 +213,15 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
  <SectionNav v-model="personnelSection" :game-id="game.id" scope="operators" :items="personnelSections" label="Seções de operadores" :disabled="locked" />
  <ActionFeedback :target="feedbackTarget" section="operators" :turn="game.currentTurn" v-model:error="error" v-model:notice="notice" />
  <div v-if="pending&&!busy" class="panel"><p>Há um comando aguardando confirmação. Repetir consulta a mesma solicitação.</p><button class="primary action-block" @click="run(pending.path,pending.body,pending.method)">Repetir comando</button></div>
- <p v-if="data.arrearsCents" class="debit">Em atraso: {{money(data.arrearsCents)}}</p>
- <div v-if="data.capacity!=null" class="personnel-summary">
-  <span>{{data.employed}} / {{data.capacity}} vínculos ativos</span>
-  <span>{{money(data.monthlySalaryCents)}} / mês</span>
-  <span v-if="onlyCandidates&&data.nextRecruitmentTurn!=null" :title="'Renovação dos candidatos: '+dateAt(data.nextRecruitmentTurn,true)">Renova em {{formatCampaignInterval(game,data.currentTurn,data.nextRecruitmentTurn).replace(/ dias?/,'d').replace(' semana','sem')}}</span>
- </div>
+ <section v-if="data.capacity!=null" class="personnel-overview visual-panel" aria-label="Resumo do efetivo">
+  <CapacityBar label="Vínculos ativos" :value="data.employed" :maximum="data.capacity" :tone="data.employed>=data.capacity?'warning':'normal'" />
+  <dl class="personnel-overview-facts">
+   <div><dt>Folha mensal</dt><dd>{{money(data.monthlySalaryCents)}}</dd></div>
+   <div v-if="onlyCandidates&&data.nextRecruitmentTurn!=null"><dt>Renovação do mercado</dt><dd :title="'Renovação dos candidatos: '+dateAt(data.nextRecruitmentTurn,true)">{{formatCampaignInterval(game,data.currentTurn,data.nextRecruitmentTurn).replace(/ dias?/,'d').replace(' semana','sem')}}</dd></div>
+  </dl>
+  <p v-if="data.arrearsCents" class="personnel-payroll-alert">Salários em atraso · {{money(data.arrearsCents)}}</p>
+ </section>
+ <p v-else-if="data.arrearsCents" class="debit">Em atraso: {{money(data.arrearsCents)}}</p>
  <details class="card-list-options">
   <summary>Busca e filtros <small v-if="search.trim()||specialty">Filtros ativos</small></summary>
  <div class="recruitment-toolbar personnel-toolbar">
@@ -369,7 +372,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
    <h2 id="personnel-candidates">Candidatos · {{candidates.length}}</h2>
    <button v-if="comparison.length" type="button" class="secondary action-block" @click="comparisonOpen=true">Comparar ({{comparison.length}})</button>
   </div>
-  <FocusDialog v-if="comparisonOpen&&comparison.length" title="Comparar operadores" @close="comparisonOpen=false"><section class="panel candidate-comparison" aria-label="Comparação de operadores"><div class="panel-heading"><h3>Comparar operadores</h3><button class="secondary" @click="comparisonIds=[];comparisonOpen=false">Limpar</button></div><p v-if="comparison.length===1">Selecione mais um candidato para comparar lado a lado.</p><div class="comparison-row comparison-heading"><span>Perfil</span><strong v-for="c in comparison" :key="c.id">{{c.name}}<small>{{specs[c.specialization]}} · nível {{c.level}}</small></strong></div><div class="comparison-row"><span>Salário / mês</span><strong v-for="c in comparison" :key="c.id">{{money(c.salaryCents)}}</strong></div><div class="comparison-row"><span>Bônus inicial</span><strong v-for="c in comparison" :key="c.id">{{money(c.signingBonusCents)}}</strong></div><div v-for="(label,key) in labels" :key="key" class="comparison-row"><span>{{label}}</span><strong v-for="c in comparison" :key="c.id">{{c.attributes[key]}}</strong></div></section></FocusDialog>
+  <FocusDialog v-if="comparisonOpen&&comparison.length" title="Comparar operadores" @close="comparisonOpen=false"><section class="panel visual-panel candidate-comparison" aria-label="Comparação de operadores"><div class="comparison-toolbar"><button class="secondary" @click="comparisonIds=[];comparisonOpen=false">Limpar</button></div><p v-if="comparison.length===1">Selecione mais um candidato para comparar lado a lado.</p><div class="comparison-row comparison-heading"><span>Perfil</span><strong v-for="c in comparison" :key="c.id">{{c.name}}<small>{{specs[c.specialization]}} · nível {{c.level}}</small></strong></div><div class="comparison-row"><span>Salário / mês</span><strong v-for="c in comparison" :key="c.id">{{money(c.salaryCents)}}</strong></div><div class="comparison-row"><span>Bônus inicial</span><strong v-for="c in comparison" :key="c.id">{{money(c.signingBonusCents)}}</strong></div><div v-for="(label,key) in labels" :key="key" class="comparison-row"><span>{{label}}</span><strong v-for="c in comparison" :key="c.id">{{c.attributes[key]}}</strong></div></section></FocusDialog>
   <p v-if="data.candidates.length&&!candidates.length" class="empty">Nenhum candidato encontrado. <button type="button" class="secondary action-block" @click="search='';specialty=''">Limpar filtros</button></p>
   <p v-if="!data.candidates.length" class="empty">O mercado renova no primeiro dia do próximo mês.</p>
   <div class="dossier-list">
@@ -403,9 +406,16 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 </div>
 </template>
 <style scoped>
-.personnel-summary{display:flex;flex-wrap:wrap;gap:var(--space-1) var(--space-3);font-size:var(--text-caption)}
-.personnel-summary>span{white-space:nowrap}
-.personnel-summary:has(+ .card-list-options){margin-block-end:var(--space-1)}
+.personnel-overview{display:grid;gap:var(--space-2);padding:var(--space-3);margin-block:var(--space-2);min-width:0}
+.personnel-overview-facts{display:flex;flex-wrap:wrap;gap:var(--space-2);margin:0}
+.personnel-overview-facts>div{flex:1 1 120px;min-width:0;background:var(--command-raised);padding:var(--space-2);overflow-wrap:anywhere}
+.personnel-overview-facts dt{color:var(--color-text-muted);font-size:var(--text-caption)}
+.personnel-overview-facts dd{margin:0;font:700 var(--text-value)/1.1 var(--ui-numeric-font);font-variant-numeric:tabular-nums}
+.personnel-payroll-alert{color:var(--command-danger);font-size:var(--text-caption);margin:0;border-inline-start:2px solid var(--command-danger);padding-inline-start:var(--space-2)}
+.comparison-toolbar{display:flex;justify-content:flex-end;margin-bottom:var(--space-2)}
+.candidate-comparison :deep(.comparison-row){border-color:var(--command-line)}
+.candidate-comparison :deep(.comparison-heading){color:var(--color-text)}
+.candidate-comparison :deep(.comparison-row small){color:var(--color-text-muted)}
 .recruitment-toolbar,.recruitment-meta{display:flex;align-items:center;gap:var(--space-2)}
 .recruitment-toolbar input{min-width:0;flex:1;min-height:46px;padding:8px 12px;border:1px solid var(--command-line);border-radius:0;background:var(--command-surface);color:inherit}
 .recruitment-toolbar .secondary{padding-inline:10px}
@@ -414,8 +424,8 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .personnel-directory>h2{margin-bottom:0}
 .personnel-directory>.recruitment-meta{margin:0}
 .directory-heading{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
-.directory-heading h2{color:#edf2f3}
-.directory-empty{color:#b6c9d1}
+.directory-heading h2{color:var(--color-text)}
+.directory-empty{color:var(--color-text-muted)}
 .directory-heading:has(>button){justify-content:space-between}
 .recruitment-meta{justify-content:space-between;margin:var(--space-1) 0 var(--space-2);color:var(--command-info)}
 .recruitment-meta .secondary{margin-left:auto}

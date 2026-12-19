@@ -49,3 +49,9 @@ Não usar indicadores de apresentação para determinar elegibilidade, custo ou 
 - PMCs rivais ordenadas por reputação com empates, capacidade operacional em barras e condição financeira qualitativa. A projeção pública não expõe o saldo real; não é criado um ranking monetário artificial.
 - Organizações com os emblemas existentes, objetivo, relação com a companhia e relações diplomáticas estimadas.
 - Sem mudança de API, regras de jogo, economia ou persistência.
+
+## Fase 5 — Operadores e contratos
+- Resumo externo do efetivo com capacidade de vínculos, folha mensal, renovação do mercado e alerta de salários em atraso. Fichas em papel, ações, histórico com gesto e comparação de candidatos são preservados.
+- Seleção de formação utiliza as mesmas barras de capacidade, entrosamento e compatibilidade de atributos. A variante de rótulo visualmente oculto mantém o nome da métrica disponível ao leitor de tela; não altera os valores nem a elegibilidade.
+- Contratos mantêm miniaturas, acesso ao dossiê e avisos de impedimento; pagamento, prazo, mínimo de operadores, kits e situação têm hierarquia explícita. Dossiê preserva briefing, faixas de inteligência, condições de aceite e preparação.
+- Superfícies, foco, tipografia e CTA do dossiê utilizam os tokens do comando, sem interferir no papel das fichas. Nenhuma mudança de regras, ações, API ou persistência.

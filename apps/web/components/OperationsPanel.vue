@@ -507,7 +507,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
  <SectionNav :game-id="game.id" scope="operations" v-if="mode==='operations'&&!viewingHistory" v-model="operationSection" label="Seções de operações" :disabled="locked" :items="[['missions','Em andamento'],['history','Histórico']]" />
  <p v-if="mode==='contracts'&&data.decisions.length" class="batch-result">{{data.decisions.length}} decisão(ões) pendente(s). Consulte a decisão no card da missão em andamento.</p>
  <template v-if="mode==='contracts'">
-  <section v-if="selectedContract&&!agendaContract" ref="plannerElement" class="panel mission-planner">
+  <section v-if="selectedContract&&!agendaContract" ref="plannerElement" class="panel visual-panel mission-planner">
    <div class="planner-heading">
     <button type="button" class="planner-back secondary" :disabled="locked" @click="backToContracts">← Contratos</button>
     <span>{{selectedContract.countryName}}</span>
@@ -536,10 +536,10 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
      <p v-if="specialtyForecast.length">Contribuições estimadas das especialidades com a condição atual:</p>
      <ul v-if="specialtyForecast.length"><li v-for="item in specialtyForecast" :key="item.stage+item.specialization">{{item.operator}} · {{item.label}} · {{item.stage}}: +{{item.impact.toFixed(1)}} de desempenho</li></ul>
      <p v-if="transportFull">{{operatorCount}} operadores selecionados. Escolha um transporte com vagas suficientes na etapa Kits ou reduza a equipe.</p>
-     <div class="formation-summary">
-      <strong>{{operatorCount}} / {{maxFormationSize}} operadores</strong>
-      <small>Mínimo {{selectedContract.minimumOperators}}</small>
-      <span v-if="operatorCount>=2">Entrosamento: <strong>{{familiarity}}/100</strong></span>
+     <div class="formation-summary visual-panel">
+      <CapacityBar label="Operadores selecionados" :value="operatorCount" :maximum="maxFormationSize" :tone="operatorCount<selectedContract.minimumOperators?'warning':'normal'" />
+      <small>Mínimo exigido: {{selectedContract.minimumOperators}}</small>
+      <MetricBar v-if="operatorCount>=2" label="Entrosamento" :value="familiarity" :maximum="100" :display-value="familiarity+'/100'" />
      </div>
      <button v-if="lastFormation" type="button" class="secondary action-block" :disabled="locked" @click="repeatFormation">Repetir última formação</button>
      <p v-if="formationNotice" role="status" class="formation-notice">{{formationNotice}}</p>
@@ -554,10 +554,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
         <small>{{specialtyNames[o.specialization]??o.specialization}} · {{planningAvailability(o)}}</small>
         <small v-if="fitWeights.length">{{fitWeights.slice(0,3).map(([key])=>formationAttributeNames[key]+' '+(o.attributes?.[key]??0)).join(' · ')}}</small>
        </span>
-       <span v-if="fitWeights.length" class="formation-fit" :aria-label="'Compatibilidade de atributos '+o.fit+' de 100'">
-        <strong>{{o.fit}}<small>/100</small></strong>
-        <span class="formation-fit-track" aria-hidden="true"><span :style="{width:Math.min(100,Math.max(0,o.fit))+'%'}"></span></span>
-       </span>
+       <MetricBar v-if="fitWeights.length" class="formation-fit" label="Compatibilidade de atributos" :value="o.fit" :maximum="100" :display-value="o.fit+'/100'" hide-label />
       </label>
      </fieldset>
      <div v-if="members.length" class="planning-directives formation-leadership">
@@ -763,7 +760,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
   <section v-if="!visibleContracts.length" class="empty action-empty"><h3>Nenhum contrato encontrado</h3><template v-if="search||filter||regionId||statusFilter!=='board'"><p>Tente ampliar os filtros para consultar outras ofertas.</p><button class="secondary" :disabled="locked" @click="search='';filter='';statusFilter='board';emit('clear-region')">Limpar filtros →</button></template><template v-else><p>Novas ofertas chegam em {{dateAt(nextCommercialContractRefresh(game.currentTurn))}}. Enquanto isso, prepare os operadores e os kits.</p><button class="secondary" :disabled="locked" @click="emit('navigate','overview')">Preparar companhia →</button></template></section>
    <div class="contract-list">
     <article v-for="c in visibleContracts" :key="c.id" :id="'operations-c-'+c.id" data-action-card tabindex="-1"
-     class="contract-list-card" :class="{'contract-rival-active':c.status==='rival_active','contract-has-impediment':impediments(c).length>0}">
+     class="contract-list-card visual-panel visual-focus" :class="{'contract-rival-active':c.status==='rival_active','contract-has-impediment':impediments(c).length>0}">
      <MissionThumbnail :region-id="c.regionId" :type="c.type" />
      <div class="contract-list-copy">
       <div class="contract-list-heading">
@@ -771,15 +768,17 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
        <CardNews :game-id="game.id" :news-key="'contracts.'+c.id+'.offer:new'" :label="c.title" />
       </div>
       <p><GameLabel kind="mission" :code="c.type" /><template v-if="c.countryName"> · {{c.countryName}}</template></p>
-      <strong class="contract-list-pay">Até {{money(c.rewardCents)}}</strong>
+      <div class="contract-list-terms">
+       <strong class="contract-list-pay">Até {{money(c.rewardCents)}}</strong>
+       <span v-if="contractDeadline(c)" class="contract-list-deadline">{{contractDeadline(c)}}</span>
+      </div>
       <p class="contract-list-requirements">
-       <span v-if="contractDeadline(c)">{{contractDeadline(c)}}</span>
+       <span>{{c.minimumOperators}} {{c.minimumOperators===1?'operador':'operadores'}}</span>
        <span v-for="category in c.requiredEquipment" :key="category"><GameLabel kind="kit" :code="category" /></span>
        <span v-if="!c.requiredEquipment?.length">Sem kit obrigatório</span>
       </p>
-      <p v-if="c.minimumOperators>2">{{c.minimumOperators}} operadores</p>
       <p v-if="impediments(c).length" class="contract-impediment"><span aria-hidden="true">&#128274;</span> {{impediments(c)[0]}}<span v-if="impediments(c).length>1"> · +{{impediments(c).length-1}} {{impediments(c).length===2?'impedimento':'impedimentos'}}</span></p>
-      <StateBadge v-if="(c.status!=='available'&&c.status!=='rival_active')||scheduled(c.id).length" :status="scheduled(c.id).length?'planned':c.status" :label="scheduled(c.id).length?'Ação agendada':statusNames[c.status]||c.status" />
+      <StateBadge :status="scheduled(c.id).length?'planned':c.status" :label="scheduled(c.id).length?'Ação agendada':statusNames[c.status]||c.status" />
       <NavigationBadge :status="navigationNews.status(game.id,'contracts.'+c.id+'.intelligence')" />
      </div>
      <span class="contract-card-chevron" aria-hidden="true">›</span>
@@ -788,7 +787,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
   </template>
    <FocusDialog v-if="dossier" :key="dossier.id" title="Contratos" fullscreen :busy="busy" :error="error" @close="closeDossier">
     <MissionThumbnail class="contract-dossier-photo" :region-id="dossier.regionId" :type="dossier.type" />
-    <article class="contract-dossier">
+    <article class="contract-dossier visual-panel">
      <div class="contract-dossier-heading">
       <div class="contract-dossier-status">
        <GameLabel kind="mission" :code="dossier.type" />
@@ -1078,15 +1077,15 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
  gap:var(--space-2);min-width:0;padding:var(--space-2);border:1px solid var(--command-line);background:var(--command-surface)
 }
 .contract-list-card:is(:hover,:focus-within){border-color:var(--command-warning);background:var(--command-raised)}
-.contract-list-card.contract-has-impediment{border-color:#98655e}
+.contract-list-card.contract-has-impediment{border-color:var(--status-danger-border)}
 .contract-has-impediment>.mission-thumbnail{filter:saturate(.45);opacity:.8}
-.contract-list-copy p.contract-impediment,.contract-impediments{color:#efb0a5}
+.contract-list-copy p.contract-impediment,.contract-impediments{color:var(--command-danger)}
 .contract-impediment{padding-block-start:4px}
 .contract-impediments ul{margin:0;padding-inline-start:20px}
 .contract-list-card>.mission-thumbnail{align-self:stretch;min-height:82px}
 .contract-list-copy{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
-.contract-list-copy p{margin:0;color:var(--mobile-text,#c4ced0);font-size:var(--text-caption);line-height:1.22}
-.contract-list-copy>.state-badge{justify-self:start}
+.contract-list-copy p{margin:0;color:var(--color-text-muted);font-size:var(--text-caption);line-height:1.22}
+.contract-list-copy>.state-badge{justify-self:start;max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .contract-list-requirements{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px var(--space-2)}
 .contract-list-requirements>span{max-width:100%}
 .contract-list-heading{display:flex;align-items:start;gap:4px}
@@ -1094,19 +1093,25 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .contract-card-open{padding:0;min-height:0;min-width:0;border:0;background:none;color:inherit;font:inherit;text-align:start}
 .contract-card-open::after{content:"";position:absolute;inset:0}
 .contract-list-heading :deep(.card-news){position:relative;z-index:1}
-.contract-list-pay{color:var(--command-warning);font-size:var(--text-body)}
-.contract-card-chevron{color:var(--mobile-text,#c4ced0);font-size:1.55rem;line-height:1}
+.contract-list-terms{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--space-1) var(--space-2);min-width:0}
+.contract-list-pay{color:var(--command-accent);font:700 var(--text-section)/1.2 var(--ui-numeric-font);font-variant-numeric:tabular-nums}
+.contract-list-deadline{font-size:var(--text-caption);color:var(--command-warning)}
+.contract-list-card .contract-list-requirements>span+span{border-inline-start:1px solid var(--command-line);padding-inline-start:var(--space-2)}
+.contract-card-chevron{color:var(--color-text-muted);font-size:1.55rem;line-height:1}
 .contract-dossier-photo{height:clamp(112px,23dvh,240px)}
 .contract-dossier{display:grid;gap:var(--space-3);padding:var(--space-4);background:var(--command-surface)}
 .contract-dossier :is(h2,h3,p,dl,dd){margin:0;overflow-wrap:anywhere}
 .contract-dossier-heading h2{margin:var(--space-2) 0 var(--space-1);font-size:var(--text-title);line-height:1.05}
-.contract-dossier-status{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
+.contract-dossier-status{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-2)}
+.contract-dossier-status :deep(.state-badge){white-space:normal}
 .contract-dossier>section:not(.intel-panel),.contract-dossier-terms{display:grid;gap:var(--space-2);padding-block-start:var(--space-3);border-top:1px solid var(--command-line)}
 .contract-dossier-terms{grid-template-columns:repeat(2,minmax(0,1fr))}
-.contract-dossier-terms dd{font-weight:700;color:var(--command-warning)}
+.contract-dossier-terms>div{min-width:0;background:var(--command-raised);padding:var(--space-2)}
+.contract-dossier-terms dt{font-size:var(--text-caption);color:var(--color-text-muted)}
+.contract-dossier-terms dd{font:700 var(--text-value)/1.2 var(--ui-numeric-font);color:var(--command-accent)}
 .contract-dossier>.intel-panel{padding-block-start:var(--space-3);border-top:1px solid var(--command-line)}
 .contract-dossier-actions{display:grid;gap:var(--space-2)}
-.contract-prepare.primary{width:100%;border-color:#efb449;background:linear-gradient(100deg,#ffb631,#f7a317);color:#211907}
+.contract-prepare.primary{width:100%;min-height:var(--control-touch-size);white-space:normal}
 .operations-history-title{margin:0 0 var(--space-3)}
 .operations-capacity{display:grid;gap:var(--space-2);padding:var(--space-3);margin-bottom:var(--space-3)}
 .operations-pending{color:var(--command-warning);font-size:var(--text-caption)}
@@ -1145,6 +1150,8 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 }
 @media(max-width:420px){
  .contract-filters{grid-template-columns:1fr}
+ .contract-list-card{grid-template-columns:clamp(70px,24%,100px) minmax(0,1fr) auto}
+ .contract-card-chevron{font-size:var(--text-section)}
 }
 .mission-closing { display:grid; gap:.55rem; margin-bottom:1.25rem; }
 .mission-closing > :is(h3,p) { margin:0; }
@@ -1162,20 +1169,19 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .report-detail-body :is(h4,p) { margin:.4rem 0; }
 .report-departure { margin-top:.8rem; }
 /* Mobile-friendly formation selection: single compact list, no nested cards. */
-.formation-summary{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;margin:var(--space-2) 0;font-size:var(--text-body)}
-.formation-summary small,.formation-summary span{color:var(--command-info);font-size:var(--text-caption)}
+.formation-summary{display:grid;gap:var(--space-2);padding:var(--space-3);margin:var(--space-2) 0}
+.formation-summary>small{color:var(--color-text-muted);font-size:var(--text-caption)}
 .formation-notice{color:var(--command-warning)}
 .mission-planner .formation-list{min-width:0;margin:0;padding:0;border:0}
 .formation-list legend{padding:0;margin-bottom:var(--space-1);font-size:var(--text-caption);color:var(--command-info)}
-.formation-operator{display:grid;grid-template-columns:20px 40px minmax(0,1fr) 46px;gap:8px;align-items:center;border-bottom:1px solid var(--command-line);padding:8px 4px;cursor:pointer}
-.formation-operator.selected{background:#a8b58a19;box-shadow:inset 2px 0 #a8b58a}
-.formation-operator.unavailable{cursor:default;opacity:.65}
+.formation-operator{display:grid;grid-template-columns:20px 40px minmax(0,1fr) auto;gap:var(--space-2);align-items:center;border-bottom:1px solid var(--command-line);padding:var(--space-2) var(--space-1);min-height:var(--control-touch-size);cursor:pointer}
+.formation-operator.selected{background:color-mix(in srgb,var(--command-accent) 10%,transparent);box-shadow:inset 2px 0 var(--command-accent)}
+.formation-operator:focus-within{outline:var(--focus-ring-width) solid var(--focus-ring-color);outline-offset:-2px}
+.formation-operator.unavailable:not(.selected){cursor:default;opacity:.8}
 .formation-operator :deep(.operator-portrait){width:40px;height:48px}
 .formation-operator-info{min-width:0;display:grid;gap:2px;overflow-wrap:anywhere}
 .formation-operator-info small{font-size:var(--text-caption);color:var(--command-info)}
-.formation-fit{display:grid;gap:4px;text-align:right;font-variant-numeric:tabular-nums}
-.formation-fit small{font-size:10px;font-weight:400}
-.formation-fit-track{height:4px;background:var(--command-line);overflow:hidden}
-.formation-fit-track>span{height:100%;display:block;background:#a8b58a}
+.formation-fit{min-width:46px;text-align:right;font-variant-numeric:tabular-nums}
+.formation-fit :deep(.visual-meter-label strong){white-space:nowrap}
 .formation-leadership{margin-top:var(--space-3)}
 </style>

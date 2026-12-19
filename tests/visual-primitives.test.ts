@@ -61,6 +61,14 @@ describe('Primitivos visuais do comando', () => {
     expect(html).toContain('aria-hidden="true"')
   })
 
+  it('modo compacto conserva o rótulo para leitores de tela e o valor visível', async () => {
+    const html = await render('MetricBar', { label: 'Compatibilidade de atributos', value: 67, maximum: 100, displayValue: '67/100', hideLabel: true })
+    expect(html).toContain('meter-label-hidden')
+    expect(html).toContain('class="sr-only">Compatibilidade de atributos')
+    expect(html).toContain('67/100')
+    expect(html).toContain('width:67%')
+  })
+
   it('carrega os primitivos depois dos tokens e antes dos estilos de tela', () => {
     const config = readFileSync('apps/web/nuxt.config.ts','utf8')
     expect(config.indexOf('design-tokens.css')).toBeLessThan(config.indexOf('visual-primitives.css'))
