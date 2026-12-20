@@ -30,6 +30,7 @@ describe('Indicadores visuais da sede', () => {
 const components = [
   'FacilityCard', 'FacilityHeader', 'LevelIndicator', 'CapacityBar',
   'FacilityUpgradeDrawer', 'UpgradeComparison', 'ResourceArtwork', 'ConditionIndicator',
+  'MetricBar', 'ResourceCard', 'MissionThumbnail',
 ]
 
 describe('Componentes compartilhados da sede', () => {

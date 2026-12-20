@@ -3,7 +3,7 @@ defineProps<{id:string;status?:string;statusLabel?:string}>()
 </script>
 
 <template>
- <article :id="id" class="panel resource-card" data-action-card tabindex="-1">
+ <article :id="id" class="panel resource-card visual-focus" data-action-card tabindex="-1">
   <div class="resource-card-header" :class="{'has-artwork':$slots.artwork}">
    <div v-if="$slots.artwork" class="resource-card-artwork"><slot name="artwork" /></div>
    <div class="resource-card-identity">
@@ -20,7 +20,6 @@ defineProps<{id:string;status?:string;statusLabel?:string}>()
 
 <style scoped>
 .resource-card{min-width:0;display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-3)}
-.resource-card:focus-visible{outline:2px solid var(--command-accent);outline-offset:2px}
 .resource-card-header{display:grid;min-width:0;gap:var(--space-2)}
 .resource-card-header.has-artwork{grid-template-columns:minmax(0,clamp(64px,24%,110px)) minmax(0,1fr);align-items:center}
 .resource-card-artwork{min-width:0;border:1px solid var(--command-line)}

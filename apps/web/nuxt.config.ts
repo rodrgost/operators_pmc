@@ -9,6 +9,7 @@ export default defineNuxtConfig({
     '@fontsource/barlow-semi-condensed/latin-600.css',
     '@fontsource/barlow-semi-condensed/latin-700.css',
     '~/assets/design-tokens.css',
+    '~/assets/visual-primitives.css',
     '~/assets/main.css',
     '~/assets/command-mobile.css',
     '~/assets/company-creation.css',

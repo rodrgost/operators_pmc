@@ -185,8 +185,8 @@
 
   .pmc-mobile .mobile-bottom-nav button .navigation-badge {
     position: absolute;
-    top: 6px;
-    right: 8px;
+    top: 3px;
+    right: 3px;
   }
 
   .pmc-mobile .section-title-nav button,
@@ -295,7 +295,8 @@
   }
 
   .pmc-mobile .turn-dock .dock-agenda {
-    padding-inline: 7px;
+    padding-inline: 4px;
+    min-width: 0;
   }
 
   .pmc-mobile .desktop-command-operations {
@@ -503,3 +504,12 @@
   color: #edf2f3;
 }
 
+
+/* Compact Android widths: allow controls and text to shrink, without masking overflow. */
+@media(max-width:360px){
+ .pmc-mobile .mobile-bottom-nav button{font-size:var(--text-caption);margin-inline:0}
+ .pmc-mobile .mobile-bottom-nav button .game-icon{width:23px;height:23px}
+ .pmc-mobile .turn-dock .dock-row{grid-template-columns:minmax(66px,26%) minmax(0,1fr)}
+ .pmc-mobile .turn-dock .dock-row>.primary{font-size:var(--text-subtitle)}
+ .pmc-mobile .section-title-nav button{font-size:var(--text-body)}
+}

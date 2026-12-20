@@ -32,6 +32,28 @@
   --space-6: 24px;
   --space-8: 32px;
   --control-touch-size: 48px;
+  --control-compact-size: 44px;
+  --indicator-thin: 5px;
+  --indicator-standard: 6px;
+  --focus-ring-width: 2px;
+  --focus-ring-color: var(--color-primary);
+
+  /* Status colors belong to the command UI, not the fictional bank or paper dossiers. */
+  --status-ready-text: #cee4bd;
+  --status-ready-bg: #182b20;
+  --status-ready-border: #4d7050;
+  --status-active-text: #c2dcfa;
+  --status-active-bg: #16293b;
+  --status-active-border: #416788;
+  --status-attention-text: #f0cca0;
+  --status-attention-bg: #302619;
+  --status-attention-border: #78603a;
+  --status-danger-text: #f5c0b4;
+  --status-danger-bg: #331e1c;
+  --status-danger-border: #8a5149;
+  --status-neutral-text: #c1cbd0;
+  --status-neutral-bg: #202a30;
+  --status-neutral-border: #526069;
   --radius-panel: 0;
   --radius-control: 0;
   --shadow-dialog: 0 20px 48px rgb(0 0 0 / 50%);

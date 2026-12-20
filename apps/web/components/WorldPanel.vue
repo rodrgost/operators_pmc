@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { estimateHistory, estimateTrend, rankRivals } from "../utils/worldPresentation"
 const props=defineProps<{game:any;inCommand?:boolean}>(),emit=defineEmits(['open-contracts','changed','processing'])
 const dateAt=(turn:number|null|undefined,includeYear=false)=>formatCampaignTurn(props.game,turn,includeYear)
 const navigationNews=useNavigationNews()
 const data=ref<any>(null),error=ref(''),loading=ref(false),details=ref<Record<string,any>>({}),older=ref<Record<string,any[]>>({}),offset=ref<Record<string,number>>({})
 const context=useState<Record<string,string>>('world-region',()=>({})),selected=computed({get:()=>context.value[props.game.id]||'karsen',set:(v:string)=>context.value={...context.value,[props.game.id]:v}})
 const section=ref('regions'),locationOpen=ref(false)
+const rivals=computed(()=>rankRivals<{id:string;name:string;reputation:number;activeJobs:number;capacity:number;completed:number;failed:number;financialCondition:string}>(data.value?.rivals??[]))
 const focus=useState<Record<string,string>>('world-event',()=>({}))
 const region=computed(()=>data.value?.regions.find((r:any)=>r.id===selected.value)??data.value?.regions.find((r:any)=>r.countryId===selected.value))
 const country=computed(()=>data.value?.countries.find((c:any)=>c.id===(region.value?.countryId??selected.value)))
@@ -44,20 +46,8 @@ const metrics=[
  {id:'economy',name:'Economia',description:'Atividade comercial e capacidade financeira local'},
  {id:'tension',name:'Tensão',description:'Pressão política e risco de agravamento de crises'},
 ]
-type Estimate={min:number;max:number}
-const midpoint=(estimate:Estimate)=>Math.round((estimate.min+estimate.max)/2)
-function samples(dossier:any,topic:string){
- const current=dossier.publicIndicators
- if(!current?.indicators[topic])return []
- const earlier=current.history.filter((entry:any)=>entry.turn<current.collectedTurn&&entry.indicators[topic])
- return [...earlier,{turn:current.collectedTurn,indicators:current.indicators}].map(entry=>({turn:entry.turn,value:midpoint(entry.indicators[topic])}))
-}
-function trend(dossier:any,topic:string){
- const points=samples(dossier,topic)
- if(points.length<2)return 'Histórico insuficiente'
- const difference=points.at(-1)!.value-points[0].value
- return difference===0?'Estável':(difference>0?'+':'')+difference+' pts'
-}
+const samples=(dossier:any,topic:string)=>estimateHistory(dossier.publicIndicators,topic)
+const trend=(dossier:any,topic:string)=>estimateTrend(samples(dossier,topic))
 watch(()=>focus.value[props.game.id],async id=>{if(id&&data.value&&!loading.value){await cause(id);focus.value={...focus.value,[props.game.id]:''}}})
 watch(selected,()=>{details.value={};older.value={};offset.value={}})
 watch(()=>[props.game.id,props.game.stateVersion],refresh)
@@ -86,34 +76,33 @@ onMounted(refresh)
     </div>
    </div>
    <div class="world-dossiers">
-   <section v-for="dossier in visibleRegions" :key="dossier.id" class="panel country-dossier" :class="{'world-region-snap':section==='regions'}" :aria-label="'Dossiê de '+dossier.name">
-    <div class="country-summary">
+   <section v-for="dossier in visibleRegions" :key="dossier.id" class="panel visual-panel country-dossier" :class="{'world-region-snap':section==='regions'}" :aria-label="'Dossiê de '+dossier.name">
+    <div class="country-summary dossier-heading">
      <OrganizationEmblem v-if="country" :id="country.id" />
      <div>
       <h2>{{dossier.name}}<NavigationBadge :status="navigationNews.status(game.id,'world.regions.'+dossier.id)" /></h2>
       <p>Controle · {{dossier.controllerName}}</p>
-      <p>{{countrySummary(dossier)}}</p>
+      
      </div>
     </div>
-    <details v-if="dossier.publicIndicators" :id="'intelligence-region-'+dossier.id" class="public-indicators card-details">
+    <p class="country-assessment">{{countrySummary(dossier)}}</p>
+    <details v-if="dossier.publicIndicators" open :id="'intelligence-region-'+dossier.id" class="public-indicators card-details">
      <summary>Indicadores públicos</summary>
      <p>Estimativas públicas · {{dateAt(dossier.publicIndicators.collectedTurn,true)}}</p>
      <div class="indicator-grid">
       <article v-for="metric in metrics" :key="metric.id">
-       <h3>{{metric.name}}</h3>
-       <strong v-if="dossier.publicIndicators.indicators[metric.id]">{{dossier.publicIndicators.indicators[metric.id].min}}–{{dossier.publicIndicators.indicators[metric.id].max}} / 100</strong>
-       <p>{{trend(dossier,metric.id)}}</p>
-       <p>{{metric.description}}</p>
+       <EstimateBar v-if="dossier.publicIndicators.indicators[metric.id]" compact :label="metric.name" :min="dossier.publicIndicators.indicators[metric.id].min" :max="dossier.publicIndicators.indicators[metric.id].max" :inverse="metric.id==='tension'" />
+       <div v-else class="missing-indicator">{{metric.name}} · Sem estimativa</div>
+       <p class="indicator-trend">{{trend(dossier,metric.id)}}</p>
       </article>
      </div>
      <details class="card-details country-details">
-      <summary>Histórico dos últimos sete dias</summary>
+      <summary>Histórico de boletins públicos</summary>
+      <p>Faixas de 0 a 100. Valores maiores são favoráveis, exceto na tensão. A variação só é indicada quando as faixas inicial e final não se sobrepõem.</p>
       <section v-for="metric in metrics" :key="metric.id" class="indicator-history">
        <h3>{{metric.name}}</h3>
        <div v-for="point in samples(dossier,metric.id)" :key="point.turn" class="indicator-point">
-        <span>{{dateAt(point.turn)}}</span>
-        <meter min="0" max="100" :value="point.value" :aria-label="metric.name+' em '+dateAt(point.turn)"></meter>
-        <span>{{point.value}}</span>
+        <EstimateBar compact :label="dateAt(point.turn)" :min="point.min" :max="point.max" :inverse="metric.id==='tension'" />
        </div>
       </section>
      </details>
@@ -131,8 +120,7 @@ onMounted(refresh)
      <div>
       <p>Presença estimada · influência local</p>
       <div v-for="presence in dossier.presence" :key="presence.organizationId">
-       <p><OrganizationEmblem :id="presence.organizationId" />{{presence.name}} <strong>≈ {{presence.estimatedShare}}%</strong></p>
-       <meter class="presence-meter" min="0" max="100" :value="presence.estimatedShare" :aria-label="presence.name+': influência estimada de '+presence.estimatedShare+'%'"></meter>
+       <div class="presence-row"><OrganizationEmblem :id="presence.organizationId" /><MetricBar :label="presence.name" :value="presence.estimatedShare" :maximum="100" :display-value="'≈ '+presence.estimatedShare+'%'" /></div>
       </div>
      </div>
      <article v-for="conflict in conflictsByRegion.get(dossier.id)??[]" :key="conflict.id" class="mission-report">
@@ -164,9 +152,42 @@ onMounted(refresh)
    </section>
    </div>
   </div>
- <template v-if="section==='rivals'"><section class="section-intro"><p>Rivais disputam ofertas disponíveis após 1 dia de exposição. Contratos já aceitos pela companhia ficam protegidos.</p></section><div class="personnel-grid"><article v-for="r in data.rivals" :key="r.id" class="panel"><OrganizationEmblem :id="r.id" /><h3>{{r.name}}</h3><p>Reputação {{r.reputation}} / 100<br>{{r.activeJobs}} / {{r.capacity}} operações<br>{{r.completed}} concluídas · {{r.failed}} fracassadas<br>Condição financeira estimada: {{r.financialCondition}}</p></article></div>
- </template><template v-if="section==='organizations'"><div class="personnel-grid"><article v-for="o in data.organizations" :key="o.id" class="panel"><span class="eyebrow">{{types[o.type]}}</span><OrganizationEmblem :id="o.id" /><h3>{{o.name}}</h3><p>Objetivo: {{o.goal}}<br>Relação com sua companhia: {{o.companyRelation}}</p><details><summary>Relações diplomáticas estimadas</summary><p v-for="r in o.relations" :key="r.organizationId">{{r.name}} · {{r.relationship}}</p></details></article></div>
- </template></template></div></template>
+ <template v-if="section==='rivals'">
+  <section class="world-section-heading">
+   <h2>Ranking de reputação</h2>
+   <p>Rivais disputam ofertas disponíveis após 1 dia de exposição. Contratos já aceitos pela companhia ficam protegidos.</p>
+   <p>Condição financeira estimada, sem acesso aos saldos.</p>
+  </section>
+  <div class="world-card-grid">
+   <article v-for="{rival:r,rank} in rivals" :key="r.id" class="panel visual-panel dossier-card">
+    <header class="dossier-heading"><OrganizationEmblem :id="r.id" /><div><h3>{{r.name}}</h3><p>{{rank}}º lugar · Reputação</p></div></header>
+    <MetricBar label="Reputação" :value="r.reputation" :maximum="100" :display-value="r.reputation+' / 100'" size="standard" />
+    <CapacityBar label="Operações em andamento" :value="r.activeJobs" :maximum="r.capacity" />
+    <div class="rival-results">
+     <span><strong>{{r.completed}}</strong> Concluídas</span>
+     <span><strong>{{r.failed}}</strong> Fracassadas</span>
+    </div>
+    <div class="dossier-fact"><span>Situação financeira estimada</span><strong :class="{'financial-warning':r.financialCondition==='Pressionada','financial-positive':r.financialCondition==='Confortável'}">{{r.financialCondition}}</strong></div>
+   </article>
+   <p v-if="!rivals.length">Nenhuma PMC rival registrada.</p>
+  </div>
+ </template>
+ <template v-if="section==='organizations'">
+  <div class="world-card-grid">
+   <article v-for="o in data.organizations" :key="o.id" class="panel visual-panel dossier-card">
+    <header class="dossier-heading"><OrganizationEmblem :id="o.id" /><div><h3>{{o.name}}</h3><p>{{types[o.type]||o.type}}</p></div></header>
+    <div class="dossier-fact"><span>Relação com sua companhia</span><strong>{{o.companyRelation}}</strong></div>
+    <div class="organization-goal"><span>Objetivo</span><p>{{o.goal}}</p></div>
+    <details class="card-details country-details">
+     <summary>Relações diplomáticas estimadas</summary>
+     <p v-if="!o.relations.length">Nenhuma relação registrada.</p>
+     <div v-for="r in o.relations" :key="r.organizationId" class="diplomatic-row"><OrganizationEmblem :id="r.organizationId" /><div><strong>{{r.name}}</strong><p>{{r.relationship}}</p></div></div>
+    </details>
+   </article>
+   <p v-if="!data.organizations.length">Nenhuma organização registrada.</p>
+  </div>
+ </template>
+ </template></div></template>
 <style scoped>
 .country-view{display:grid;gap:var(--space-3)}
 .country-actions{align-items:stretch;gap:var(--space-2)}
@@ -175,16 +196,39 @@ onMounted(refresh)
 .country-view .country-list{margin:var(--space-2) 0 0}
 .world-dossiers{display:grid;gap:var(--space-3);min-width:0}
 .country-dossier{padding:var(--space-4);margin:0}
-.country-summary{display:flex;align-items:flex-start;gap:var(--space-3);margin-bottom:var(--space-3)}
-.country-summary h2{margin-bottom:var(--space-1)}
-.country-summary p{font-size:var(--text-caption)}
+.dossier-heading{display:flex;align-items:center;gap:var(--space-3);min-width:0}
+.dossier-heading :deep(.organization-emblem){width:64px;height:48px;flex:none;margin:0;background:var(--command-raised);border:1px solid var(--command-line)}
+.dossier-heading>div{min-width:0;overflow-wrap:anywhere}
+.dossier-heading h2,.dossier-heading h3{margin:0 0 var(--space-1)}
+.dossier-heading p,.world-section-heading p,.indicator-trend,.indicator-history p{font-size:var(--text-caption);color:var(--color-text-muted)}
+.country-assessment{font-size:var(--text-body);margin:var(--space-3) 0;padding-inline-start:var(--space-3);border-inline-start:2px solid var(--command-accent)}
 .country-details>summary{font-weight:600}
 .country-details .report-meta{font-size:var(--text-caption);color:var(--command-info)}
 .world-cause>p+p,.world-cause>button{margin-top:var(--space-3)}
-.presence-meter{display:block;width:100%;height:14px;accent-color:#c5d9ad;margin:6px 0 14px}
+.presence-row{display:grid;grid-template-columns:32px minmax(0,1fr);gap:var(--space-2);align-items:center;padding-block:var(--space-2)}
+.presence-row :deep(.organization-emblem),.diplomatic-row :deep(.organization-emblem){width:32px;height:24px;margin:0}
+.presence-row:not(:has(img))>.visual-meter{grid-column:2}
 .indicator-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-3);margin-block:var(--space-3)}
-.indicator-grid h3,.indicator-history h3{margin-bottom:var(--space-1)}
+.indicator-grid article{min-width:0;border-block-start:1px solid var(--command-line);padding-block:var(--space-2)}
+.indicator-trend{margin-top:var(--space-2)}
+.missing-indicator{font-size:var(--text-caption)}
 .indicator-history{margin-block:var(--space-3)}
-.indicator-point{display:grid;grid-template-columns:auto minmax(0,1fr) 3ch;align-items:center;gap:var(--space-2);font-size:var(--text-caption)}
-.indicator-point meter{width:100%}
+.indicator-history h3{margin-bottom:var(--space-1)}
+.indicator-point{margin-top:var(--space-3)}
+.world-section-heading{margin:var(--space-3) 0}
+.world-section-heading p{margin-top:var(--space-1)}
+.world-card-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-3);min-width:0}
+.dossier-card{display:grid;gap:var(--space-3);margin:0;min-width:0;padding:var(--space-4)}
+.dossier-fact,.rival-results{display:flex;justify-content:space-between;flex-wrap:wrap;gap:var(--space-2);font-size:var(--text-caption);color:var(--color-text-muted);border-top:1px solid var(--command-line);padding-top:var(--space-2)}
+.dossier-fact strong,.rival-results strong{color:var(--color-text);font-variant-numeric:tabular-nums}
+.dossier-fact .financial-warning{color:var(--command-warning)}
+.dossier-fact .financial-positive{color:var(--command-accent)}
+.organization-goal>span{font-size:var(--text-caption);color:var(--color-text-muted)}
+.organization-goal p{font-size:var(--text-body)}
+.diplomatic-row{display:flex;gap:var(--space-2);align-items:center;padding-block:var(--space-2);border-bottom:1px solid var(--command-line);font-size:var(--text-caption)}
+.diplomatic-row>div{min-width:0;overflow-wrap:anywhere}
+.diplomatic-row p{color:var(--color-text-muted)}
+.dossier-card>.card-details{margin:0}
+@media(max-width:380px){.indicator-grid{grid-template-columns:minmax(0,1fr)}}
+@media(min-width:850px){.world-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>

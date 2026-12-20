@@ -5,6 +5,8 @@ import {maxFormationSize,missionOperatorEligible} from '../composables/missionRe
 import {specialtyEffects} from '../../../packages/engine/specialties.ts'
 import {operationStage} from '../../../packages/engine/operation-stages.ts'
 import {evaluateSurveyPreparation} from '../../../packages/engine/survey-recommendations.ts'
+import {assignedMissionResources} from '../utils/operationPresentation'
+import OperationOverviewCard from './OperationOverviewCard.vue'
 type ReturnObjective = import('../../../packages/engine/return-transport.ts').ReturnObjective
 type VehicleFamily = import('../../../packages/engine/garage.ts').VehicleFamily
 const {feedbackTarget,captureAction}=useActionFeedback()
@@ -18,62 +20,8 @@ const navigationNews=useNavigationNews()
 const data=ref<any>({contracts:[],missions:[],decisions:[]}),people=ref<any>({operators:[],familiarity:[]}),busy=ref(false),error=ref(''),notice=ref(''),filter=ref(''),selectedContract=ref<any>(null),selectedMission=ref<any>(null),reports=ref<any[]>([]),preview=ref<any>(null),withdrawal=ref<any>(null)
 const panelElement=ref<HTMLElement|null>(null)
 const dossierId=ref<string|null>(null),dossierIntelProcessing=ref(false)
-const briefingPages=ref(new Set<string>())
 let contractScrollport:HTMLElement|null=null
-let contractScrollTimer:ReturnType<typeof setTimeout>|undefined
-
-function updateBriefingPage(event:Event,id:string){
- const track=event.currentTarget as HTMLElement
- const briefingVisible=track.scrollLeft>track.clientWidth/2
- if(briefingVisible===briefingPages.value.has(id))return
- if(briefingVisible){
-  briefingPages.value.add(id)
- }else{
-  briefingPages.value.delete(id)
-  track.querySelector('.contract-briefing-page')?.scrollTo({top:0,behavior:'instant'})
- }
-}
-function showBriefing(event:Event,id:string,open:boolean){
- const track=(event.currentTarget as HTMLElement).closest<HTMLElement>('.contract-track')
- if(!track)return
- track.scrollTo({left:open?track.clientWidth:0,behavior:'instant'})
- if(open){
-  briefingPages.value.add(id)
- }else{
-  briefingPages.value.delete(id)
-  track.querySelector('.contract-briefing-page')?.scrollTo({top:0,behavior:'instant'})
- }
- nextTick(()=>track.querySelector<HTMLElement>(open?'.briefing-back':'.briefing-open')?.focus({preventScroll:true}))
-}
-function resetInactiveBriefings(){
- if(!contractScrollport||props.active===false||!briefingPages.value.size)return
- const bounds=contractScrollport.getBoundingClientRect()
- const center=(bounds.top+bounds.bottom)/2
- const tracks=Array.from(panelElement.value?.querySelectorAll<HTMLElement>('.contract-track')??[])
- let nearest:HTMLElement|undefined
- let distance=Infinity
- for(const track of tracks){
-  const rect=track.getBoundingClientRect()
-  if(rect.bottom<=bounds.top||rect.top>=bounds.bottom)continue
-  const offset=Math.abs((rect.top+rect.bottom)/2-center)
-  if(offset<distance){nearest=track;distance=offset}
- }
- for(const track of tracks){
-  if(track!==nearest&&track.scrollLeft>0)track.scrollTo({left:0,behavior:'instant'})
- }
-}
-function scheduleBriefingReset(){
- clearTimeout(contractScrollTimer)
- contractScrollTimer=setTimeout(resetInactiveBriefings,180)
-}
-onMounted(()=>{
- contractScrollport=panelElement.value?.closest('.campaign-scroll')??null
- if(props.mode==='operations')contractScrollport?.addEventListener('scroll',scheduleBriefingReset,{passive:true})
-})
-onBeforeUnmount(()=>{
- clearTimeout(contractScrollTimer)
- contractScrollport?.removeEventListener('scroll',scheduleBriefingReset)
-})
+onMounted(()=>{contractScrollport=panelElement.value?.closest('.campaign-scroll')??null})
 
 const campaignSections=useState<Record<string,string>>('campaign-sections',()=>({}))
 const operationSection=computed({
@@ -341,7 +289,7 @@ function diplomaticSummary(contract:any){
 const missionDecisions=computed(()=>new Map<string,any>(data.value.decisions.map((decision:any)=>[decision.missionId,decision])))
 function missionCrew(mission:any){
  const finished=mission.endedTurn!==null
- const snapshot=mission.recentReports?.find((entry:any)=>entry.paymentCents!==undefined)?.crewAtReturn??[]
+ const snapshot=(selectedMission.value?.id===mission.id?closingReport.value?.crewAtReturn:undefined)??mission.recentReports?.find((entry:any)=>entry.paymentCents!==undefined)?.crewAtReturn??[]
  const conditions=finished?snapshot:people.value.operators
  return mission.crew.map((member:any)=>{
   const condition=conditions.find((entry:any)=>(finished?entry.operatorId:entry.id)===member.operatorId)
@@ -467,10 +415,16 @@ function plan(c:any){
 function planBody(){return {equipmentIds:[...equipmentIds.value],vehicleId:selectedVehicle.value?.id??null,memberIds:[...members.value],leaderId:leader.value||undefined,deputyId:deputy.value||null,directives:{posture:posture.value,priority:priority.value,riskTolerance:risk.value,withdrawalPolicy:policy.value}}}
 async function review(){if(locked.value)return;busy.value=true;emit('processing',true);error.value='';notice.value='';planError.value='';preview.value=null;try{const body=planBody();preview.value={...await $fetch<any>(base()+'/contracts/'+selectedContract.value.id+'/plan',{method:'POST',body}),body};preparationStep.value='launch'}catch(e:any){planError.value=e.data?.message||'Formação inválida.'}finally{busy.value=false;emit('processing',false)}}
 const reportsLoading=ref(false)
+const missionDetailTab=ref<'overview'|'reports'>('overview')
+function closeMissionDetails(){selectedMission.value=null;withdrawal.value=null}
 let reportRequest=0
-async function details(m:any){
+function confirmWithdrawal(m:any){
+ if(selectedMission.value?.id!==m.id||withdrawal.value?.id!==m.id||locked.value||scheduled(m.id).length||!['active','awaiting_decision'].includes(m.status))return
+ return run('/missions/'+m.id+'/withdraw')
+}
+async function details(m:any,tab:'overview'|'reports'='overview'){
  const request=++reportRequest,gameId=props.game.id
- selectedMission.value=m;reports.value=[];departure.value=null;reportsLoading.value=true
+ selectedMission.value=m;missionDetailTab.value=tab;withdrawal.value=null;reports.value=[];departure.value=null;reportsLoading.value=true
  const [detail,history]=await Promise.allSettled([$fetch<any>(base()+'/missions/'+m.id),$fetch<any[]>(base()+'/missions/'+m.id+'/reports?limit=100')])
  if(request!==reportRequest||props.game.id!==gameId||selectedMission.value?.id!==m.id)return
  if(detail.status==='fulfilled')departure.value=detail.value.intelligenceAtDeparture
@@ -504,24 +458,19 @@ watch(()=>[props.cardTarget,data.value,focusedArchive.value,operationSection.val
   if(props.cardTarget!==target||!props.active)return
   const card=document.getElementById(target.id)
   if(!card?.getClientRects().length||!panelElement.value?.contains(card))return
-  const track=card.closest<HTMLElement>('.contract-track')
-  if(track&&track.scrollLeft>0){
-   track.scrollTo({left:0,behavior:'instant'})
-   briefingPages.value.delete(track.closest<HTMLElement>('.operation-card')?.id.replace('operations-m-','')??'')
-  }
   card.focus({preventScroll:true})
   scrollCampaignElement(card)
   if(target.report){
    const mission=missionDirectory.value.find((item:any)=>'operations-m-'+item.id===target.id)
-   if(mission)details(mission)
+   if(mission)details(mission,'reports')
   }
   emit('card-opened',target)
  })
 },{flush:'post'})
 
-watch(operationSection,()=>{selectedMission.value=null;withdrawal.value=null;briefingPages.value.clear()})
+watch(operationSection,closeMissionDetails)
 watch(()=>props.game.id,()=>{focusedArchive.value=null;if(props.mode==='contracts'){launchContract.value='';closePreparation();closeDossier()}})
-watch(()=>[props.game.id,props.game.stateVersion],async()=>{if(preview.value?.stateVersion!==props.game.stateVersion)preview.value=null;selectedMission.value=null;await refresh()})
+watch(()=>[props.game.id,props.game.stateVersion],async()=>{if(preview.value?.stateVersion!==props.game.stateVersion)preview.value=null;closeMissionDetails();await refresh()})
 watch(()=>[props.active,props.agendaContractId],()=>closeDossier())
 onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 
@@ -551,11 +500,14 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
  </section>
  <section v-if="mode==='operations'&&!viewingHistory&&(data.pendingOrders??[]).some((o:any)=>o.kind==='start')" class="panel mission-handoff"><h2>Mobilização aguardando confirmação</h2><p>Avance o tempo para confirmar o início. Os operadores e recursos estão comprometidos no planejamento; as reservas são confirmadas no avanço.</p><button class="secondary action-block" :disabled="locked" @click="emit('navigate','contracts')">Revisar contratos →</button></section>
  <h1 v-if="viewingHistory" class="operations-history-title section-page-title">Histórico de operações</h1>
- <div v-else-if="mode==='operations'" class="personnel-summary"><span>{{data.missions.filter((m:any)=>ongoingMissionStatuses.includes(m.status)).length}} / {{data.capacity||1}} operações simultâneas</span><span>{{data.decisions.length}} decisões pendentes</span></div>
+ <div v-else-if="mode==='operations'" class="operations-capacity visual-panel">
+  <CapacityBar label="Operações simultâneas" :value="data.missions.filter((m:any)=>ongoingMissionStatuses.includes(m.status)).length" :maximum="data.capacity??0" />
+  <span v-if="data.decisions.length" class="operations-pending" role="status">{{data.decisions.length}} {{data.decisions.length===1?'decisão pendente':'decisões pendentes'}}</span>
+ </div>
  <SectionNav :game-id="game.id" scope="operations" v-if="mode==='operations'&&!viewingHistory" v-model="operationSection" label="Seções de operações" :disabled="locked" :items="[['missions','Em andamento'],['history','Histórico']]" />
  <p v-if="mode==='contracts'&&data.decisions.length" class="batch-result">{{data.decisions.length}} decisão(ões) pendente(s). Consulte a decisão no card da missão em andamento.</p>
  <template v-if="mode==='contracts'">
-  <section v-if="selectedContract&&!agendaContract" ref="plannerElement" class="panel mission-planner">
+  <section v-if="selectedContract&&!agendaContract" ref="plannerElement" class="panel visual-panel mission-planner">
    <div class="planner-heading">
     <button type="button" class="planner-back secondary" :disabled="locked" @click="backToContracts">← Contratos</button>
     <span>{{selectedContract.countryName}}</span>
@@ -584,10 +536,10 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
      <p v-if="specialtyForecast.length">Contribuições estimadas das especialidades com a condição atual:</p>
      <ul v-if="specialtyForecast.length"><li v-for="item in specialtyForecast" :key="item.stage+item.specialization">{{item.operator}} · {{item.label}} · {{item.stage}}: +{{item.impact.toFixed(1)}} de desempenho</li></ul>
      <p v-if="transportFull">{{operatorCount}} operadores selecionados. Escolha um transporte com vagas suficientes na etapa Kits ou reduza a equipe.</p>
-     <div class="formation-summary">
-      <strong>{{operatorCount}} / {{maxFormationSize}} operadores</strong>
-      <small>Mínimo {{selectedContract.minimumOperators}}</small>
-      <span v-if="operatorCount>=2">Entrosamento: <strong>{{familiarity}}/100</strong></span>
+     <div class="formation-summary visual-panel">
+      <CapacityBar label="Operadores selecionados" :value="operatorCount" :maximum="maxFormationSize" :tone="operatorCount<selectedContract.minimumOperators?'warning':'normal'" />
+      <small>Mínimo exigido: {{selectedContract.minimumOperators}}</small>
+      <MetricBar v-if="operatorCount>=2" label="Entrosamento" :value="familiarity" :maximum="100" :display-value="familiarity+'/100'" />
      </div>
      <button v-if="lastFormation" type="button" class="secondary action-block" :disabled="locked" @click="repeatFormation">Repetir última formação</button>
      <p v-if="formationNotice" role="status" class="formation-notice">{{formationNotice}}</p>
@@ -602,10 +554,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
         <small>{{specialtyNames[o.specialization]??o.specialization}} · {{planningAvailability(o)}}</small>
         <small v-if="fitWeights.length">{{fitWeights.slice(0,3).map(([key])=>formationAttributeNames[key]+' '+(o.attributes?.[key]??0)).join(' · ')}}</small>
        </span>
-       <span v-if="fitWeights.length" class="formation-fit" :aria-label="'Compatibilidade de atributos '+o.fit+' de 100'">
-        <strong>{{o.fit}}<small>/100</small></strong>
-        <span class="formation-fit-track" aria-hidden="true"><span :style="{width:Math.min(100,Math.max(0,o.fit))+'%'}"></span></span>
-       </span>
+       <MetricBar v-if="fitWeights.length" class="formation-fit" label="Compatibilidade de atributos" :value="o.fit" :maximum="100" :display-value="o.fit+'/100'" hide-label />
       </label>
      </fieldset>
      <div v-if="members.length" class="planning-directives formation-leadership">
@@ -811,7 +760,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
   <section v-if="!visibleContracts.length" class="empty action-empty"><h3>Nenhum contrato encontrado</h3><template v-if="search||filter||regionId||statusFilter!=='board'"><p>Tente ampliar os filtros para consultar outras ofertas.</p><button class="secondary" :disabled="locked" @click="search='';filter='';statusFilter='board';emit('clear-region')">Limpar filtros →</button></template><template v-else><p>Novas ofertas chegam em {{dateAt(nextCommercialContractRefresh(game.currentTurn))}}. Enquanto isso, prepare os operadores e os kits.</p><button class="secondary" :disabled="locked" @click="emit('navigate','overview')">Preparar companhia →</button></template></section>
    <div class="contract-list">
     <article v-for="c in visibleContracts" :key="c.id" :id="'operations-c-'+c.id" data-action-card tabindex="-1"
-     class="contract-list-card" :class="{'contract-rival-active':c.status==='rival_active','contract-has-impediment':impediments(c).length>0}">
+     class="contract-list-card visual-panel visual-focus" :class="{'contract-rival-active':c.status==='rival_active','contract-has-impediment':impediments(c).length>0}">
      <MissionThumbnail :region-id="c.regionId" :type="c.type" />
      <div class="contract-list-copy">
       <div class="contract-list-heading">
@@ -819,15 +768,17 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
        <CardNews :game-id="game.id" :news-key="'contracts.'+c.id+'.offer:new'" :label="c.title" />
       </div>
       <p><GameLabel kind="mission" :code="c.type" /><template v-if="c.countryName"> · {{c.countryName}}</template></p>
-      <strong class="contract-list-pay">Até {{money(c.rewardCents)}}</strong>
+      <div class="contract-list-terms">
+       <strong class="contract-list-pay">Até {{money(c.rewardCents)}}</strong>
+       <span v-if="contractDeadline(c)" class="contract-list-deadline">{{contractDeadline(c)}}</span>
+      </div>
       <p class="contract-list-requirements">
-       <span v-if="contractDeadline(c)">{{contractDeadline(c)}}</span>
+       <span>{{c.minimumOperators}} {{c.minimumOperators===1?'operador':'operadores'}}</span>
        <span v-for="category in c.requiredEquipment" :key="category"><GameLabel kind="kit" :code="category" /></span>
        <span v-if="!c.requiredEquipment?.length">Sem kit obrigatório</span>
       </p>
-      <p v-if="c.minimumOperators>2">{{c.minimumOperators}} operadores</p>
       <p v-if="impediments(c).length" class="contract-impediment"><span aria-hidden="true">&#128274;</span> {{impediments(c)[0]}}<span v-if="impediments(c).length>1"> · +{{impediments(c).length-1}} {{impediments(c).length===2?'impedimento':'impedimentos'}}</span></p>
-      <StateBadge v-if="(c.status!=='available'&&c.status!=='rival_active')||scheduled(c.id).length" :status="scheduled(c.id).length?'planned':c.status" :label="scheduled(c.id).length?'Ação agendada':statusNames[c.status]||c.status" />
+      <StateBadge :status="scheduled(c.id).length?'planned':c.status" :label="scheduled(c.id).length?'Ação agendada':statusNames[c.status]||c.status" />
       <NavigationBadge :status="navigationNews.status(game.id,'contracts.'+c.id+'.intelligence')" />
      </div>
      <span class="contract-card-chevron" aria-hidden="true">›</span>
@@ -836,7 +787,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
   </template>
    <FocusDialog v-if="dossier" :key="dossier.id" title="Contratos" fullscreen :busy="busy" :error="error" @close="closeDossier">
     <MissionThumbnail class="contract-dossier-photo" :region-id="dossier.regionId" :type="dossier.type" />
-    <article class="contract-dossier">
+    <article class="contract-dossier visual-panel">
      <div class="contract-dossier-heading">
       <div class="contract-dossier-status">
        <GameLabel kind="mission" :code="dossier.type" />
@@ -911,52 +862,88 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
   <section v-if="!visibleMissions.length&&(viewingHistory||!(data.pendingOrders??[]).some((o:any)=>o.kind==='start'))" class="empty action-empty">
    <p v-if="viewingHistory">Nenhuma operação encerrada.</p>
    <template v-else><h3>Prepare sua próxima operação</h3><p>Escolha um contrato e prepare a equipe antes de iniciar a mobilização.</p><button class="primary" :disabled="locked" @click="emit('navigate','contracts')">Encontrar contrato →</button></template>
-  </section><div class="personnel-grid operation-cards" :class="{'active-operation-cards':operationSection==='missions'}">
-<article v-for="m in visibleMissions" :key="m.id" data-action-card tabindex="-1" :id="'operations-m-'+m.id" class="operation-card">
-<div :class="m.crew.length?'contract-track':'operation-summary-only'" @scroll="updateBriefingPage($event,m.id)">
-<section class="panel operator-card" :inert="!!m.crew.length&&briefingPages.has(m.id)">
-<div :class="{'mission-card-heading':operationSection==='missions'}">
- <MissionThumbnail v-if="operationSection==='missions'" :region-id="m.regionId??contractsById.get(m.contractId)?.regionId" :type="m.contractType??contractsById.get(m.contractId)?.type" />
- <div>
-  <StateBadge :status="m.status" :label="statusNames[m.status]||m.status" />
-  <h3><GameLabel kind="mission" :code="m.contractType??contractsById.get(m.contractId)?.type" :label="m.contractTitle||contractsById.get(m.contractId)?.title||'Missão registrada'" /><CardNews v-if="operationSection==='history'" :game-id="game.id" :news-key="'operations.history:'+m.id" :label="m.contractTitle||'Missão'" /></h3>
- </div>
-</div>
-<div class="mission-progress-label"><strong>{{m.completedStages}} de {{m.totalStages}} etapas</strong><small>Início · {{dateAt(m.startedTurn)}}</small></div>
-<progress class="mission-progress" :value="m.completedStages" :max="m.totalStages" :aria-label="'Etapas concluídas de '+(m.contractTitle||'missão')" />
-<p v-if="m.status==='active'||m.status==='returning'" class="mission-next">
- <span>{{m.status==='returning'?'Retorno previsto':'Próxima etapa'}}</span>
- <strong>{{m.status==='active'?m.stageName+' · ':''}}{{dateAt(m.stageDueTurn)}}</strong>
-</p>
-<p v-if="m.status==='active'&&m.stageDescription">{{m.stageDescription}}</p>
-<p v-if="m.endedTurn==null&&m.securityCoverage">
- Cobertura do posto · {{m.securityCoverage.completed}} de {{m.securityCoverage.turns}} dias cumpridos.
-</p>
-<p v-if="m.endedTurn==null&&m.returnPlan?.objective.escortCarrier">
- {{m.returnPlan.objective.name}} · {{m.returnPlan.objective.escortCarrier==='client'?'no comboio do cliente':m.returnPlan.capacity.load.reserved+' de carga na frota própria'}}.
-</p>
-<p v-else-if="m.endedTurn==null&&m.returnPlan?.objective.kind==='survey'">
- {{returnRequirement(m.returnPlan.objective,m.contractType)}}
-</p>
-<p v-else-if="m.endedTurn==null&&m.returnPlan">
- Retorno · {{m.returnPlan.objective.kind==='cargo'?m.returnPlan.capacity.load.reserved+' de carga reservada':m.returnPlan.capacity.seats.reserved+' lugares reservados'}} para o objetivo.
-</p>
-<OperationDecision :game="game" v-if="missionDecisions.has(m.id)" inline
- :id="'operations-d-'+missionDecisions.get(m.id).id" tabindex="-1"
- :decision="missionDecisions.get(m.id)" :orders="scheduled(missionDecisions.get(m.id).id)" :disabled="locked"
- @choose="resolveDecision(missionDecisions.get(m.id).id,$event)" @remove-order="run('/orders/'+$event+'/cancel')" />
-<MissionTurnBrief :mission="m" :game="game" :current-turn="data.currentTurn" />
-<div class="personnel-actions">
- <button class="primary" @click="details(m)">{{m.endedTurn==null?'Ver relatório':'Ver resultado'}}</button><button v-if="['active','awaiting_decision'].includes(m.status)" class="secondary" :disabled="locked||!!scheduled(m.id).length" @click="withdrawal=m">Solicitar retirada</button></div>  <PendingOrderNotice :orders="scheduled(m.id)" label-kind="mission" :label-code="m.contractType" :disabled="locked" @remove="run('/orders/'+$event+'/cancel')" />
- <button v-if="m.crew.length" type="button" class="secondary action-block briefing-open" @click="showBriefing($event,m.id,true)">{{m.endedTurn==null?'Formação atual':'Formação no retorno'}} · {{m.crew.length}} →</button>
-</section>
-<section v-if="m.crew.length" class="panel operator-card contract-briefing-page" :inert="!briefingPages.has(m.id)" :aria-label="m.endedTurn==null?'Formação atual':'Formação no retorno'">
- <button type="button" class="secondary briefing-back" @click="showBriefing($event,m.id,false)">← Resumo da operação</button>
- <h3>{{m.endedTurn==null?'Formação atual':'Formação no retorno'}}</h3>
- <MissionSnapshot v-for="member in missionCrew(m)" :key="member.operatorId" :name="member.name" :caption="member.caption" :metrics="missionCrewMetrics(member.condition)" />
-</section>
-</div>
-<FocusDialog v-if="selectedMission?.id===m.id" title="Relatórios da missão" :busy="busy" :error="error" @close="selectedMission=null"><section class="inline-action mission-reports">
+  </section>
+  <div class="operation-cards">
+   <OperationOverviewCard v-for="m in visibleMissions" :key="m.id" :id="'operations-m-'+m.id"
+    :title="m.contractTitle||contractsById.get(m.contractId)?.title||'Missão registrada'"
+    :mission-type="m.contractType??contractsById.get(m.contractId)?.type"
+    :region-id="m.regionId??contractsById.get(m.contractId)?.regionId"
+    :status="m.status" :status-label="statusNames[m.status]||m.status"
+    :timing-label="m.endedTurn!=null?'Encerrada em':m.status==='returning'?'Retorno previsto':m.status==='awaiting_decision'?'Prazo da decisão':m.stageName||'Próxima etapa'"
+    :timing-value="m.endedTurn!=null?dateAt(m.endedTurn):m.status==='awaiting_decision'?(missionDecisions.has(m.id)?dateAt(missionDecisions.get(m.id).expiresTurn):undefined):m.stageDueTurn!=null?dateAt(m.stageDueTurn):undefined"
+    :completed-stages="m.completedStages" :total-stages="m.totalStages" :operator-count="m.crew.length"
+    :kit-count="assignedMissionResources(m,data.logistics).kits?.length" :vehicle-count="assignedMissionResources(m,data.logistics).vehicles?.length"
+    :archived="viewingHistory" :ended="m.endedTurn!=null" @open="details(m,m.endedTurn!=null?'reports':'overview')">
+    <template v-if="viewingHistory" #news>
+     <CardNews :game-id="game.id" :news-key="'operations.history:'+m.id" :label="m.contractTitle||'Missão'" />
+    </template>
+    <template #urgent>
+     <OperationDecision :game="game" v-if="missionDecisions.has(m.id)" inline
+      :id="'operations-d-'+missionDecisions.get(m.id).id" tabindex="-1"
+      :decision="missionDecisions.get(m.id)" :orders="scheduled(missionDecisions.get(m.id).id)" :disabled="locked"
+      @choose="resolveDecision(missionDecisions.get(m.id).id,$event)" @remove-order="run('/orders/'+$event+'/cancel')" />
+     <PendingOrderNotice :orders="scheduled(m.id)" label-kind="mission" :label-code="m.contractType" :disabled="locked" @remove="run('/orders/'+$event+'/cancel')" />
+    </template>
+    <template #dialog>
+     <FocusDialog v-if="selectedMission?.id===m.id" title="Operação" fullscreen :busy="busy" :error="error" @close="closeMissionDetails">
+      <div class="operation-dossier">
+       <header class="operation-dossier-heading">
+        <MissionThumbnail :region-id="m.regionId??contractsById.get(m.contractId)?.regionId" :type="m.contractType??contractsById.get(m.contractId)?.type" />
+        <div><StateBadge :status="m.status" :label="statusNames[m.status]||m.status" /><h2>{{m.contractTitle||contractsById.get(m.contractId)?.title||'Missão registrada'}}</h2></div>
+       </header>
+       <nav class="operation-dossier-tabs" aria-label="Detalhes da operação">
+        <button type="button" class="secondary" :aria-pressed="missionDetailTab==='overview'" @click="missionDetailTab='overview'">Resumo e formação</button>
+        <button type="button" class="secondary" :aria-pressed="missionDetailTab==='reports'" @click="missionDetailTab='reports'">Relatórios</button>
+       </nav>
+       <button v-if="pending&&!busy" type="button" class="primary action-block" @click="run(pending.path,pending.body)">Repetir comando</button>
+       <section v-if="missionDetailTab==='overview'" class="operation-dossier-overview">
+        <CapacityBar label="Etapas concluídas" :value="m.completedStages" :maximum="m.totalStages" />
+        <p class="operation-detail-meta">Início · {{dateAt(m.startedTurn,true)}}<span v-if="m.endedTurn!=null"> · Encerramento · {{dateAt(m.endedTurn,true)}}</span></p>
+        <section v-if="m.endedTurn==null" class="operation-dossier-section">
+         <h3>{{m.status==='returning'?'Retorno':m.status==='awaiting_decision'?'Aguardando decisão':'Etapa atual'}}</h3>
+         <p v-if="m.status==='active'||m.status==='returning'"><strong>{{m.status==='active'?m.stageName+' · ':''}}{{dateAt(m.stageDueTurn)}}</strong></p>
+         <p v-if="m.status==='active'&&m.stageDescription">{{m.stageDescription}}</p>
+         <p v-if="m.status==='awaiting_decision'">Consulte a decisão pendente no card da operação.</p>
+         <p v-if="m.securityCoverage">Cobertura do posto · {{m.securityCoverage.completed}} de {{m.securityCoverage.turns}} dias cumpridos.</p>
+         <p v-if="m.returnPlan?.objective.escortCarrier">{{m.returnPlan.objective.name}} · {{m.returnPlan.objective.escortCarrier==='client'?'no comboio do cliente':m.returnPlan.capacity.load.reserved+' de carga na frota própria'}}.</p>
+         <p v-else-if="m.returnPlan?.objective.kind==='survey'">{{returnRequirement(m.returnPlan.objective,m.contractType)}}</p>
+         <p v-else-if="m.returnPlan">Retorno · {{m.returnPlan.objective.kind==='cargo'?m.returnPlan.capacity.load.reserved+' de carga reservada':m.returnPlan.capacity.seats.reserved+' lugares reservados'}} para o objetivo.</p>
+        </section>
+        <section class="operation-dossier-section">
+         <h3>{{m.endedTurn==null?'Formação atual':'Formação no retorno'}} · {{m.crew.length}}</h3>
+         <MissionSnapshot v-for="member in missionCrew(m)" :key="member.operatorId" :name="member.name" :caption="member.caption" :metrics="missionCrewMetrics(member.condition)" />
+         <p v-if="!m.crew.length">Nenhum operador registrado.</p>
+        </section>
+        <section v-if="m.endedTurn==null" class="operation-dossier-section">
+         <h3>Recursos vinculados</h3>
+         <template v-if="assignedMissionResources(m,data.logistics).kits!==undefined">
+          <MissionSnapshot v-for="kit in assignedMissionResources(m,data.logistics).kits" :key="kit.id" :name="kit.name" :kit-category="kit.category??''" :metrics="[{label:'Condição',value:kit.condition},{label:'Suprimentos',value:kit.supplies}]" />
+          <p v-if="!assignedMissionResources(m,data.logistics).kits?.length">Nenhum kit vinculado.</p>
+         </template>
+         <template v-if="assignedMissionResources(m,data.logistics).vehicles!==undefined">
+          <MissionSnapshot v-for="vehicle in assignedMissionResources(m,data.logistics).vehicles" :key="vehicle.id" :name="vehicle.name" caption="Veículo próprio" :metrics="[{label:'Condição',value:vehicle.condition}]" />
+          <p v-if="!assignedMissionResources(m,data.logistics).vehicles?.length">Nenhum veículo próprio vinculado.</p>
+         </template>
+         <p v-if="!data.logistics">Informações de recursos indisponíveis.</p>
+        </section>
+        <section class="operation-dossier-section">
+         <h3>Boletim da missão</h3>
+         <MissionTurnBrief :mission="m" :game="game" :current-turn="data.currentTurn" />
+        </section>
+        <section v-if="['active','awaiting_decision'].includes(m.status)" class="operation-dossier-section">
+         <button v-if="withdrawal?.id!==m.id" type="button" class="secondary action-block" :disabled="locked||!!scheduled(m.id).length" @click="withdrawal=m">Solicitar retirada</button>
+         <div v-else class="operation-withdrawal">
+          <strong>Confirmar retirada?</strong>
+          <p>A equipe iniciará o retorno após a confirmação da ordem no próximo avanço. O resultado financeiro será calculado conforme as regras da missão.</p>
+          <div class="action-row">
+           <button type="button" class="secondary" :disabled="busy" @click="withdrawal=null">Voltar</button>
+           <button type="button" class="primary" :disabled="locked||!!scheduled(m.id).length" @click="confirmWithdrawal(m)">Agendar retirada</button>
+          </div>
+         </div>
+        </section>
+        <PendingOrderNotice :orders="scheduled(m.id)" label-kind="mission" :label-code="m.contractType" :disabled="locked" @remove="run('/orders/'+$event+'/cancel')" />
+       </section>
+       <section v-else class="inline-action mission-reports">
  <p v-if="reportsLoading" role="status">Carregando relatórios…</p>
  <p v-else-if="!reports.length">Nenhum relatório disponível.</p>
 
@@ -1058,7 +1045,12 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
    <p v-for="topic in departure.contract.topics" :key="topic.topic">{{topic.topic==='risk'?'Risco':'Dificuldade'}} · {{topic.estimate?topic.estimate.min+'–'+topic.estimate.max:'desconhecido'}} · confiança {{topic.confidence}}% · válida até {{dateAt(topic.validUntilTurn)}}</p>
   </div>
  </details>
-</section></FocusDialog></article></div>
+       </section>
+      </div>
+     </FocusDialog>
+    </template>
+   </OperationOverviewCard>
+  </div>
  </template>
 </div>
 </template>
@@ -1085,68 +1077,64 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
  gap:var(--space-2);min-width:0;padding:var(--space-2);border:1px solid var(--command-line);background:var(--command-surface)
 }
 .contract-list-card:is(:hover,:focus-within){border-color:var(--command-warning);background:var(--command-raised)}
-.contract-list-card.contract-has-impediment{border-color:#98655e}
+.contract-list-card.contract-has-impediment{border-color:var(--status-danger-border)}
 .contract-has-impediment>.mission-thumbnail{filter:saturate(.45);opacity:.8}
-.contract-list-copy p.contract-impediment,.contract-impediments{color:#efb0a5}
+.contract-list-copy p.contract-impediment,.contract-impediments{color:var(--command-danger)}
 .contract-impediment{padding-block-start:4px}
 .contract-impediments ul{margin:0;padding-inline-start:20px}
 .contract-list-card>.mission-thumbnail{align-self:stretch;min-height:82px}
 .contract-list-copy{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
-.contract-list-copy p{margin:0;color:var(--mobile-text,#c4ced0);font-size:var(--text-caption);line-height:1.22}
-.contract-list-copy>.state-badge{justify-self:start}
+.contract-list-copy p{margin:0;color:var(--color-text-muted);font-size:var(--text-caption);line-height:1.22}
+.contract-list-copy>.state-badge{justify-self:start;max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .contract-list-requirements{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px var(--space-2)}
 .contract-list-requirements>span{max-width:100%}
 .contract-list-heading{display:flex;align-items:start;gap:4px}
-.contract-list-heading h2{margin:0;font-size:var(--text-subtitle);line-height:1.05}
-.contract-card-open{padding:0;min-height:0;min-width:0;border:0;background:none;color:inherit;font:inherit;text-align:start}
+.contract-list-heading h2{min-width:0;overflow-wrap:anywhere;margin:0;font-size:var(--text-subtitle);line-height:1.05}
+.contract-card-open{max-width:100%;white-space:normal;overflow-wrap:anywhere;padding:0;min-height:0;min-width:0;border:0;background:none;color:inherit;font:inherit;text-align:start}
 .contract-card-open::after{content:"";position:absolute;inset:0}
 .contract-list-heading :deep(.card-news){position:relative;z-index:1}
-.contract-list-pay{color:var(--command-warning);font-size:var(--text-body)}
-.contract-card-chevron{color:var(--mobile-text,#c4ced0);font-size:1.55rem;line-height:1}
+.contract-list-terms{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--space-1) var(--space-2);min-width:0}
+.contract-list-pay{color:var(--command-accent);font:700 var(--text-section)/1.2 var(--ui-numeric-font);font-variant-numeric:tabular-nums}
+.contract-list-deadline{font-size:var(--text-caption);color:var(--command-warning)}
+.contract-list-card .contract-list-requirements>span+span{border-inline-start:1px solid var(--command-line);padding-inline-start:var(--space-2)}
+.contract-card-chevron{color:var(--color-text-muted);font-size:1.55rem;line-height:1}
 .contract-dossier-photo{height:clamp(112px,23dvh,240px)}
 .contract-dossier{display:grid;gap:var(--space-3);padding:var(--space-4);background:var(--command-surface)}
 .contract-dossier :is(h2,h3,p,dl,dd){margin:0;overflow-wrap:anywhere}
 .contract-dossier-heading h2{margin:var(--space-2) 0 var(--space-1);font-size:var(--text-title);line-height:1.05}
-.contract-dossier-status{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
+.contract-dossier-status{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-2)}
+.contract-dossier-status :deep(.state-badge){white-space:normal}
 .contract-dossier>section:not(.intel-panel),.contract-dossier-terms{display:grid;gap:var(--space-2);padding-block-start:var(--space-3);border-top:1px solid var(--command-line)}
 .contract-dossier-terms{grid-template-columns:repeat(2,minmax(0,1fr))}
-.contract-dossier-terms dd{font-weight:700;color:var(--command-warning)}
+.contract-dossier-terms>div{min-width:0;background:var(--command-raised);padding:var(--space-2)}
+.contract-dossier-terms dt{font-size:var(--text-caption);color:var(--color-text-muted)}
+.contract-dossier-terms dd{font:700 var(--text-value)/1.2 var(--ui-numeric-font);color:var(--command-accent)}
 .contract-dossier>.intel-panel{padding-block-start:var(--space-3);border-top:1px solid var(--command-line)}
 .contract-dossier-actions{display:grid;gap:var(--space-2)}
-.contract-prepare.primary{width:100%;border-color:#efb449;background:linear-gradient(100deg,#ffb631,#f7a317);color:#211907}
-.contract-track,.operation-card{min-width:0}
+.contract-prepare.primary{width:100%;min-height:var(--control-touch-size);white-space:normal}
 .operations-history-title{margin:0 0 var(--space-3)}
-.mission-card-heading{display:grid;grid-template-columns:34% minmax(0,1fr);gap:var(--space-2);align-items:center;overflow-wrap:anywhere}
-.mission-card-heading>.mission-thumbnail{align-self:stretch;min-height:80px;border-inline-end:1px solid var(--command-line)}
-.mission-card-heading h3{margin:var(--space-1) 0}
-.mission-card-heading .contract-location{margin:0}
-.operation-summary-only>.panel{margin:0}
-.contract-track{
- display:flex;
- inline-size:100%;
- overflow-x:auto;
- overscroll-behavior-x:contain;
- scroll-snap-type:x mandatory;
- scrollbar-width:none;
-}
-.contract-track>.panel{
- box-sizing:border-box;
- flex:0 0 100%;
- min-width:0;
- margin:0;
- scroll-snap-align:start;
-}
-.contract-briefing-page{
- min-height:0;
- overflow-y:auto;
- contain:size;
-}
-.contract-briefing-page>*{flex-shrink:0}
-.briefing-back{align-self:start}
+.operations-capacity{display:grid;gap:var(--space-2);padding:var(--space-3);margin-bottom:var(--space-3)}
+.operations-pending{color:var(--command-warning);font-size:var(--text-caption)}
+.operation-cards{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-3)}
+@media(min-width:760px){.operation-cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));align-items:start}}
+.operation-dossier{min-width:0;display:grid;gap:var(--space-3);padding:var(--space-3)}
+.operation-dossier-heading{display:grid;gap:var(--space-2);min-width:0;overflow-wrap:anywhere}
+.operation-dossier-heading>.mission-thumbnail{aspect-ratio:16/7;max-height:240px}
+.operation-dossier-heading h2{margin:var(--space-1) 0 0;font-size:var(--text-title);line-height:var(--line-heading)}
+.operation-dossier-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-2);margin:0;padding:0}
+.operation-dossier-tabs button{min-height:var(--control-touch-size);white-space:normal}
+.operation-dossier-tabs button[aria-pressed=true]{background:var(--command-accent);border-color:var(--command-accent);color:var(--color-background)}
+.operation-dossier-overview,.operation-dossier-section{display:grid;gap:var(--space-2);min-width:0;overflow-wrap:anywhere}
+.operation-dossier-overview p,.operation-dossier-section h3{margin:0}
+.operation-dossier-section{padding-top:var(--space-3);border-top:1px solid var(--command-line)}
+.operation-dossier-section h3{font-size:var(--text-section)}
+.operation-detail-meta{font-size:var(--text-caption);color:var(--color-text-muted)}
+.operation-withdrawal{display:grid;gap:var(--space-2);border-inline-start:2px solid var(--command-warning);padding:var(--space-3);background:var(--command-raised)}
+.operation-dossier .mission-reports{margin:0;padding:0;min-width:0}
 .planner-heading{margin-bottom:var(--space-2);color:#b6c9d1}
 .mission-planner>h2{margin:0 0 var(--space-1)}
 .mission-planner .preparation-nav{margin:var(--space-3) 0}
-.mission-planner .preparation-nav button{min-height:48px;padding-block:4px;gap:2px}
+.mission-planner .preparation-nav button{overflow-wrap:anywhere;min-height:var(--control-touch-size);padding-block:4px;gap:2px}
 .planner-briefing{margin-top:var(--space-3)}
 .planner-action{display:grid;gap:var(--space-1);margin-top:var(--space-3);padding:var(--space-2);border:1px solid var(--command-line);border-radius:0;background:var(--command-surface)}
 .planner-action p{font-size:var(--text-caption);line-height:1.4;color:var(--command-warning)}
@@ -1162,13 +1150,18 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 }
 @media(max-width:420px){
  .contract-filters{grid-template-columns:1fr}
+ .contract-list-card{grid-template-columns:clamp(70px,24%,100px) minmax(0,1fr) auto}
+ .contract-card-chevron{font-size:var(--text-section)}
+}
+@media(max-width:360px){
+ .contract-list-card{grid-template-columns:64px minmax(0,1fr) auto;gap:var(--space-1)}
+ .mission-planner .preparation-nav{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .formation-operator{grid-template-columns:20px 36px minmax(0,1fr) auto;gap:var(--space-1)}
+ .formation-operator :deep(.operator-portrait){width:36px;height:43px}
 }
 .mission-closing { display:grid; gap:.55rem; margin-bottom:1.25rem; }
 .mission-closing > :is(h3,p) { margin:0; }
 .mission-closing > button { justify-self:start; }
-.mission-progress-label,.mission-next { display:flex; align-items:baseline; justify-content:space-between; gap:.25rem .75rem; flex-wrap:wrap; }
-.mission-progress-label small,.mission-next span,.mission-crew summary span { color:#b6c9d1; font-size:var(--text-caption); }
-.mission-next { margin:.65rem 0; }
 .mission-crew summary span { margin-inline-start:.35rem; }
 .closing-figures { display:flex; flex-wrap:wrap; gap:.55rem 1.3rem; margin:0; padding:.65rem 0; }
 .closing-figures dt { color:#b6c9d1; font-size:var(--text-caption); }
@@ -1182,20 +1175,19 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .report-detail-body :is(h4,p) { margin:.4rem 0; }
 .report-departure { margin-top:.8rem; }
 /* Mobile-friendly formation selection: single compact list, no nested cards. */
-.formation-summary{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;margin:var(--space-2) 0;font-size:var(--text-body)}
-.formation-summary small,.formation-summary span{color:var(--command-info);font-size:var(--text-caption)}
+.formation-summary{display:grid;gap:var(--space-2);padding:var(--space-3);margin:var(--space-2) 0}
+.formation-summary>small{color:var(--color-text-muted);font-size:var(--text-caption)}
 .formation-notice{color:var(--command-warning)}
 .mission-planner .formation-list{min-width:0;margin:0;padding:0;border:0}
 .formation-list legend{padding:0;margin-bottom:var(--space-1);font-size:var(--text-caption);color:var(--command-info)}
-.formation-operator{display:grid;grid-template-columns:20px 40px minmax(0,1fr) 46px;gap:8px;align-items:center;border-bottom:1px solid var(--command-line);padding:8px 4px;cursor:pointer}
-.formation-operator.selected{background:#a8b58a19;box-shadow:inset 2px 0 #a8b58a}
-.formation-operator.unavailable{cursor:default;opacity:.65}
+.formation-operator{display:grid;grid-template-columns:20px 40px minmax(0,1fr) auto;gap:var(--space-2);align-items:center;border-bottom:1px solid var(--command-line);padding:var(--space-2) var(--space-1);min-height:var(--control-touch-size);cursor:pointer}
+.formation-operator.selected{background:color-mix(in srgb,var(--command-accent) 10%,transparent);box-shadow:inset 2px 0 var(--command-accent)}
+.formation-operator:focus-within{outline:var(--focus-ring-width) solid var(--focus-ring-color);outline-offset:-2px}
+.formation-operator.unavailable:not(.selected){cursor:default;opacity:.8}
 .formation-operator :deep(.operator-portrait){width:40px;height:48px}
 .formation-operator-info{min-width:0;display:grid;gap:2px;overflow-wrap:anywhere}
 .formation-operator-info small{font-size:var(--text-caption);color:var(--command-info)}
-.formation-fit{display:grid;gap:4px;text-align:right;font-variant-numeric:tabular-nums}
-.formation-fit small{font-size:10px;font-weight:400}
-.formation-fit-track{height:4px;background:var(--command-line);overflow:hidden}
-.formation-fit-track>span{height:100%;display:block;background:#a8b58a}
+.formation-fit{min-width:46px;text-align:right;font-variant-numeric:tabular-nums}
+.formation-fit :deep(.visual-meter-label strong){white-space:nowrap}
 .formation-leadership{margin-top:var(--space-3)}
 </style>
