@@ -9,7 +9,7 @@ describe('velocidade das instalações',()=>{
    for(const m of l.modules)if(['administration','infirmary','depot','garage'].includes(m.type))m.level=level;
    expect(['administration','infirmary','depot','garage'].map(t=>facilitySpeed(l,t))).toEqual(Array(4).fill([1,1.4,1.8,2.4,3][level-1]));
    expect(facilityHealingRate(l)).toBe([5,7,9,12,15][level-1]);
-   expect(facilityRestRate(l)).toBe([5,7,9,12,15][level-1]);
+   expect(facilityRestRate(l)).toBe([12,16.8,21.6,28.8,36][level-1]);
   }
  });
  it('acelera serviços em andamento sem alterar seu custo total',()=>{

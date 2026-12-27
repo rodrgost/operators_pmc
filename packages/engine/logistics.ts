@@ -2,7 +2,7 @@ import logisticsRules from '../rules/logistics.json' with {type:'json'};
 import recoveryRules from '../rules/recovery.json' with {type:'json'};
 import operationsConfig from '../rules/operations.json' with {type:'json'};
 import {completeVehicleOrders,startVehicleMaintenance,vehicleMaintenanceCost,vehicleType,type Vehicle} from './garage.ts';
-import {employment,injurySeverity,type Personnel} from './personnel.ts';
+import {employment,injurySeverity,fatigueAfterRest,restTurns,type Personnel} from './personnel.ts';
 import {rules} from '../rules/index.ts';
 const recovery=recoveryRules.active;
 // Preserve the public configuration shape for existing projections and tests.
@@ -28,7 +28,7 @@ export const purchasableKits=catalog.filter(kit=>config.categories.some(category
 export const itemType=(item:any)=>catalog.find(c=>c.id===item.catalog_id)!;
 export function moduleLevel(l:Logistics|undefined,type:string){return l?.modules.find(m=>m.type===type)?.level??(type==='intelligence'?0:1)}
 export function facilitySpeed(l:Logistics|undefined,type:string){return config.facilitySpeedPercent[moduleLevel(l,type)-1]/100}
-export function facilityRestRate(l:Logistics|undefined){return config.restFatiguePerTurn*facilitySpeed(l,'administration')}
+export function facilityRestRate(l:Logistics|undefined){return Math.round(config.restFatiguePerTurn*facilitySpeed(l,'administration')*10)/10}
 export function facilityHealingRate(l:Logistics|undefined){return config.infirmaryHealing[0]*facilitySpeed(l,'infirmary')}
 export function moduleCapacity(l:Logistics|undefined,type:string){return config.modules.find(m=>m.id===type)!.capacities[moduleLevel(l,type)-(type==='intelligence'?0:1)]}
 export function equipmentLoad(l:Logistics){return l.equipment.filter(k=>k.status!=='destroyed'&&(itemType(k).category!=='logistics'||k.mission_id)).reduce((n,k)=>n+itemType(k).weight,0)}
@@ -252,9 +252,9 @@ export function automaticOperatorTreatment(l:Logistics,p:Personnel,turn:number,c
 }
 export function facilityTurn(l:Logistics,p:Personnel,turn:number){const managed:string[]=[];
  for(const a of l.activities.filter(a=>a.status==='active')){const r=p.reservations.find(r=>r.operator_id===a.operator_id&&r.source_id===a.request_id),op=p.operators.find(o=>o.id===a.operator_id);if(!r||!op){a.status='cancelled';continue;}managed.push(op.id);
-  if(a.kind==='rest')op.fatigue=Math.max(0,op.fatigue-facilityRestRate(l));
+  if(a.kind==='rest'||a.kind==='recovery')op.fatigue=fatigueAfterRest(op.fatigue,facilityRestRate(l));
   if(a.kind==='recovery')op.health=Math.min(100,op.health+facilityHealingRate(l));
-  if(a.kind==='rest')r.end_turn=turn+Math.ceil(op.fatigue/facilityRestRate(l));
+  if(a.kind==='rest')r.end_turn=turn+(op.fatigue>0?restTurns(op.fatigue,facilityRestRate(l)):0);
   if(a.kind==='recovery')r.end_turn=Math.max(a.minimum_end_turn??turn,turn+Math.ceil((100-op.health)/facilityHealingRate(l)));
   if(r.end_turn<=turn)a.status='completed';
  }return managed;

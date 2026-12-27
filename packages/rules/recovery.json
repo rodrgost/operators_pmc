@@ -1,6 +1,6 @@
 {
   "active": {
-    "restFatiguePerDay": 5,
+    "restFatiguePerDay": 12,
     "legacyHealingPerDay": 4,
     "infirmaryHealingPerDay": 5,
     "seriousTreatmentMinimumDays": 8,
@@ -14,7 +14,6 @@
     }
   },
   "planned": {
-    "restFatiguePerDay": 12,
     "kitRepairConditionPerDay": 15,
     "kitResupplySuppliesPerDay": 35,
     "vehicleRepairConditionPerDay": {
