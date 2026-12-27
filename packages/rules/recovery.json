@@ -1,0 +1,26 @@
+{
+  "active": {
+    "restFatiguePerDay": 5,
+    "legacyHealingPerDay": 4,
+    "infirmaryHealingPerDay": 5,
+    "seriousTreatmentMinimumDays": 8,
+    "facilitySpeedPercent": [100, 140, 180, 240, 300],
+    "kitRepairBaseDays": 4,
+    "kitResupplyBaseDays": 4,
+    "vehicleMaintenanceBaseDays": {
+      "car": 4,
+      "helicopter": 6,
+      "airplane": 8
+    }
+  },
+  "planned": {
+    "restFatiguePerDay": 12,
+    "kitRepairConditionPerDay": 15,
+    "kitResupplySuppliesPerDay": 35,
+    "vehicleRepairConditionPerDay": {
+      "car": 15,
+      "helicopter": 10,
+      "airplane": 8
+    }
+  }
+}

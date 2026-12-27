@@ -1,9 +1,18 @@
-import config from '../rules/logistics.json' with {type:'json'};
+import logisticsRules from '../rules/logistics.json' with {type:'json'};
+import recoveryRules from '../rules/recovery.json' with {type:'json'};
 import operationsConfig from '../rules/operations.json' with {type:'json'};
 import {completeVehicleOrders,startVehicleMaintenance,vehicleMaintenanceCost,vehicleType,type Vehicle} from './garage.ts';
 import {employment,injurySeverity,type Personnel} from './personnel.ts';
 import {rules} from '../rules/index.ts';
-export {config};
+const recovery=recoveryRules.active;
+// Preserve the public configuration shape for existing projections and tests.
+export const config={...logisticsRules,
+ serviceTurns:recovery.kitRepairBaseDays,
+ seriousRecoveryTurns:recovery.seriousTreatmentMinimumDays,
+ restFatiguePerTurn:recovery.restFatiguePerDay,
+ infirmaryHealing:recovery.facilitySpeedPercent.map(percent=>recovery.infirmaryHealingPerDay*percent/100),
+ facilitySpeedPercent:recovery.facilitySpeedPercent,
+};
 export interface Logistics {headquarters:any;modules:any[];equipment:any[];vehicles:Vehicle[];assignments:any[];progress:any[];activities:any[]}
 export const catalog=[...config.categories,...config.legacyCategories].flatMap(category=>[1,2,3].map(quality=>({
  id:category.id+'-'+quality,
@@ -58,6 +67,12 @@ export function retireLogisticsKits(l:Logistics,turn:number){
  return ledger
 }
 type EquipmentService='maintenance'|'resupply'|'refurbish';
+// In phase 1 the work is still fixed-duration, with independent service parameters.
+export function equipmentServiceTurns(task:EquipmentService){
+ if(task==='maintenance')return recovery.kitRepairBaseDays;
+ if(task==='resupply')return recovery.kitResupplyBaseDays;
+ return Math.max(recovery.kitRepairBaseDays,recovery.kitResupplyBaseDays);
+}
 const depotPreparations=config.modules.find(m=>m.id==='depot')!.preparations!;
 export const depotServiceCapacity=(l:Logistics)=>depotPreparations[moduleLevel(l,'depot')-1];
 export const nextDepotServiceCapacity=(l:Logistics)=>depotPreparations[moduleLevel(l,'depot')]??null;
@@ -73,8 +88,9 @@ export function serviceCost(k:any,task:EquipmentService):number{
 export function startEquipmentService(kit:any,task:EquipmentService,turn:number){
  kit.status='maintenance';
  kit.task=task;
- kit.service_json=JSON.stringify({remaining:config.serviceTurns,budget:serviceCost(kit,task),prepaid:false});
- kit.due_turn=turn+config.serviceTurns;
+ const duration=equipmentServiceTurns(task);
+ kit.service_json=JSON.stringify({remaining:duration,budget:serviceCost(kit,task),prepaid:false});
+ kit.due_turn=turn+duration;
 }
 
 export function automaticLogisticsServices(l:Logistics,turn:number,cash:number){
@@ -90,10 +106,10 @@ export function automaticLogisticsServices(l:Logistics,turn:number,cash:number){
   const tasks:EquipmentService[]=kit.condition<=kit.supplies?['maintenance','resupply']:['resupply','maintenance'];
   if(kit.condition<100&&kit.supplies<100)tasks.unshift('refurbish');
   for(const task of tasks){
-   const slots=equipmentServiceSlots(task),cost=serviceCost(kit,task);
-   if(slots>depotSlots||cost<=0||Math.ceil(cost*Math.min(config.serviceTurns,facilitySpeed(l,'depot'))/config.serviceTurns)>cash)continue;
+   const slots=equipmentServiceSlots(task),cost=serviceCost(kit,task),duration=equipmentServiceTurns(task);
+   if(slots>depotSlots||cost<=0||Math.ceil(cost*Math.min(duration,facilitySpeed(l,'depot'))/duration)>cash)continue;
    startEquipmentService(kit,task,turn);
-   kit.due_turn=turn+Math.ceil(config.serviceTurns/facilitySpeed(l,'depot'));
+   kit.due_turn=turn+Math.ceil(duration/facilitySpeed(l,'depot'));
    depotSlots-=slots;
 
    const title={maintenance:'Reparo automático iniciado',resupply:'Reposição automática iniciada',refurbish:'Reparo e reposição automáticos iniciados'}[task];

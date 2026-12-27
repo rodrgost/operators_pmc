@@ -1,7 +1,6 @@
 {
   "version": "logistics-0.1",
   "deliveryTurns": 4,
-  "serviceTurns": 4,
   "minimumCondition": 40,
   "minimumSupplies": 10,
   "stageWear": 3,
@@ -10,11 +9,9 @@
   "vehicleBaseMissionLoad": 6,
   "maximumMissionLoad": 26,
   "trainingTurns": 4,
-  "seriousRecoveryTurns": 8,
   "trainingCostCents": 2000,
   "treatmentCostCents": 3000,
   "trainingProgressPerTurn": 28,
-  "restFatiguePerTurn": 5,
   "overflowMonthlyCents": 2000,
   "trainingEfficiency": [
     100,
@@ -22,13 +19,6 @@
     120,
     130,
     145
-  ],
-  "infirmaryHealing": [
-    5,
-    7,
-    9,
-    12,
-    15
   ],
   "modules": [
     {
@@ -241,13 +231,6 @@
     "recovery": [],
     "rescue": []
   },
-  "facilitySpeedPercent": [
-    100,
-    140,
-    180,
-    240,
-    300
-  ],
   "legacyCategories": [
     {
       "id": "recon",

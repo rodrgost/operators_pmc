@@ -1,12 +1,17 @@
 import {campaignTimeAt} from '../rules/campaign-time.ts';
 import {operatorIdentity,uniqueOperatorName,operatorAppearance} from './content.ts';
-import balance from '../rules/personnel.json' with { type:'json' };
+import personnelRules from '../rules/personnel.json' with { type:'json' };
+import recoveryRules from '../rules/recovery.json' with { type:'json' };
 import operationsRules from '../rules/operations.json' with { type:'json' };
 import {rules} from '../rules/index.ts';
-export { balance };
-export const restFatiguePerTurn=balance.restFatigue/balance.activityTurns;
+// Compatibility fields are derived; daily recovery no longer depends on activityTurns.
+export const balance={...personnelRules,
+ restFatigue:recoveryRules.active.restFatiguePerDay*personnelRules.activityTurns,
+ recoveryHealth:recoveryRules.active.legacyHealingPerDay*personnelRules.activityTurns,
+};
+export const restFatiguePerTurn=recoveryRules.active.restFatiguePerDay;
 export const restTurns=(fatigue:number,rate=restFatiguePerTurn)=>Math.max(1,Math.ceil(fatigue/rate));
-export const recoveryHealthPerTurn=balance.recoveryHealth/balance.activityTurns;
+export const recoveryHealthPerTurn=recoveryRules.active.legacyHealingPerDay;
 export const maximumCandidateLevel=operationsRules.maximumLevel-1;
 export const attributes=['combat','stealth','technical','perception','endurance','leadership'] as const;
 export const specializations=['assault','sniper','explosives','drone','medic'] as const;

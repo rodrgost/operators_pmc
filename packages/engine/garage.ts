@@ -1,9 +1,10 @@
 import type {ReturnObjective} from './return-transport.ts';
+import recoveryRules from '../rules/recovery.json' with {type:'json'};
 
 const vehicleFamilies={
- car:{name:'Carro',deliveryTurns:4,maintenanceTurns:4,missionTypes:null},
- helicopter:{name:'Helicóptero',deliveryTurns:6,maintenanceTurns:6,missionTypes:['reconnaissance','extraction','rescue']},
- airplane:{name:'Avião',deliveryTurns:8,maintenanceTurns:8,missionTypes:['extraction','recovery']},
+ car:{name:'Carro',deliveryTurns:4,maintenanceTurns:recoveryRules.active.vehicleMaintenanceBaseDays.car,missionTypes:null},
+ helicopter:{name:'Helicóptero',deliveryTurns:6,maintenanceTurns:recoveryRules.active.vehicleMaintenanceBaseDays.helicopter,missionTypes:['reconnaissance','extraction','rescue']},
+ airplane:{name:'Avião',deliveryTurns:8,maintenanceTurns:recoveryRules.active.vehicleMaintenanceBaseDays.airplane,missionTypes:['extraction','recovery']},
 }
 
 export type VehicleFamily=keyof typeof vehicleFamilies
