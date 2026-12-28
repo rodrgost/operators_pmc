@@ -4,6 +4,9 @@ import {runInNewContext} from 'node:vm'
 import ts from 'typescript'
 import {computed,nextTick,ref,watch} from 'vue'
 import {maxFormationSize,missionOperatorEligible,missionReadiness} from '../apps/web/composables/missionReadiness.ts'
+import {formationSeats,missingSpecialties,teamStrengths} from '../apps/web/utils/formationTeam.ts'
+import {missionKitEffects,returnCapacity,transportOperatorCapacity} from '../apps/web/utils/missionKitEffects.ts'
+import {vehicleCatalog} from '../packages/engine/garage.ts'
 import {formationFamiliarity} from '../packages/engine/personnel.ts'
 import {missionFitWeights,missionFitScore} from '../apps/web/utils/missionFitScore.ts'
 function fixture(requiredEquipment:string[]=[]){
@@ -11,18 +14,20 @@ function fixture(requiredEquipment:string[]=[]){
  let missions:any[]=[]
  let inventory:{id:string;category:string;ready:boolean}[]=[]
  let pendingOrders:{kind:string;target:string;command?:{equipmentIds?:string[];memberIds?:string[]}}[]=[]
+ let returnObjective:any,fleet:any[]=[]
  const store:Record<string,any>={}
- const contract=()=>({id:'c',title:'Escolta',type:'escort',minimumOperators:2,status,requiredEquipment})
+ const contract=()=>({id:'c',title:'Escolta',type:'escort',minimumOperators:2,status,requiredEquipment,returnObjective})
  const staff={operators:[{id:'a',name:'Ana',employment:{},availability:'available',attributes:{combat:90,leadership:90,perception:90,endurance:90,stealth:90,technical:90}},{id:'b',name:'Bia',employment:{},availability:'available',attributes:{combat:60,leadership:60,perception:60,endurance:60,stealth:60,technical:60}},{id:'c',name:'Caio',employment:{},availability:'mission'}],squads:[],familiarity:[{operator_low:'a',operator_high:'b',score:60}]}
- const context:any={maxFormationSize,missionOperatorEligible,missionReadiness,formationFamiliarity,missionFitWeights,missionFitScore,useActionFeedback:()=>({feedbackTarget:{value:''},captureAction:()=>{}}),useNavigationNews:()=>({markRead:()=>{},status:()=>undefined}),defineProps:()=>({game:{id:'g'},mode:'contracts'}),defineEmits:()=>()=>{},ref,computed,useState:(key:string,init:any)=>store[key]??(store[key]=ref(init())),watch,nextTick,scrollCampaignElement:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{},crypto:{randomUUID:()=> 'request'},$fetch:async(path:string,options:any={})=>{
+ const context:any={maxFormationSize,missionKitEffects,transportOperatorCapacity,returnCapacity,formationSeats,missingSpecialties,teamStrengths,clientReturnVehicle:()=>undefined,vehicleSupportsMission:()=>true,missionOperatorEligible,missionReadiness,formationFamiliarity,missionFitWeights,missionFitScore,useActionFeedback:()=>({feedbackTarget:{value:''},captureAction:()=>{}}),useNavigationNews:()=>({markRead:()=>{},status:()=>undefined}),defineProps:()=>({game:{id:'g'},mode:'contracts'}),defineEmits:()=>()=>{},ref,computed,useState:(key:string,init:any)=>store[key]??(store[key]=ref(init())),watch,nextTick,scrollCampaignElement:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{},crypto:{randomUUID:()=> 'request'},$fetch:async(path:string,options:any={})=>{
   if(path.endsWith('/plan'))return {valid:true}
   if(options.method){status='accepted';return {action:'accept'}}
   if(path.endsWith('/personnel'))return staff
-  return {contracts:[contract()],missions,decisions:[],stateVersion:1,logistics:{inventory},pendingOrders}
+  return {contracts:[contract()],missions,decisions:[],stateVersion:1,logistics:{inventory,garage:{fleet}},pendingOrders}
  }}
  const source=readFileSync('apps/web/components/OperationsPanel.vue','utf8').split('<script setup lang="ts">')[1].split('</script>')[0].replace(/^import .*$/gm,'')
- runInNewContext(ts.transpileModule(source+';globalThis.h={refresh,plan,run,planBody,equipmentIds,selectedContract,missionContext,preparationStep,preview,formationOptions,members,leader,deputy,toggleMember,syncLeadership,familiarity,formationNotice,repeatFormation};',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,context)
+ runInNewContext(ts.transpileModule(source+';globalThis.h={refresh,plan,run,planBody,equipmentIds,selectedContract,missionContext,preparationStep,preview,formationOptions,members,leader,deputy,toggleMember,syncLeadership,appointLeader,stepDone,seatPlan,familiarity,formationNotice,repeatFormation};',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,context)
  return {h:context.h,contract,staff,setMissions:(value:any[])=>missions=value,setStatus:(value:string)=>status=value,
+  setTransport:(objective:any,vehicles:any[])=>{returnObjective=objective;fleet=vehicles},
   setInventory:(value:typeof inventory)=>inventory=value,setPendingOrders:(value:typeof pendingOrders)=>pendingOrders=value}
 }
 it('jornada: aceitar preserva equipe e kits e revisa o plano para confirmar a mobilização',async()=>{
@@ -124,4 +129,38 @@ it('jornada: reaproveita a última formação, substitui indisponíveis e preser
  staff.operators[2].availability='mission';await h.refresh();h.repeatFormation()
  expect(h.planBody().memberIds).toEqual(['b'])
  expect(h.formationNotice.value).toContain('faltam operadores')
+})
+
+it('jornada: as vagas da equipe seguem o transporte disponível e os lugares reservados',async()=>{
+ const {h,contract,staff,setMissions,setTransport}=fixture()
+ for(let i=0;i<4;i++)staff.operators.push({id:'extra-'+i,name:'Operador '+i,employment:{},availability:'available'} as any)
+ const helicopter=vehicleCatalog.find(vehicle=>vehicle.type==='helicopter')!
+ setTransport({kind:'passengers',people:helicopter.operatorCapacity-3,modes:['helicopter']},[{id:'v',catalogId:helicopter.id,name:'Helicóptero',type:'helicopter',ready:true}])
+ setMissions([{crew:['extra-0','extra-1','extra-2','a','b'].map(operatorId=>({operatorId})),leaderId:'a',deputyId:'b'}])
+ await h.refresh();h.plan(contract())
+ expect(h.seatPlan.value).toMatchObject({limit:3,transport:'Helicóptero',short:false})
+ for(const operator of h.formationOptions.value)h.toggleMember(operator)
+ expect(h.members.value).toHaveLength(3)
+ h.repeatFormation()
+ expect(h.planBody()).toMatchObject({memberIds:['a','b','extra-0'],leaderId:'a',deputyId:'b'})
+ expect(h.formationNotice.value).toContain('2 sem lugar no transporte')
+})
+
+it('jornada: tocar no retrato define o líder e o anterior assume a vaga de substituto livre',async()=>{
+ const {h,contract,staff}=fixture();staff.operators[2].availability='available'
+ await h.refresh();h.plan(contract())
+ for(const operator of h.formationOptions.value)h.toggleMember(operator)
+ h.appointLeader('b');expect(h.planBody()).toMatchObject({leaderId:'b',deputyId:null})
+ h.appointLeader('a');expect(h.planBody()).toMatchObject({leaderId:'a',deputyId:'b'})
+ h.appointLeader('c');expect(h.planBody()).toMatchObject({leaderId:'c',deputyId:'b'})
+ h.appointLeader('b');expect(h.planBody()).toMatchObject({leaderId:'b',deputyId:'c'})
+ h.appointLeader('ausente');expect(h.planBody().leaderId).toBe('b')
+})
+
+it('jornada: a etapa Kits só aparece concluída depois de revisada',async()=>{
+ const {h,contract,setInventory}=fixture();setInventory([])
+ await h.refresh();h.plan({...contract(),requiredEquipment:[]})
+ expect(h.stepDone('kits',1)).toBe(false)
+ h.preparationStep.value='kits';await nextTick();expect(h.stepDone('kits',1)).toBe(false)
+ h.preparationStep.value='plan';await nextTick();expect(h.stepDone('kits',1)).toBe(true)
 })

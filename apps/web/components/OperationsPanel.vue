@@ -6,6 +6,7 @@ import {specialtyEffects} from '../../../packages/engine/specialties.ts'
 import {operationStage} from '../../../packages/engine/operation-stages.ts'
 import {evaluateSurveyPreparation} from '../../../packages/engine/survey-recommendations.ts'
 import {assignedMissionResources} from '../utils/operationPresentation'
+import {formationSeats,missingSpecialties,teamStrengths} from '../utils/formationTeam'
 import OperationOverviewCard from './OperationOverviewCard.vue'
 type ReturnObjective = import('../../../packages/engine/return-transport.ts').ReturnObjective
 type VehicleFamily = import('../../../packages/engine/garage.ts').VehicleFamily
@@ -34,6 +35,7 @@ const preparationStep=ref('team'),launchContract=ref(''),plannerElement=ref<HTML
 let preparationScrollTop:number|undefined
 const missionContext=useState<any>('mission-preparation',()=>null)
 const readiness=computed(()=>missionReadiness(selectedContract.value,people.value,planBody(),data.value.logistics?.inventory??[]))
+const furthestStep=ref(0)
 const preparationSteps=[['team','Formação'],['kits','Kits'],['plan','Plano'],['launch','Mobilização']]
 type PlanningKit={id:string;category:string;catalogId:string;name:string;quality:number;missionWeight:number;condition:number;supplies:number;ready:boolean}
 const readyKits=computed(()=>((data.value.logistics?.inventory as PlanningKit[]|undefined)??[])
@@ -62,6 +64,8 @@ async function backToContracts(){
  card?.querySelector<HTMLElement>('.contract-card-open')?.focus({preventScroll:true})
 }
 function stepReady(step:string){return step==='team'?readiness.value.teamIssues.length===0:step==='kits'?readiness.value.missingEquipment.length===0&&!overloaded.value&&!transportFull.value&&returnReady.value:step==='plan'?!!preview.value:false}
+function stepDone(step:string,index:number){return stepReady(step)&&(index===0||furthestStep.value>index)}
+watch(preparationStep,step=>{furthestStep.value=Math.max(furthestStep.value,preparationSteps.findIndex(([id])=>id===step))})
 const acceptReview=ref<any>(null)
 function acceptOffer(contract:any){
  if(!contract||contract.status!=='available'||contract.diplomacy?.restricted||locked.value)return
@@ -163,29 +167,44 @@ const formationOptions=computed(()=>people.value.operators.filter((o:any)=>o.emp
 const lastFormation=computed(()=>data.value.missions.find((mission:any)=>mission.crew?.length))
 function repeatFormation(){
  if(locked.value||!lastFormation.value||!selectedContract.value)return
- const previous=lastFormation.value,eligible=formationOptions.value.filter(canSelectOperator)
+ const previous=lastFormation.value,eligible=formationOptions.value.filter(canSelectOperator),limit=seatPlan.value.limit
  const originalIds=previous.crew.map((member:any)=>member.operatorId) as string[]
- const chosen=new Set<string>(originalIds.filter(id=>eligible.some((operator:any)=>operator.id===id)))
+ const roles=[previous.leaderId,previous.deputyId]
+ // With fewer seats than last time, the leadership keeps its place first.
+ const returning=originalIds.filter(id=>eligible.some((operator:any)=>operator.id===id)).sort((a,b)=>Number(roles.includes(b))-Number(roles.includes(a)))
+ const chosen=new Set<string>(originalIds.length>limit?returning.slice(0,limit):originalIds.filter(id=>returning.includes(id)))
  const replacements=new Map<string,string>()
  for(const id of originalIds){
   if(chosen.has(id))continue
   const original=people.value.operators.find((operator:any)=>operator.id===id)
   const available=eligible.filter((operator:any)=>!chosen.has(operator.id))
   const replacement=available.find((operator:any)=>original?.specialization&&operator.specialization===original.specialization)??available[0]
-  if(replacement&&chosen.size<maxFormationSize){chosen.add(replacement.id);replacements.set(id,replacement.id)}
+  if(replacement&&chosen.size<limit){chosen.add(replacement.id);replacements.set(id,replacement.id)}
  }
  for(const operator of eligible){
-  if(chosen.size>=Math.min(maxFormationSize,selectedContract.value.minimumOperators))break
+  if(chosen.size>=Math.min(limit,selectedContract.value.minimumOperators))break
   chosen.add(operator.id)
  }
- members.value=[...chosen].slice(0,maxFormationSize)
+ members.value=[...chosen].slice(0,limit)
  const role=(id:string)=>members.value.includes(id)?id:replacements.get(id)??''
  leader.value=role(previous.leaderId)||members.value[0]||''
  deputy.value=role(previous.deputyId)||''
  if(deputy.value===leader.value||!deputy.value)deputy.value=members.value.find(id=>id!==leader.value)??''
  syncLeadership();preview.value=null;planError.value=''
- const unavailable=originalIds.filter(id=>!members.value.includes(id)).length
- formationNotice.value=(unavailable?unavailable+' integrante(s) anterior(es) indisponível(is); '+replacements.size+' substituído(s). ':'Formação anterior recuperada. ')+(members.value.length<selectedContract.value.minimumOperators?'Ainda faltam operadores aptos.':'Revise integrantes, liderança e transporte antes de mobilizar.')
+ const unavailable=originalIds.filter(id=>!eligible.some((operator:any)=>operator.id===id)).length
+ const left=originalIds.length-unavailable-originalIds.filter(id=>members.value.includes(id)).length
+ formationNotice.value=(unavailable?unavailable+' integrante(s) anterior(es) indisponível(is); '+replacements.size+' substituído(s). ':'Formação anterior recuperada. ')+(left?left+' sem lugar no transporte. ':'')+(members.value.length<selectedContract.value.minimumOperators?'Ainda faltam operadores aptos.':'Revise integrantes, liderança e transporte antes de mobilizar.')
+}
+const seatPlan=computed(()=>formationSeats(objective.value,selectedContract.value?.minimumOperators??2,availableVehicles.value,clientVehicle.value))
+const formationCrew=computed(()=>members.value.map(id=>people.value.operators.find((operator:any)=>operator.id===id)).filter(Boolean))
+const formationStrengths=computed(()=>teamStrengths(fitWeights.value,formationCrew.value))
+const specialtyGaps=computed(()=>missingSpecialties(selectedContract.value?.type??'',formationCrew.value))
+function appointLeader(id:string){
+ if(locked.value||!members.value.includes(id)||leader.value===id)return
+ const previous=leader.value
+ leader.value=id
+ if(!deputy.value||deputy.value===id)deputy.value=previous
+ preview.value=null;planError.value=''
 }
 function syncLeadership(){
  if(!members.value.includes(leader.value))leader.value=''
@@ -194,7 +213,7 @@ function syncLeadership(){
 function toggleMember(operator:any){
  if(locked.value)return
  if(members.value.includes(operator.id))members.value=members.value.filter(id=>id!==operator.id)
- else if(canSelectOperator(operator)&&members.value.length<maxFormationSize)members.value=[...members.value,operator.id]
+ else if(canSelectOperator(operator)&&members.value.length<seatPlan.value.limit)members.value=[...members.value,operator.id]
  else return
  syncLeadership();preview.value=null;planError.value='';formationNotice.value=''
 }
@@ -230,6 +249,7 @@ const surveyPreparation=computed(()=>{
  return evaluateSurveyPreparation(goal,people.value.operators.filter((o:any)=>formation.has(o.id)),readyKits.value.filter(k=>selected.has(k.id)))
 })
 const surveyKitLevel=(quality:number)=>['I','II','III'][quality-1]??String(quality)
+const seatsMissing=computed(()=>transportFull.value||!!plannedReturn.value?.compatible&&plannedReturn.value.seats.free<0)
 const overloaded=computed(()=>kitForecast.value.load>kitForecast.value.limit)
 const plannedReturn=computed(()=>objective.value?returnCapacity(
  objective.value,selectedVehicle.value?.type??clientVehicle.value?.type??'foot',operatorCount.value,
@@ -406,7 +426,7 @@ async function run(path:string,body:any={}){
  if(done){if(command.path.endsWith('/accept')&&selectedContract.value?.status==='accepted'&&preparationStep.value==='plan')await review();emit('changed')}
 }
 function plan(c:any){
- preparationScrollTop=contractScrollport?.scrollTop;preparationStep.value='team'
+ preparationScrollTop=contractScrollport?.scrollTop;preparationStep.value='team';furthestStep.value=0
  missionContext.value={gameId:props.game.id,contractId:c.id,title:c.title,type:c.type,requiredEquipment:c.requiredEquipment}
  planError.value='';formationNotice.value='';preselectedKitCategories.clear();equipmentIds.value=[];vehicleId.value=''
  selectedContract.value=c;preview.value=null;members.value=[];leader.value='';deputy.value=''
@@ -519,13 +539,13 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
    <p class="planner-deadline">{{selectedContract.status==='accepted'?'Mobilizar até ':'Aceitar até '}}{{dateAt(selectedContract.mobilizationDueTurn??selectedContract.expiresTurn)}}</p>
    <nav class="preparation-nav" aria-label="Etapas da missão">
     <button v-for="(step,index) in preparationSteps" :key="step[0]" type="button" :class="{active:preparationStep===step[0]}" :aria-current="preparationStep===step[0]?'step':undefined" :disabled="locked" @click="preparationStep=step[0]">
-     <span aria-hidden="true">{{stepReady(step[0])?'✓':index+1}}</span>{{step[1]}}
+     <span aria-hidden="true">{{stepDone(step[0],index)?'✓':index+1}}</span>{{step[1]}}
     </button>
    </nav>
 
    <form id="mission-preparation-form" @submit.prevent="review" @change="preview=null;planError=''">
     <section v-show="preparationStep==='team'" class="preparation-stage">
-     <h3>Formação da missão</h3>
+     <h3 class="sr-only">Formação da missão</h3>
      <p v-if="surveyObjective">Recomendados: percepção, furtividade e técnica. Um atirador de precisão ou operador de drone pode ajudar na observação.</p>
      <div v-if="surveyPreparation" class="survey-advice" role="status">
       <p v-if="surveyPreparation.perception.recommended!==null"><strong>Percepção recomendada: {{surveyPreparation.perception.recommended}}</strong> · {{surveyPreparation.perception.best?'Maior na equipe: '+surveyPreparation.perception.best.value+' ('+surveyPreparation.perception.best.name+')':'Nenhum operador selecionado'}}.</p>
@@ -533,21 +553,16 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
       <p v-if="surveyPreparation.perception.met===true">Recomendação de percepção atendida.</p>
       <p v-else-if="surveyPreparation.perception.met===false">Percepção abaixo da recomendação. Isso não impede o início da missão.</p>
      </div>
-     <p v-if="specialtyForecast.length">Contribuições estimadas das especialidades com a condição atual:</p>
-     <ul v-if="specialtyForecast.length"><li v-for="item in specialtyForecast" :key="item.stage+item.specialization">{{item.operator}} · {{item.label}} · {{item.stage}}: +{{item.impact.toFixed(1)}} de desempenho</li></ul>
-     <p v-if="transportFull">{{operatorCount}} operadores selecionados. Escolha um transporte com vagas suficientes na etapa Kits ou reduza a equipe.</p>
-     <div class="formation-summary visual-panel">
-      <CapacityBar label="Operadores selecionados" :value="operatorCount" :maximum="maxFormationSize" :tone="operatorCount<selectedContract.minimumOperators?'warning':'normal'" />
-      <small>Mínimo exigido: {{selectedContract.minimumOperators}}</small>
-      <MetricBar v-if="operatorCount>=2" label="Entrosamento" :value="familiarity" :maximum="100" :display-value="familiarity+'/100'" />
-     </div>
+     <FormationSlots :crew="formationCrew" :seats="seatPlan" :minimum="Math.max(2,selectedContract.minimumOperators??2)" :leader="leader" :deputy="deputy" :strengths="formationStrengths" :attribute-names="formationAttributeNames" :familiarity="familiarity" :disabled="locked" @lead="appointLeader" />
+     <p v-if="seatsMissing&&selectedVehicle" role="status" class="formation-notice">{{operatorCount}} operadores não cabem em {{selectedVehicle.name}}. Reduza a equipe ou troque o transporte na etapa Kits.</p>
+     <p v-if="specialtyGaps.length" class="formation-gaps">Especialidades que faltam: {{specialtyGaps.map(gap=>gap.label.toLowerCase()+' (até +'+gap.bonus.toLocaleString('pt-BR')+')').join(', ')}}.</p>
      <button v-if="lastFormation" type="button" class="secondary action-block" :disabled="locked" @click="repeatFormation">Repetir última formação</button>
      <p v-if="formationNotice" role="status" class="formation-notice">{{formationNotice}}</p>
      <p v-if="!formationOptions.length">Nenhum operador contratado. Recrute para iniciar a preparação.</p>
      <fieldset v-else :disabled="locked" class="formation-list">
       <legend>Selecionar operadores <span v-if="fitWeights.length">· Compatibilidade de atributos /100</span></legend>
       <label v-for="o in formationOptions" :key="o.id" class="member-check formation-operator" :class="{selected:members.includes(o.id),unavailable:!canSelectOperator(o)}">
-       <input type="checkbox" :checked="members.includes(o.id)" :disabled="!members.includes(o.id)&&(!canSelectOperator(o)||operatorCount>=maxFormationSize)" @change="toggleMember(o)">
+       <input type="checkbox" :checked="members.includes(o.id)" :disabled="!members.includes(o.id)&&(!canSelectOperator(o)||operatorCount>=seatPlan.limit)" @change="toggleMember(o)">
        <OperatorPortrait :name="o.name" :specialization="o.specialization" :gender="o.gender" :portrait-variant="o.portraitVariant" />
        <span class="formation-operator-info">
         <strong>{{o.name}}</strong>
@@ -557,13 +572,10 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
        <MetricBar v-if="fitWeights.length" class="formation-fit" label="Compatibilidade de atributos" :value="o.fit" :maximum="100" :display-value="o.fit+'/100'" hide-label />
       </label>
      </fieldset>
+     <ul v-if="specialtyForecast.length" class="formation-specialties" aria-label="Especialidades da equipe úteis nesta missão">
+      <li v-for="item in specialtyForecast" :key="item.stage+item.specialization"><strong>{{item.label}}</strong> · {{item.operator}} · +{{item.impact.toLocaleString('pt-BR',{maximumFractionDigits:1})}} de desempenho em “{{item.stage}}”</li>
+     </ul>
      <div v-if="members.length" class="planning-directives formation-leadership">
-      <label class="personnel-label">Líder
-       <select v-model="leader" :disabled="locked" @change="syncLeadership">
-        <option value="">Selecionar líder</option>
-        <option v-for="id in members" :key="id" :value="id">{{leadershipLabel(id)}}</option>
-       </select>
-      </label>
       <label class="personnel-label">Substituto
        <select v-model="deputy" :disabled="locked">
         <option value="">Sem substituto</option>
@@ -611,6 +623,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
      <p v-if="!objective||objective.kind!=='passengers'&&plannedReturn?.compatible" role="status">
       {{selectedVehicle?'Operadores':'Operadores a pé'}} {{operatorCount}} / {{operatorCapacity}}<strong v-if="transportFull"> · Reduza a equipe ou escolha um veículo com mais vagas</strong>
      </p>
+     <button v-if="seatsMissing" type="button" class="secondary action-block" :disabled="locked" @click="preparationStep='team'">Ajustar equipe</button>
      <p v-if="data.logistics&&!objective" role="status">
       Carga {{kitForecast.load}} / {{kitForecast.limit}}<strong v-if="overloaded"> · Acima do limite</strong>
      </p>
@@ -1175,8 +1188,8 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .report-detail-body :is(h4,p) { margin:.4rem 0; }
 .report-departure { margin-top:.8rem; }
 /* Mobile-friendly formation selection: single compact list, no nested cards. */
-.formation-summary{display:grid;gap:var(--space-2);padding:var(--space-3);margin:var(--space-2) 0}
-.formation-summary>small{color:var(--color-text-muted);font-size:var(--text-caption)}
+.formation-specialties{display:grid;gap:var(--space-1);margin:var(--space-2) 0;padding:0;list-style:none;font-size:var(--text-caption);line-height:1.4}
+.mission-planner .formation-gaps{margin:var(--space-2) 0;font-size:var(--text-caption);line-height:1.4;color:var(--command-warning)}
 .formation-notice{color:var(--command-warning)}
 .mission-planner .formation-list{min-width:0;margin:0;padding:0;border:0}
 .formation-list legend{padding:0;margin-bottom:var(--space-1);font-size:var(--text-caption);color:var(--command-info)}

@@ -2,6 +2,10 @@
 
 ## Não publicado — 2026-12-28
 
+- No celular, a preparação da missão ocupa a tela toda: avanço, navegação e saldo voltam ao sair ou agendar.
+- A equipe aparece em vagas com retratos, fixas no topo. As vagas seguem o maior transporte pronto, descontados os lugares reservados.
+- Tocar num retrato define o líder. A cada troca, a tela mostra os atributos que a missão pede, o mais fraco e as especialidades que faltam.
+- Quando a equipe não cabe no veículo escolhido, a etapa Kits leva de volta à formação. A etapa só recebe ✓ depois de revisada.
 - Ao fim de cada missão, uma tela mostra o resultado, o pagamento, a reputação antes e depois, o destaque da equipe, a experiência e os ferimentos.
 - Com vaga de operação livre, o avanço sugerido para na véspera do vencimento das ofertas comerciais e na chegada das novas. Períodos maiores continuam na Agenda.
 - Sem nada em andamento, o botão de avançar perde o destaque.
