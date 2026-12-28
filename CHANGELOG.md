@@ -1,5 +1,9 @@
 # Changelog
 
+## Não publicado — 2026-12-28
+
+- PMCs rivais podem assumir ofertas após 1 dia de exposição, em vez de 4. O ritmo de um contrato a cada 4 dias no Normal não muda.
+
 ## Não publicado — 2026-12-12
 
 - Compacta a renovação dos candidatos na faixa de vínculos e custo mensal.

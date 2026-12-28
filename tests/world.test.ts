@@ -195,3 +195,12 @@ it('revisa apenas ofertas abertas quando o cenário muda e evita acumular risco'
  expect(accepted.risk).toBe(50);
  expect(JSON.parse(accepted.intel_json).offerUpdate).toBe(undefined);
 });
+it('mundo: rivais assumem ofertas somente após 1 dia de exposição',async()=>{
+ const [contract]=await offers('rival-grace',0,digest);
+ const claim=async(offeredTurn:number)=>{
+  const operations=emptyOperations();operations.contracts=[{...contract,offered_turn:offeredTurn}];
+  return (await worldTurn(await seedWorld('rival-grace',0,digest),operations,4,'rival-grace',digest)).operations.contracts[0].status;
+ };
+ expect(await claim(4)).toBe('available');
+ expect(await claim(3)).toBe('rival_active');
+});

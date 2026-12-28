@@ -4,7 +4,7 @@
   "maxActiveEventsPerRegion": 2,
   "recoveryCadence": 4,
   "rivalCadence": 4,
-  "offerGraceTurns": 4,
+  "offerGraceTurns": 1,
   "rivalJobTurns": 4,
   "rivalFailureRewardIncrease": 0.20,
   "rivalReofferTurns": 28,
