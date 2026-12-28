@@ -1,7 +1,7 @@
 import logisticsRules from '../rules/logistics.json' with {type:'json'};
 import recoveryRules from '../rules/recovery.json' with {type:'json'};
 import operationsConfig from '../rules/operations.json' with {type:'json'};
-import {completeVehicleOrders,startVehicleMaintenance,vehicleMaintenanceCost,vehicleType,type Vehicle} from './garage.ts';
+import {completeVehicleOrders,startVehicleMaintenance,vehicleMaintenanceCost,vehicleMaintenanceTurns,vehicleMaintenanceStep,vehicleType,type Vehicle} from './garage.ts';
 import {employment,injurySeverity,fatigueAfterRest,restTurns,type Personnel} from './personnel.ts';
 import {rules} from '../rules/index.ts';
 const recovery=recoveryRules.active;
@@ -135,17 +135,16 @@ export function automaticLogisticsServices(l:Logistics,turn:number,cash:number){
   .sort((a,b)=>a.condition-b.condition||a.id.localeCompare(b.id,'en'));
  for(const vehicle of vehicles){
   if(garageSlots<=0)break;
-  const cost=vehicleMaintenanceCost(vehicle);
-  if(Math.ceil(cost*Math.min(vehicleType(vehicle.catalog_id)!.maintenanceTurns,facilitySpeed(l,'garage'))/vehicleType(vehicle.catalog_id)!.maintenanceTurns)>cash)continue;
-  startVehicleMaintenance(vehicle,turn);
-  vehicle.due_turn=turn+Math.ceil(vehicleType(vehicle.catalog_id)!.maintenanceTurns/facilitySpeed(l,'garage'));
+  const speed=facilitySpeed(l,'garage');
+  if(vehicleMaintenanceStep(vehicle,speed).charge>cash)continue;
+  startVehicleMaintenance(vehicle,turn,speed);
   garageSlots--;
 
   events.push({type:'vehicle_service_started',title:'Manutenção automática iniciada',description:vehicleType(vehicle.catalog_id)!.name,important:false});
  }
  return {cash,ledger,events};
 }
-type ServiceState={remaining:number;budget:number;prepaid:boolean;mode?:'kit-points'};
+type ServiceState={remaining:number;budget:number;prepaid:boolean;mode?:'kit-points'|'vehicle-points'};
 function serviceState(item:any,turn:number,quote:number):ServiceState{
  // Existing maintenance was paid in advance. Preserve its unused credit.
  return item.service_json?JSON.parse(item.service_json):{remaining:Math.max(1,item.due_turn-turn+1),budget:quote,prepaid:true};
@@ -185,8 +184,25 @@ export function logisticsServiceTurn(l:Logistics,turn:number,cash:number){
    }
    continue;
   }
-  // Grandfather in-flight fixed-duration jobs (including prepaid credits)
-  // and preserve the existing vehicle service algorithm until phase 4.
+  if(vehicle&&state.mode==='vehicle-points'){
+   const step=vehicleMaintenanceStep(item,speed,state.budget);
+   if(cash<step.charge||l.headquarters.arrears_cents>0){
+    item.due_turn=turn+vehicleMaintenanceTurns(item,speed);
+    continue;
+   }
+   if(step.charge){cash-=step.charge;ledger.push({sourceId:'service:'+turn+':'+item.id,entryType:'vehicle_maintenance',turn,amountCents:-step.charge});}
+   item.condition=step.condition;
+   if(step.days===0){
+    item.status='available';item.due_turn=null;item.service_json=null;
+    events.push({type:'vehicle_maintenance_completed',title:'Manutenção concluída',description:vehicleType(item.catalog_id)!.name,important:false});
+   }else{
+    item.due_turn=turn+step.days;
+    state.remaining=vehicleMaintenanceTurns(item);state.budget-=step.charge;
+    item.service_json=JSON.stringify(state);
+   }
+   continue;
+  }
+  // Grandfather in-flight fixed-duration jobs (including prepaid credits).
   const work=Math.min(state.remaining,speed),charge=Math.min(state.budget,Math.ceil(state.budget*work/state.remaining));
   if(!state.prepaid&&(cash<charge||l.headquarters.arrears_cents>0)){
    item.due_turn=turn+Math.ceil(state.remaining/speed);

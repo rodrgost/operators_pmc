@@ -111,7 +111,7 @@ const spendable=computed(()=>props.cashCents-props.orders.reduce((total,order)=>
      <div><dt>Operadores</dt><dd>Até {{model.operatorCapacity}}</dd></div>
      <div><dt>Capacidade de carga</dt><dd>{{transportLoadCapacity(model.id)}}</dd></div>
      <div><dt>Entrega</dt><dd>{{formatCampaignDuration(model.deliveryTurns)}}</dd></div>
-     <div><dt>Manutenção</dt><dd>{{formatCampaignDuration(model.maintenanceTurns)}}</dd></div>
+     <div><dt>Reparo base</dt><dd>{{model.repairConditionPerDay}} pts/dia</dd></div>
     </template>
     <template #details>
      <p>{{model.description}}</p>

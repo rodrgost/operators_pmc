@@ -264,18 +264,18 @@ it('o avanço inicia serviços automáticos com caixa e vagas e contabiliza cada
   expect((await s.call(path+'/advance',command)).data).toEqual(advanceResult.data);
   expect(await view()).toMatchObject({
    inventory:[{status:'maintenance',task:'refurbish',dueTurn:9}],
-   garage:{fleet:[{status:'maintenance',dueTurn:10},{status:'available'}]},
+   garage:{fleet:[{status:'maintenance',dueTurn:8},{status:'available'}]},
    pendingOrders:[],
   });
   expect((await action('/garage/vehicle-car-b/maintenance','garage-full')).data.code).toBe('GARAGE_SERVICE_CAPACITY');
   const summary=(await s.call(path+'/advances/start-services/summary')).data;
   expect(summary).toMatchObject({expensesCents:0,financial:[]});
-  await advance(4,'next-in-line');
+  await advance(2,'next-in-line');
   expect(await view()).toMatchObject({
-   inventory:[{status:'available',condition:100,supplies:100}],
-   garage:{fleet:[{status:'available',condition:100},{status:'maintenance',dueTurn:14}]},
+   inventory:[{status:'maintenance',condition:82,supplies:100}],
+   garage:{fleet:[{status:'available',condition:100},{status:'maintenance',dueTurn:9}]},
   });
-  await advance(4,'finished');
+  await advance(1,'finished');
   expect((await view()).garage.fleet[1]).toMatchObject({status:'available',condition:100});
   expect((await s.call(path)).data.cashCents).toBe(12000);
  }finally{s.db.close();}

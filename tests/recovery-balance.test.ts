@@ -4,7 +4,7 @@ import {restFatiguePerTurn,recoveryHealthPerTurn,restTurns,emptyPersonnel} from 
 import {seedLogistics,facilityRestRate,facilityHealingRate,facilitySpeed,config,equipmentServiceTurns,equipmentServiceSlots,startEquipmentService,facilityTurn,automaticOperatorTreatment} from '../packages/engine/logistics.ts';
 import {vehicleCatalog,startVehicleMaintenance} from '../packages/engine/garage.ts';
 
-describe('balanceamento de recuperação (fase 3)',()=>{
+describe('balanceamento de recuperação (fase 4)',()=>{
  it('ativa a fadiga aprovada e preserva as taxas de cura e a escala das instalações',()=>{
   const l=seedLogistics(0);
   expect(restFatiguePerTurn).toBe(12);
@@ -28,14 +28,15 @@ describe('balanceamento de recuperação (fase 3)',()=>{
   expect(kit.due_turn).toBe(11);
   expect(JSON.parse(kit.service_json!)).toMatchObject({remaining:1,prepaid:false,mode:'kit-points'});
  });
- it('mantém os prazos por categoria de veículo, inclusive na criação do serviço',()=>{
+ it('ativa as taxas proporcionais por categoria de veículo',()=>{
   for(const vehicle of vehicleCatalog){
-   const days={car:4,helicopter:6,airplane:8}[vehicle.type];
-   expect(vehicle.maintenanceTurns).toBe(days);
+   const rate={car:15,helicopter:10,airplane:8}[vehicle.type];
+   const days=Math.ceil(10/rate);
+   expect(vehicle.repairConditionPerDay).toBe(rate);
    const item={id:vehicle.id,catalog_id:vehicle.id,condition:90,status:'available' as const,due_turn:null,mission_id:null,service_json:null};
    startVehicleMaintenance(item,10);
    expect(item.due_turn).toBe(10+days);
-   expect(JSON.parse(item.service_json!)).toMatchObject({remaining:days,prepaid:false});
+   expect(JSON.parse(item.service_json!)).toMatchObject({remaining:days,prepaid:false,mode:'vehicle-points'});
   }
  });
  it('recupera fadiga e saúde simultaneamente na enfermaria',()=>{

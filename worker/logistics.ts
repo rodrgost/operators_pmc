@@ -79,7 +79,8 @@ export async function logisticsAction(db:Database,id:string,owner:string,kind:st
   assert(vehicle&&vehicle.status==='available'&&!vehicle.mission_id,'VEHICLE_UNAVAILABLE','Veículo indisponível para manutenção.');
   assert(replayingOrder||occupiedGarageSlots(l)<moduleCapacity(l,'garage'),'GARAGE_SERVICE_CAPACITY','Todas as vagas de conserto da Garagem estão ocupadas.');
   cost=0;entryType='vehicle_maintenance';
-  startVehicleMaintenance(vehicle,g.state.turn);vehicle.due_turn=g.state.turn+Math.ceil(vehicleType(vehicle.catalog_id)!.maintenanceTurns/facilitySpeed(l,'garage'));
+  assert(vehicle.condition<100,'SERVICE_UNNECESSARY','O veículo já está em condição plena.');
+  startVehicleMaintenance(vehicle,g.state.turn,facilitySpeed(l,'garage'));
  }
  else if(kind==='upgrade'){const m=l.modules.find(m=>m.type===target),rule=config.modules.find(m=>m.id===target);assert(m&&rule,'MODULE_NOT_FOUND','Módulo não encontrado.');assert(!m.target_level&&m.level<5,'UPGRADE_UNAVAILABLE','Melhoria em andamento ou nível máximo atingido.');cost=rule.upgradeBaseCents*moduleUpgradeScale(m.type,m.level);entryType='headquarters_upgrade';m.target_level=m.level+1;m.due_turn=g.state.turn+rule.upgradeTurns*moduleUpgradeScale(m.type,m.level);}
  else {assert(isEquipmentService(kind),'UNKNOWN_ACTION','Serviço não encontrado.');const k=l.equipment.find(k=>k.id===target);assert(k&&k.status==='available'&&k.condition>0&&itemType(k).category!=='logistics','KIT_UNAVAILABLE','Kit não está disponível para serviço.');
