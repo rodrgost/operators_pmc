@@ -2,6 +2,8 @@
 
 ## Não publicado — 2026-12-28
 
+- O mapa identifica países em conflito e países com tensão alta no boletim público. O resumo do país repete o aviso.
+- O Comando abre com até três manchetes do último avanço: conflitos que começaram ou terminaram, mudança de controle político, tratamentos concluídos e contratos assumidos por rivais.
 - A decisão durante a missão mostra o motivo concreto, os operadores envolvidos, o andamento e o que cada resposta põe em jogo: risco, pagamento, adiantamento e reputação.
 - O card do contrato mostra a faixa de risco, a duração sem atrasos e se a equipe disponível está preparada, no limite ou abaixo da dificuldade estimada.
 - A lista separa "Posso fazer agora" de "O que falta para fazer". Falta de operadores disponíveis passa a contar como impedimento.

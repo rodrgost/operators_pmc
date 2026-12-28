@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import {mapCountries,politicalMap,mapBoundsToPixels,mapPointToPixels} from '../utils/operationsMap'
 import type {CommandMapCounts} from '../utils/commandMapSummary'
+import {situationLabel,type CountrySituation} from '../utils/countrySituation'
 
-const props=defineProps<{countries:{id:string;name:string}[];selectedCountryId?:string;disabled?:boolean;counts?:Record<string,CommandMapCounts>;expanded?:boolean}>()
+const props=defineProps<{countries:{id:string;name:string}[];selectedCountryId?:string;disabled?:boolean;counts?:Record<string,CommandMapCounts>;situations?:Record<string,CountrySituation|undefined>;expanded?:boolean}>()
 const emit=defineEmits<{select:[countryId:string];'update:expanded':[expanded:boolean]}>()
 const titleId=useId(),helpId=useId()
 const viewport=ref<HTMLElement|null>(null),expandButton=ref<HTMLButtonElement|null>(null)
@@ -21,6 +22,15 @@ function accessibleClick(event:MouseEvent,id:string){if(event.detail===0)selectC
 function countLabel(id:string){
  const counts=props.counts?.[id]
  return counts?`${counts.available} contratos disponíveis, ${counts.operations} operações, ${counts.preparations} preparações`:''
+}
+function hasCounters(id:string){const counts=props.counts?.[id];return !!counts&&!!(counts.available||counts.operations)}
+const situationWidth:Record<CountrySituation,number>={conflict:64,tension:82}
+/** The label goes under the counters; near the west coast it opens to the right to stay on the map. */
+function situationTag(id:string,anchorX:number){
+ const situation=props.situations?.[id]
+ if(!situation)return
+ const width=situationWidth[situation]
+ return {situation,label:situationLabel[situation],width,x:anchorX<politicalMap.width*.15?-20:-width/2,y:hasCounters(id)?14:-10}
 }
 function setExpanded(expanded:boolean){
  camera.cancel();emit('update:expanded',expanded)
@@ -48,7 +58,7 @@ function keyboard(event:KeyboardEvent){
     <img :src="politicalMap.src" :width="politicalMap.width" :height="politicalMap.height" alt="Mapa político de Asterra" draggable="false">
     <svg class="map-interaction" :viewBox="viewBox" role="group" aria-label="Países jogáveis">
      <g v-for="country in mappedCountries" :key="country.id" class="map-country" role="button" :tabindex="disabled?-1:0"
-      :aria-label="[country.name,countLabel(country.id)].filter(Boolean).join(' · ')" :aria-pressed="selectedCountryId===country.id" :aria-disabled="disabled||undefined"
+      :aria-label="[country.name,situations?.[country.id]&&situationLabel[situations[country.id]!],countLabel(country.id)].filter(Boolean).join(' · ')" :aria-pressed="selectedCountryId===country.id" :aria-disabled="disabled||undefined"
       @click="accessibleClick($event,country.id)" @keydown.enter.stop.prevent="selectCountry(country.id)"
       @keydown.space.stop.prevent @keyup.space.stop.prevent="selectCountry(country.id)">
       <rect v-for="(area,index) in country.areas" :key="index" v-bind="area" class="country-hit-area" aria-hidden="true" />
@@ -61,6 +71,10 @@ function keyboard(event:KeyboardEvent){
         <circle r="10" class="operation-count" /><text y="1">{{counts[country.id].operations}}</text>
        </g>
       </g>
+      <g v-for="tag in [situationTag(country.id,country.anchor.x)].filter(tag=>!!tag)" :key="tag.situation" class="country-situation" :class="'country-situation--'+tag.situation"
+       :transform="`translate(${country.anchor.x} ${country.anchor.y}) scale(${1/camera.camera.value.scale})`" aria-hidden="true">
+       <rect :x="tag.x" :y="tag.y" :width="tag.width" height="20" rx="3" /><text :x="tag.x+tag.width/2" :y="tag.y+11">{{tag.label}}</text>
+      </g>
      </g>
     </svg>
    </div>
@@ -71,7 +85,7 @@ function keyboard(event:KeyboardEvent){
     <button type="button" class="map-float" aria-label="Afastar mapa" :disabled="disabled||camera.zoom.value<=1.001" @click="camera.zoomBy(1/1.4)">−</button>
    </div>
   </div>
-  <p :id="helpId" class="sr-only">Toque em um país para consultar o resumo. Arraste para mover e use pinça para aproximar. Contadores amarelos: contratos disponíveis; verdes: operações em curso. Teclado: Enter para selecionar, mais e menos para zoom, setas para mover, Home para visão global e Escape para reduzir.</p>
+  <p :id="helpId" class="sr-only">Toque em um país para consultar o resumo. Arraste para mover e use pinça para aproximar. Contadores amarelos: contratos disponíveis; verdes: operações em curso. Etiquetas indicam países em conflito ou com tensão alta. Teclado: Enter para selecionar, mais e menos para zoom, setas para mover, Home para visão global e Escape para reduzir.</p>
   <span class="sr-only" role="status">{{selectedCountryId?countries.find(country=>country.id===selectedCountryId)?.name:'Visão global'}}</span>
  </figure>
 </template>
@@ -92,6 +106,10 @@ function keyboard(event:KeyboardEvent){
 .contract-count{fill:#0a2531;stroke:#e0bd78;stroke-width:1.5}
 .operation-count{fill:#0a2531;stroke:#63cab4;stroke-width:1.5}
 .country-marker text{font-size:12px;font-weight:700;text-anchor:middle;dominant-baseline:central;fill:#fff9ed}
+.country-situation{pointer-events:none}
+.country-situation rect{fill:#0a2531;stroke:#e0bd78;stroke-width:1.5}
+.country-situation--conflict rect{fill:#8f2a22;stroke:#ffb4a8}
+.country-situation text{font-size:12px;font-weight:700;text-anchor:middle;dominant-baseline:central;fill:#fff9ed}
 .map-float{display:inline-flex;align-items:center;justify-content:center;min-width:48px;min-height:48px;margin:0;padding:8px;border:0;border-radius:0;background:#061f2ce0;color:#f3f3f3;font:inherit;cursor:pointer}
 .map-expand{position:absolute;right:8px;top:8px}
 .map-expand .game-icon{width:18px;height:18px}

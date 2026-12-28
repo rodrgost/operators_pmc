@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type {CommandMapCounts} from '../utils/commandMapSummary'
-const props=defineProps<{name:string;counts:CommandMapCounts;disabled?:boolean}>()
+import {situationAdvice,type CountrySituation} from '../utils/countrySituation'
+const props=defineProps<{name:string;counts:CommandMapCounts;situation?:CountrySituation;disabled?:boolean}>()
 const emit=defineEmits<{close:[];contracts:[];dossier:[]}>()
 let pointer:number|null=null,startX=0,startY=0
 function down(event:PointerEvent){
@@ -19,6 +20,7 @@ function up(event:PointerEvent){
   <div class="country-context-heading" @pointerdown="down" @pointerup="up" @pointercancel="pointer=null" @lostpointercapture="pointer=null">
    <h2>{{name}}</h2><button type="button" class="country-context-close" aria-label="Fechar resumo do país" :disabled="disabled" @click="emit('close')">×</button>
   </div>
+  <p v-if="situation" class="country-context-situation" :class="'country-context-situation--'+situation">{{situationAdvice[situation]}}</p>
   <p>{{counts.available}} {{counts.available===1?'contrato disponível':'contratos disponíveis'}} · {{counts.operations}} {{counts.operations===1?'operação em curso':'operações em curso'}}<template v-if="counts.preparations"> · {{counts.preparations}} em preparação</template></p>
   <div class="country-context-actions"><button type="button" :disabled="disabled" @click="emit('contracts')">Ver contratos</button><button type="button" :disabled="disabled" @click="emit('dossier')">Consultar país</button></div>
  </section>
@@ -30,6 +32,8 @@ function up(event:PointerEvent){
 .country-context button{min-height:var(--control-touch-size);padding:var(--space-2) 0;border:0;background:transparent;color:var(--command-accent);font:inherit;cursor:pointer}
 .country-context .country-context-close{min-width:var(--control-touch-size);flex-shrink:0;font-size:1.5rem;color:inherit;margin-right:0}
 .country-context p{margin:0;font-size:var(--text-body);line-height:1.5;color:var(--color-text-muted)}
+.country-context p.country-context-situation{color:var(--command-warning)}
+.country-context p.country-context-situation--conflict{color:var(--command-danger)}
 .country-context-actions{display:flex;gap:var(--space-6);flex-wrap:wrap;font-size:var(--text-body)}
 .country-context-actions button:first-child{font-weight:700}
 .country-context button:disabled{opacity:.5;cursor:default}
