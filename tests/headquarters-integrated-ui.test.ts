@@ -78,6 +78,7 @@ async function fixture(){
   function require(path:string){
    if(path==='vue')return vue
    if(path.endsWith('.vue'))return {default:component(basename(path,'.vue'))}
+   if(path.endsWith('campaignTime'))return {formatCampaignDuration,formatCampaignTurn}
    if(path.endsWith('headquartersPresentation'))return presentation
    if(path.endsWith('gameLabels'))return gameLabels
    if(path.endsWith('gameStatus'))return status
@@ -97,12 +98,33 @@ async function fixture(){
  app.component('ActionFeedback',{render:()=>null})
  app.component('FocusDialog',vue.defineComponent({props:{title:String},setup(props,{slots}){return ()=>vue.h('div',{role:'dialog'},[props.title,slots.default?.(),slots.footer?.()])}}))
  app.component('KitCatalogEffects',{render:()=>null})
- for(const name of ['FacilityCard','FacilityHeader','FacilityUpgradeDrawer','UpgradeComparison','CapacityBar','ResourceArtwork','ResourceCard','ResourceViewTabs','ConditionIndicator','GaragePanel','GarageVehicleHeader','StateBadge','GameIcon','GameLabel','PendingOrderNotice'])app.component(name,component(name))
+ for(const name of ['FacilityCard','FacilityHeader','FacilityUpgradeDrawer','UpgradeComparison','CapacityBar','ResourceArtwork','ResourceCard','ResourceViewTabs','ConditionIndicator','GaragePanel','GarageVehicleHeader','RecoveryServiceEstimate','StateBadge','GameIcon','GameLabel','PendingOrderNotice'])app.component(name,component(name))
  app.mount(root)
  await settle()
  return {root,section,game,session,requestPaths,close(){app.unmount();session.db.close()}}
 }
 describe('Revisão integrada: Vue e API real',()=>{
+ it('exibe previsão proporcional dos kits e veículos adquiridos usando a API real',async()=>{
+  const f=await fixture()
+  try{
+   const path='/games/'+f.game.value.id
+   const order=async(route:string,requestId:string,body:any={})=>f.session.call(path+route,{requestId,expectedVersion:(await f.session.call(path)).data.stateVersion,...body})
+   await order('/equipment/purchases','recovery-kit',{catalogId:'combat-1'})
+   await order('/garage/purchases','recovery-car',{catalogId:'car-1'})
+   await order('/advance','deliver',{turns:4,stopOnImportant:false})
+   f.session.db.prepare('UPDATE online_equipment SET condition=40,supplies=20').run()
+   f.session.db.prepare('UPDATE online_vehicles SET condition=70').run()
+   f.game.value=(await f.session.call(path)).data
+   f.section.value='inventory';await settle()
+   expect(text(f.root)).toContain('Prazo após iniciar')
+   expect(text(f.root)).toContain('Próximo dia de serviço')
+   expect(text(f.root)).toContain('reparo e reposição')
+   expect(text(f.root)).toContain('4 dias')
+   f.section.value='garage';await settle()
+   expect(text(f.root)).toContain('Reparo na garagem')
+   expect(text(f.root)).toContain('2 dias')
+  }finally{f.close()}
+ })
  it('percorre as seis instalações, instala inteligência por ordem agendada e cancela sem débito',async()=>{
   const f=await fixture()
   try{

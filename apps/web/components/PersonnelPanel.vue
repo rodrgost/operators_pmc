@@ -71,8 +71,9 @@ function currentOperatorActivity(operator:any){
 }
 function recoveryDuration(operator:any){
  const minimum=operator.injurySeverity==='serious'?data.value.facilityRules?.seriousRecoveryTurns??0:0
- return Math.max(operator.recoveryTurns,minimum)
+ return operator.recoveryEstimate?.treatmentDays??Math.max(operator.recoveryTurns,minimum)
 }
+const points=(value:number)=>new Intl.NumberFormat('pt-BR',{maximumFractionDigits:1}).format(value)
 const rosterActions=computed(()=>new Map<string,RosterAction|null>(data.value.operators.map((operator:any)=>[
  operator.id,rosterRecommendation(operator,scheduled(operator.id).length>0),
 ])))
@@ -265,9 +266,14 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
       </div>
       <p v-else-if="o.reservation&&o.reservation.kind!=='mission'" class="reservation-detail">Reservado até {{dateAt(o.reservation.end_turn,true)}}</p>
       <dl class="dossier-fields" aria-label="Condição atual">
-       <div><dt>Saúde</dt><dd>{{o.health}}/100<span v-if="o.injurySeverity"> · {{o.injurySeverity==='serious'?'Ferimento grave':'Ferimento leve'}}</span></dd></div>
-       <div><dt>Fadiga</dt><dd>{{o.fatigue}}/100</dd></div>
+       <div><dt>Saúde</dt><dd>{{points(o.health)}}/100<span v-if="o.injurySeverity"> · {{o.injurySeverity==='serious'?'Ferimento grave':'Ferimento leve'}}</span></dd></div>
+       <div><dt>Fadiga</dt><dd>{{points(o.fatigue)}}/100</dd></div>
       </dl>
+      <p v-if="o.recoveryEstimate&&o.employment&&!o.currentMission&&!o.pendingMission&&(o.reservation?.kind==='recovery'||(!o.reservation&&o.health<100))" class="reservation-detail">
+       {{o.reservation?.kind==='recovery'?'Tratamento restante':'Tratamento se iniciado agora'}}: {{formatCampaignDuration(o.recoveryEstimate.treatmentDays)}} · fadiga na alta {{points(o.recoveryEstimate.fatigueAfterTreatment)}}/100<template v-if="o.recoveryEstimate.restAfterTreatmentDays"> · +{{formatCampaignDuration(o.recoveryEstimate.restAfterTreatmentDays)}} de descanso para zerar fadiga</template>
+      </p>
+      <p v-else-if="o.employment&&o.fatigue>0&&!o.currentMission&&!o.pendingMission&&(!o.reservation||o.reservation.kind==='rest')" class="reservation-detail">Descanso até zerar fadiga: {{formatCampaignDuration(o.restTurns)}}</p>
+      <p v-if="o.recoveryEstimate&&o.employment&&!o.missionAvailable&&!o.currentMission&&!o.pendingMission&&(!o.reservation||['rest','recovery'].includes(o.reservation.kind))&&o.recoveryEstimate.readyInDays>0" class="reservation-detail">Apto após {{formatCampaignDuration(o.recoveryEstimate.readyInDays)}} de recuperação efetiva.</p>
       <p v-if="o.arrearsCents" class="dossier-arrears">Salário em atraso · {{money(o.arrearsCents)}}</p>
       <PersonnelDossierProfile :labels="labels" :attributes="o.attributes" :traits="traitNames(o.traits)" :specialization="o.specialization" />
       <dl v-if="o.employment" class="dossier-fields dossier-salary">
@@ -345,9 +351,10 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
      <p v-else-if="data.employed>=data.capacity">Limite de vínculos atingido.</p>
     </template>
     <template v-else-if="operatorView==='rest'||operatorView==='recovery'">
-     <p v-if="operatorView==='rest'">Fadiga {{selected.fatigue}}/100 · duração {{formatCampaignDuration(selected.restTurns)}} · sem custo.</p>
-     <p v-else>Saúde {{selected.health}}/100 · duração {{formatCampaignDuration(recoveryDuration(selected))}} · {{data.facilityRules?.treatmentCostCents?money(data.facilityRules.treatmentCostCents):'sem custo'}}.</p>
-     <p v-if="operatorView==='recovery'&&selected.injurySeverity==='serious'&&data.facilityRules">Tratamento mínimo de {{formatCampaignDuration(data.facilityRules.seriousRecoveryTurns)}}.</p>
+     <p v-if="operatorView==='rest'">Fadiga {{points(selected.fatigue)}}/100 · -{{points(data.restFatiguePerTurn)}} pts/dia · duração {{formatCampaignDuration(selected.restTurns)}} · sem custo.</p>
+     <p v-else>Saúde {{points(selected.health)}}/100 · +{{points(selected.recoveryEstimate?.healingRate??data.recoveryHealthPerTurn)}} pts/dia · duração {{formatCampaignDuration(recoveryDuration(selected))}} · {{data.facilityRules?.treatmentCostCents?money(data.facilityRules.treatmentCostCents):'sem custo'}}.</p>
+     <p v-if="operatorView==='recovery'&&selected.recoveryEstimate">Durante o tratamento: −{{points(data.restFatiguePerTurn)}} pts de fadiga/dia. Fadiga estimada na alta: {{points(selected.recoveryEstimate.fatigueAfterTreatment)}}/100.<template v-if="selected.recoveryEstimate.restAfterTreatmentDays"> Descanso adicional estimado: {{formatCampaignDuration(selected.recoveryEstimate.restAfterTreatmentDays)}}.</template></p>
+     <p v-if="operatorView==='recovery'&&selected.injurySeverity==='serious'&&data.facilityRules">Tratamento mínimo de {{formatCampaignDuration(selected.recoveryEstimate?.minimumDays??data.facilityRules.seriousRecoveryTurns)}}.</p>
      <p v-if="selected.reservation||scheduled(selected.id).length">Há uma atividade, missão ou ordem em aberto para este operador.</p>
      <p v-else>Conclusão estimada em {{dateAt(data.currentTurn+(operatorView==='rest'?selected.restTurns:recoveryDuration(selected)))}}.</p>
     </template>

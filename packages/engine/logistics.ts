@@ -1,7 +1,7 @@
 import logisticsRules from '../rules/logistics.json' with {type:'json'};
 import recoveryRules from '../rules/recovery.json' with {type:'json'};
 import operationsConfig from '../rules/operations.json' with {type:'json'};
-import {completeVehicleOrders,startVehicleMaintenance,vehicleMaintenanceCost,vehicleMaintenanceTurns,vehicleMaintenanceStep,vehicleType,type Vehicle} from './garage.ts';
+import {completeVehicleOrders,startVehicleMaintenance,vehicleMaintenanceCost,vehicleMaintenanceTurns,vehicleMaintenanceStep,vehicleType,vehicleMinimumCondition,type Vehicle} from './garage.ts';
 import {employment,injurySeverity,fatigueAfterRest,restTurns,type Personnel} from './personnel.ts';
 import {rules} from '../rules/index.ts';
 const recovery=recoveryRules.active;
@@ -68,7 +68,7 @@ export function retireLogisticsKits(l:Logistics,turn:number){
 type EquipmentService='maintenance'|'resupply'|'refurbish';
 // Both channels run independently in parallel. Multipliers produce integral
 // rates at all five depot levels; round to avoid floating-point artifacts.
-function kitServiceRates(speed:number){
+export function kitServiceRates(speed:number){
  return {condition:Math.round(recovery.kitRepairConditionPerDay*speed),supplies:Math.round(recovery.kitResupplySuppliesPerDay*speed)};
 }
 export function equipmentServiceTurns(kit:any,task:EquipmentService,speed=1){
@@ -148,6 +148,45 @@ type ServiceState={remaining:number;budget:number;prepaid:boolean;mode?:'kit-poi
 function serviceState(item:any,turn:number,quote:number):ServiceState{
  // Existing maintenance was paid in advance. Preserve its unused credit.
  return item.service_json?JSON.parse(item.service_json):{remaining:Math.max(1,item.due_turn-turn+1),budget:quote,prepaid:true};
+}
+// Read-only work estimate; it does not reserve cash or predict queue delays.
+export function logisticsServiceEstimate(l:Logistics,item:any,vehicle:boolean,turn:number,cash:number){
+ if(item.mission_id||!['available','maintenance'].includes(item.status)||(!vehicle&&(item.condition<=0||itemType(item).category==='logistics')))return null;
+ const speed=facilitySpeed(l,vehicle?'garage':'depot');
+ const active=item.status==='maintenance';
+ const task=vehicle?'vehicle_maintenance':active?item.task:item.condition<100&&item.supplies<100?'refurbish':item.condition<100?'maintenance':'resupply';
+ const quote=vehicle?vehicleMaintenanceCost(item):serviceCost(item,task);
+ if(!active&&!quote)return null;
+ const state=active?serviceState(item,turn+1,quote):null;
+ let days:number,charge:number;
+ if(active&&!state?.mode){
+  days=Math.ceil(state!.remaining/speed);
+  charge=state!.prepaid?0:Math.min(state!.budget,Math.ceil(state!.budget*Math.min(state!.remaining,speed)/state!.remaining));
+ }else if(vehicle){
+  days=vehicleMaintenanceTurns(item,speed);
+  charge=vehicleMaintenanceStep(item,speed,state?.budget??quote).charge;
+ }else{
+  days=equipmentServiceTurns(item,task,speed);
+  charge=equipmentServiceStep(item,task,speed).charge;
+ }
+ // Find the first working day on which the resource reaches its mission threshold.
+ // A legacy service may restore points at a different rate; keep its algorithm.
+ const fit=(condition:number,supplies:number)=>condition>=(vehicle?vehicleMinimumCondition:config.minimumCondition)&&(vehicle||supplies>=config.minimumSupplies);
+ let condition=item.condition,supplies=item.supplies,remaining=state?.remaining??0;
+ let readyInDays:number|null=fit(condition,supplies)?0:null;
+ for(let day=1;readyInDays===null&&day<=days;day++){
+  if(active&&!state?.mode){
+   const work=Math.min(remaining,speed);
+   if(vehicle||task!=='resupply')condition=Math.min(100,condition+Math.ceil((100-condition)*work/remaining));
+   if(!vehicle&&task!=='maintenance')supplies=Math.min(100,supplies+Math.ceil((100-supplies)*work/remaining));
+   remaining=Math.max(0,Math.round((remaining-work)*1000)/1000);
+  }else if(vehicle)condition=vehicleMaintenanceStep({...item,condition},speed,0).condition;
+  else{const step=equipmentServiceStep({...item,condition,supplies},task,speed);condition=step.condition;supplies=step.supplies;}
+  if(fit(condition,supplies))readyInDays=day;
+ }
+ const remainingCostCents=state?.prepaid?0:state?.budget??quote;
+ return {task,days,projectedDueTurn:active?turn+days:null,readyInDays,remainingCostCents,nextDayCostCents:charge,prepaid:!!state?.prepaid,legacy:active&&!state?.mode,
+  blocked:state?.prepaid?null:l.headquarters.arrears_cents>0?'arrears':cash<charge?'cash':null};
 }
 export function interruptService(item:any,turn:number,quote:number){
  const refund=item.status==='maintenance'?serviceState(item,turn+1,quote):null;

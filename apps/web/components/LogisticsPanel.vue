@@ -28,6 +28,8 @@ interface Facility {
  level:number
  speedPercent:number|null
  speedRateBase:number|null
+ recoveryRates?:{label:string;rate:number}[]
+ nextRecoveryRates?:{label:string;rate:number}[]
  nextSpeedPercent:number|null
  capacity:number
  monthlyCostCents:number
@@ -39,6 +41,7 @@ interface Facility {
  upgradeTurns:number|null
 }
 const speedLabels:Partial<Record<FacilityType,string>>={administration:'Descanso',infirmary:'Recuperação',depot:'Preparação de kits',garage:'Conserto de veículos'}
+function rateValue(rate:number){return new Intl.NumberFormat('pt-BR',{maximumFractionDigits:1}).format(rate)+' pts/dia'}
 function speedValue(facility:Facility,percent:number){
  const rate=(facility.speedRateBase??0)*(1+percent/100)
  const value=new Intl.NumberFormat('pt-BR',{maximumFractionDigits:2}).format(rate)
@@ -81,7 +84,8 @@ function facilityFacts(facility:Facility){
  const facts:{label:string;value:string}[]=[]
  if(facility.type==='administration')facts.push({label:'Manutenção mensal',value:money(facility.monthlyCostCents)})
  if(facility.type==='garage')facts.push({label:'Veículos na frota',value:String(data.value.garage.fleet.length)})
- if(facility.speedPercent!==null)facts.push({label:speedLabels[facility.type]??'Velocidade',value:speedValue(facility,facility.speedPercent)})
+ if(facility.recoveryRates?.length)facts.push(...facility.recoveryRates.map(metric=>({label:metric.label,value:rateValue(metric.rate)})))
+ else if(facility.speedPercent!==null)facts.push({label:speedLabels[facility.type]??'Velocidade',value:speedValue(facility,facility.speedPercent)})
  return facts
 }
 function facilityStatus(facility:Facility){
@@ -99,10 +103,17 @@ function upgradeMetrics(facility:Facility):UpgradeMetric[]{
  if(facility.nextCapacity!==null)metrics.push({label:facilities[facility.type].capacityLabel,
   current:facility.capacity,next:facility.nextCapacity,currentValue:facility.capacity,nextValue:facility.nextCapacity})
  if(facility.nextSpeedPercent!==null&&facility.speedPercent!==null){
+  if(facility.recoveryRates?.length&&facility.nextRecoveryRates?.length){
+   for(const metric of facility.recoveryRates){
+    const next=facility.nextRecoveryRates.find(item=>item.label===metric.label);
+    if(next)metrics.push({label:metric.label,current:rateValue(metric.rate),next:rateValue(next.rate),currentValue:metric.rate,nextValue:next.rate});
+   }
+  }else{
   const base=facility.speedRateBase??0
   metrics.push({label:speedLabels[facility.type]??'Velocidade',
    current:speedValue(facility,facility.speedPercent),next:speedValue(facility,facility.nextSpeedPercent),
    currentValue:base*(1+facility.speedPercent/100),nextValue:base*(1+facility.nextSpeedPercent/100)})
+  }
  }
  if(facility.type==='depot'&&data.value.nextPreparationCapacity!==null)metrics.push({
   label:'Vagas de serviço',current:data.value.preparationCapacity,next:data.value.nextPreparationCapacity,
@@ -290,7 +301,8 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode,()=>props.section],async ([
      <CapacityBar v-for="metric in detailMetrics(facilityDetail)" :key="metric.label" v-bind="metric" />
     </div>
     <dl v-if="facilityDetail.speedPercent!==null||facilityDetail.type!=='garage'" class="facility-facts">
-     <div v-if="facilityDetail.speedPercent!==null"><dt>{{speedLabels[facilityDetail.type]}}</dt><dd>{{speedValue(facilityDetail,facilityDetail.speedPercent)}}</dd></div>
+     <template v-if="facilityDetail.recoveryRates?.length"><div v-for="metric in facilityDetail.recoveryRates" :key="metric.label"><dt>{{metric.label}}</dt><dd>{{rateValue(metric.rate)}}</dd></div></template>
+     <div v-else-if="facilityDetail.speedPercent!==null"><dt>{{speedLabels[facilityDetail.type]}}</dt><dd>{{speedValue(facilityDetail,facilityDetail.speedPercent)}}</dd></div>
      <div v-if="facilityDetail.type==='intelligence'"><dt>Renovação das vagas</dt><dd>{{dateAt(data.intelligenceContacts.renewalTurn)}}</dd></div>
      <div v-if="facilityDetail.type!=='garage'"><dt>Manutenção mensal</dt><dd>{{money(facilityDetail.monthlyCostCents)}}</dd></div>
     </dl>
@@ -394,7 +406,8 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode,()=>props.section],async ([
    </template>
   </FocusDialog>
   <section v-show="kitView==='owned'" id="depot-inventory-view" aria-label="Meus kits">
-   <p class="service-note">Reparo e reposição automáticos, com melhora e cobrança por dia trabalhado. Kits aptos podem interromper o serviço na mobilização.</p>
+   <p class="service-note">Reparo e reposição automáticos na mesma vaga. Kits aptos podem interromper o serviço na mobilização.</p>
+   <p v-if="data.kitServiceRates" class="service-note">Reparo: {{rateValue(data.kitServiceRates.condition)}} · Reposição: {{rateValue(data.kitServiceRates.supplies)}}</p>
    <div v-if="!data.inventory.length" class="depot-empty">
     <p>Estoque vazio.</p>
     <button type="button" class="secondary action-block" @click="setKitView('catalog')">Comprar kits</button>
@@ -412,15 +425,17 @@ watch([()=>props.kitNavigation,()=>!!data.value,mode,()=>props.section],async ([
      <div><dt>Armazenagem</dt><dd>{{kit.weight}}</dd></div>
     </template>
     <template #details>
-     <p v-if="kit.dueTurn!=null">{{kit.status==='maintenance'?'Conclusão estimada do serviço':'Entrega prevista'}} para {{dateAt(kit.dueTurn)}}</p>
-     <template v-else-if="kit.status==='available'&&kit.condition>0&&(kit.maintenanceCostCents||kit.resupplyCostCents)">
-      <p>Aguardando serviço automático</p>
-      <ul class="logistics-service-costs" aria-label="Custos dos serviços disponíveis">
-       <li v-if="kit.maintenanceCostCents">Reparo · estimativa {{money(kit.maintenanceCostCents)}}</li>
-       <li v-if="kit.resupplyCostCents">Reposição · estimativa {{money(kit.resupplyCostCents)}}</li>
-       <li v-if="kit.maintenanceCostCents&&kit.resupplyCostCents">Reparo e reposição · estimativa {{money(kit.refurbishCostCents)}}</li>
+     <p v-if="kit.status==='in_delivery'&&kit.dueTurn!=null">Entrega prevista para {{dateAt(kit.dueTurn)}}</p>
+     <template v-if="kit.serviceEstimate">
+      <p v-if="kit.status==='available'">Aguardando serviço automático · {{kit.serviceEstimate.task==='refurbish'?'reparo e reposição':kit.serviceEstimate.task==='maintenance'?'reparo':'reposição'}}</p>
+      <p v-else-if="kit.serviceEstimate.projectedDueTurn!=null&&!kit.serviceEstimate.blocked">Conclusão estimada para {{dateAt(kit.serviceEstimate.projectedDueTurn)}}</p>
+      <RecoveryServiceEstimate :estimate="kit.serviceEstimate" :active="kit.status==='maintenance'" :money="money" />
+      <ul v-if="kit.status==='available'&&kit.serviceEstimate.task==='refurbish'&&kit.serviceDays" class="logistics-service-costs" aria-label="Detalhes do reparo e reposição">
+       <li>Reparo: {{formatCampaignDuration(kit.serviceDays.maintenance)}} · {{money(kit.maintenanceCostCents)}}</li>
+       <li>Reposição: {{formatCampaignDuration(kit.serviceDays.resupply)}} · {{money(kit.resupplyCostCents)}}</li>
       </ul>
      </template>
+     <p v-else-if="kit.status==='destroyed'">Sem possibilidade de reparo.</p>
     </template>
     <template #actions>
      <button type="button" class="secondary action-block" :disabled="locked||!['available','maintenance'].includes(kit.status)||!!kit.missionId||!!scheduled(kit.id).length" @click="sale={type:'equipment',item:kit}">Vender · {{money(Math.floor(kit.priceCents*kit.condition/200))}}</button>
