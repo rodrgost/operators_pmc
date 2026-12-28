@@ -6,6 +6,7 @@ import {specialtyEffects} from '../../../packages/engine/specialties.ts'
 import {operationStage} from '../../../packages/engine/operation-stages.ts'
 import {evaluateSurveyPreparation} from '../../../packages/engine/survey-recommendations.ts'
 import {assignedMissionResources} from '../utils/operationPresentation'
+import {contractFit,contractRisk,contractTurns,fitLabels,riskBandLabels} from '../utils/contractFit'
 import {formationSeats,missingSpecialties,teamStrengths} from '../utils/formationTeam'
 import OperationOverviewCard from './OperationOverviewCard.vue'
 type ReturnObjective = import('../../../packages/engine/return-transport.ts').ReturnObjective
@@ -102,7 +103,7 @@ const visibleMissions=computed(()=>missionDirectory.value.filter((mission:any)=>
  if(operationSection.value==='history')return !ongoing
  return ongoing||isRecentMissionEnd(mission.endedTurn,data.value.currentTurn)
 }))
-const impedimentsByContract=computed(()=>new Map<string,string[]>(data.value.contracts.map((contract:any)=>[contract.id,contractImpediments(contract,data.value.logistics,data.value.pendingOrders??[])])))
+const impedimentsByContract=computed(()=>new Map<string,string[]>(data.value.contracts.map((contract:any)=>[contract.id,contractImpediments(contract,data.value.logistics,data.value.pendingOrders??[],availableRoster.value.length)])))
 const impediments=(contract:any)=>impedimentsByContract.value.get(contract.id)??[]
 const boardStatuses=['available','accepted','rival_active']
 const statusFilter=ref('board'),search=ref('')
@@ -195,6 +196,14 @@ function repeatFormation(){
  const left=originalIds.length-unavailable-originalIds.filter(id=>members.value.includes(id)).length
  formationNotice.value=(unavailable?unavailable+' integrante(s) anterior(es) indisponível(is); '+replacements.size+' substituído(s). ':'Formação anterior recuperada. ')+(left?left+' sem lugar no transporte. ':'')+(members.value.length<selectedContract.value.minimumOperators?'Ainda faltam operadores aptos.':'Revise integrantes, liderança e transporte antes de mobilizar.')
 }
+const availableRoster=computed(()=>people.value.operators.filter(canSelectOperator))
+const contractOutlook=computed(()=>new Map<string,any>(data.value.contracts.filter((contract:any)=>['available','accepted'].includes(contract.status)).map((contract:any)=>{
+ const goal:ReturnObjective|null=contract.returnObjective??null
+ const client=goal?clientReturnVehicle(goal):undefined
+ const vehicles=client?[]:readyVehicles.value.filter(vehicle=>vehicleSupportsMission(vehicle,contract.type,goal))
+ const seats=formationSeats(goal,contract.minimumOperators??2,vehicles,client)
+ return [contract.id,{risk:contractRisk(contract),fit:contractFit(contract,availableRoster.value,seats.limit),turns:contractTurns(contract)}]
+})))
 const seatPlan=computed(()=>formationSeats(objective.value,selectedContract.value?.minimumOperators??2,availableVehicles.value,clientVehicle.value))
 const formationCrew=computed(()=>members.value.map(id=>people.value.operators.find((operator:any)=>operator.id===id)).filter(Boolean))
 const formationStrengths=computed(()=>teamStrengths(fitWeights.value,formationCrew.value))
@@ -328,6 +337,20 @@ const contracts=computed(()=>data.value.contracts.filter((c:any)=>(!filter.value
 function contractRank(c:any){return c.status==='accepted'?0:(data.value.pendingOrders??[]).some((o:any)=>o.target===c.id&&o.kind==='accept')?1:c.status==='available'?(impediments(c).length?3:2):c.status==='rival_active'?5:4}
 const agendaContract=computed(()=>props.agendaContractId?data.value.contracts.find((contract:any)=>contract.id===props.agendaContractId):null)
 const visibleContracts=computed(()=>agendaContract.value?[agendaContract.value]:contracts.value)
+const operationSlotFree=computed(()=>data.value.missions.filter((mission:any)=>ongoingMissionStatuses.includes(mission.status)).length
+ +(data.value.pendingOrders??[]).filter((order:any)=>order.kind==='start').length<(data.value.capacity??1))
+const contractGroups=computed(()=>{
+ const ready:any[]=[],missing:any[]=[],others:any[]=[]
+ for(const contract of visibleContracts.value){
+  const open=['available','accepted'].includes(contract.status)&&!scheduled(contract.id,'start').length
+  ;(!open?others:impediments(contract).length?missing:ready).push(contract)
+ }
+ return [
+  {id:'ready',title:operationSlotFree.value?'Posso fazer agora':'Prontos, à espera de vaga de operação',contracts:ready},
+  {id:'missing',title:'O que falta para fazer',contracts:missing},
+  {id:'others',title:'Agendados, com rivais ou encerrados',contracts:others},
+ ].filter(group=>group.contracts.length)
+})
 const contractsById=computed(()=>new Map<string,any>(data.value.contracts.map((contract:any)=>[contract.id,contract])))
 const dossier=computed(()=>dossierId.value?contractsById.value.get(dossierId.value):null)
 const operationalReport=computed(()=>dossier.value?.operationalReport)
@@ -771,8 +794,9 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
    </template>
 
   <section v-if="!visibleContracts.length" class="empty action-empty"><h3>Nenhum contrato encontrado</h3><template v-if="search||filter||regionId||statusFilter!=='board'"><p>Tente ampliar os filtros para consultar outras ofertas.</p><button class="secondary" :disabled="locked" @click="search='';filter='';statusFilter='board';emit('clear-region')">Limpar filtros →</button></template><template v-else><p>Novas ofertas chegam em {{dateAt(nextCommercialContractRefresh(game.currentTurn))}}. Enquanto isso, prepare os operadores e os kits.</p><button class="secondary" :disabled="locked" @click="emit('navigate','overview')">Preparar companhia →</button></template></section>
-   <div class="contract-list">
-    <article v-for="c in visibleContracts" :key="c.id" :id="'operations-c-'+c.id" data-action-card tabindex="-1"
+   <section v-for="group in contractGroups" :key="group.id" class="contract-list" :aria-labelledby="agendaContract?undefined:'contratos-'+group.id">
+    <h2 v-if="!agendaContract" :id="'contratos-'+group.id" class="contract-group-title">{{group.title}} <span>{{group.contracts.length}}</span></h2>
+    <article v-for="c in group.contracts" :key="c.id" :id="'operations-c-'+c.id" data-action-card tabindex="-1"
      class="contract-list-card visual-panel visual-focus" :class="{'contract-rival-active':c.status==='rival_active','contract-has-impediment':impediments(c).length>0}">
      <MissionThumbnail :region-id="c.regionId" :type="c.type" />
      <div class="contract-list-copy">
@@ -785,18 +809,24 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
        <strong class="contract-list-pay">Até {{money(c.rewardCents)}}</strong>
        <span v-if="contractDeadline(c)" class="contract-list-deadline">{{contractDeadline(c)}}</span>
       </div>
+      <p v-if="contractOutlook.get(c.id)" class="contract-outlook">
+       <span v-if="contractOutlook.get(c.id).risk" :class="'risk-'+contractOutlook.get(c.id).risk.band">{{riskBandLabels[contractOutlook.get(c.id).risk.band as keyof typeof riskBandLabels]}}</span>
+       <span v-else>Risco sem estimativa</span>
+       <span v-if="contractOutlook.get(c.id).fit" :class="'fit-'+contractOutlook.get(c.id).fit.level">{{fitLabels[contractOutlook.get(c.id).fit.level as keyof typeof fitLabels]}}</span>
+      </p>
       <p class="contract-list-requirements">
+       <span v-if="contractOutlook.get(c.id)"><span class="sr-only">Duração </span>{{formatCampaignDuration(contractOutlook.get(c.id).turns)}}</span>
        <span>{{c.minimumOperators}} {{c.minimumOperators===1?'operador':'operadores'}}</span>
        <span v-for="category in c.requiredEquipment" :key="category"><GameLabel kind="kit" :code="category" /></span>
        <span v-if="!c.requiredEquipment?.length">Sem kit obrigatório</span>
       </p>
       <p v-if="impediments(c).length" class="contract-impediment"><span aria-hidden="true">&#128274;</span> {{impediments(c)[0]}}<span v-if="impediments(c).length>1"> · +{{impediments(c).length-1}} {{impediments(c).length===2?'impedimento':'impedimentos'}}</span></p>
-      <StateBadge :status="scheduled(c.id).length?'planned':c.status" :label="scheduled(c.id).length?'Ação agendada':statusNames[c.status]||c.status" />
+      <StateBadge v-if="c.status!=='available'||scheduled(c.id).length" :status="scheduled(c.id).length?'planned':c.status" :label="scheduled(c.id).length?'Ação agendada':statusNames[c.status]||c.status" />
       <NavigationBadge :status="navigationNews.status(game.id,'contracts.'+c.id+'.intelligence')" />
      </div>
      <span class="contract-card-chevron" aria-hidden="true">›</span>
     </article>
-   </div>
+   </section>
   </template>
    <FocusDialog v-if="dossier" :key="dossier.id" title="Contratos" fullscreen :busy="busy" :error="error" @close="closeDossier">
     <MissionThumbnail class="contract-dossier-photo" :region-id="dossier.regionId" :type="dossier.type" />
@@ -836,6 +866,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
       <p v-if="dossier.rival" class="contract-rival-company"><OrganizationEmblem :id="dossier.rival.id" /><strong>{{dossier.rival.name}}</strong></p>
       <p v-if="dossier.status==='available'&&dossier.previousRewardCents!=null" class="contract-reopened">Reaberto após falha de rival · antes {{money(dossier.previousRewardCents)}}</p>
       <ContractEstimates :contract="dossier" />
+      <p v-if="contractOutlook.get(dossier.id)?.fit" class="contract-fit"><strong :class="'fit-'+contractOutlook.get(dossier.id).fit.level">{{fitLabels[contractOutlook.get(dossier.id).fit.level as keyof typeof fitLabels]}}</strong> · preparo estimado {{contractOutlook.get(dossier.id).fit.capacity}} para dificuldade {{contractOutlook.get(dossier.id).fit.difficulty.min}}–{{contractOutlook.get(dossier.id).fit.difficulty.max}}. Usa seus melhores operadores disponíveis hoje. Não conta kits, especialidades, entrosamento nem sorte.</p>
       <p><OrganizationEmblem :id="dossier.clientId" />{{dossier.source==='commercial'?'Oferta comercial':'Demanda emergente'}} · {{dossier.clientName}}</p>
       <p>Fonte da estimativa de risco · {{dossier.intelSource}}<br>Adiantamento · {{money(dossier.advanceCents)}}</p>
       <template v-if="operationalReport">
@@ -1099,6 +1130,17 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .contract-list-copy{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
 .contract-list-copy p{margin:0;color:var(--color-text-muted);font-size:var(--text-caption);line-height:1.22}
 .contract-list-copy>.state-badge{justify-self:start;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.contract-list+.contract-list{margin-top:var(--space-4)}
+.contract-group-title{margin:0;font-size:var(--text-subtitle);line-height:1.3}
+.contract-group-title>span{color:var(--color-text-muted);font-weight:400}
+.contract-list-copy p.contract-outlook{display:flex;flex-wrap:wrap;gap:3px 6px;margin-block:2px}
+.contract-outlook>span{padding:1px 6px;border:1px solid var(--command-line);color:var(--color-text)}
+.contract-outlook>:is(.risk-low,.fit-ready){border-color:var(--command-accent);color:var(--command-accent)}
+.contract-outlook>:is(.risk-moderate,.fit-close){border-color:var(--command-warning);color:var(--command-warning)}
+.contract-outlook>:is(.risk-high,.fit-below){border-color:var(--command-danger);color:var(--command-danger)}
+.contract-fit .fit-ready{color:var(--command-accent)}
+.contract-fit .fit-close{color:var(--command-warning)}
+.contract-fit .fit-below{color:var(--command-danger)}
 .contract-list-requirements{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px var(--space-2)}
 .contract-list-requirements>span{max-width:100%}
 .contract-list-heading{display:flex;align-items:start;gap:4px}

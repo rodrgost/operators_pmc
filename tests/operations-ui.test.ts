@@ -26,11 +26,16 @@ for(const failAt of ['write','refresh'] as const){
 
 it('UI contratos: aceitos e aceites agendados precedem ofertas, com próximos prazos e sem alterar a origem',()=>{
  const source=readFileSync('apps/web/components/OperationsPanel.vue','utf8').split('<script setup lang="ts">')[1].split('</script>')[0].replace(/^import .*$/gm,'');
- const ctx:any={contractImpediments,useNavigationNews:()=>({markRead:()=>{}}),useActionFeedback:()=>({feedbackTarget:{value:''},captureAction:()=>{}}),defineProps:()=>({game:{id:'g'},mode:'contracts'}),defineEmits:()=>()=>{},ref:(value:any)=>({value}),computed:(input:any)=>typeof input==='function'?{get value(){return input()}}:{get value(){return input.get()},set value(v){input.set(v)}},useState:(_key:string,init:any)=>({value:init()}),watch:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{}};
- runInNewContext(ts.transpileModule(source+';globalThis.h={data,contracts};',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,ctx);
+ const ctx:any={contractImpediments,missionOperatorEligible:()=>true,missionFitWeights:()=>[],missionFitScore:()=>0,useNavigationNews:()=>({markRead:()=>{}}),useActionFeedback:()=>({feedbackTarget:{value:''},captureAction:()=>{}}),defineProps:()=>({game:{id:'g'},mode:'contracts'}),defineEmits:()=>()=>{},ref:(value:any)=>({value}),computed:(input:any)=>typeof input==='function'?{get value(){return input()}}:{get value(){return input.get()},set value(v){input.set(v)}},useState:(_key:string,init:any)=>({value:init()}),watch:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{}};
+ runInNewContext(ts.transpileModule(source+';globalThis.h={data,people,contracts,contractGroups,operationSlotFree};',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,ctx);
  const h=ctx.h;const rows=[{id:'blocked',status:'available',expiresTurn:1,diplomacy:{restricted:true}},{id:'rival',status:'rival_active',expiresTurn:0},{id:'late',status:'available',expiresTurn:20},{id:'soon',status:'available',expiresTurn:3},{id:'queued',status:'available',expiresTurn:10},{id:'accepted',status:'accepted',expiresTurn:12}];
- h.data.value={contracts:rows,pendingOrders:[{kind:'accept',target:'queued'}]};
+ h.people.value={operators:[{id:'a',employment:{}},{id:'b',employment:{}}]};
+ h.data.value={contracts:rows,missions:[],capacity:1,pendingOrders:[{kind:'accept',target:'queued'}]};
  expect(h.contracts.value.map((c:any)=>c.id)).toEqual(['accepted','queued','soon','late','blocked','rival']);expect(rows.map(c=>c.id)).toEqual(['blocked','rival','late','soon','queued','accepted']);
+ const groups=()=>h.contractGroups.value.map((group:any)=>[group.title,...group.contracts.map((c:any)=>c.id)]);
+ expect(groups()).toEqual([['Posso fazer agora','accepted','queued','soon','late'],['O que falta para fazer','blocked'],['Agendados, com rivais ou encerrados','rival']]);
+ h.data.value={...h.data.value,missions:[{id:'m',status:'active'}]};
+ expect(groups()[0][0]).toBe('Prontos, à espera de vaga de operação');
 });
 
 it('UI levantamento atualiza recomendações conforme equipe e kits selecionados',()=>{

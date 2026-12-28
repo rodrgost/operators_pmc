@@ -4,11 +4,13 @@ import {returnCapacity,transportModeLabels} from '../../../packages/engine/retur
 import {kitNames} from './gameLabels.ts'
 
 // These are current mobilization constraints; accepting an offer remains allowed.
-export function contractImpediments(contract:any,logistics:any,orders:any[]=[]):string[]{
+export function contractImpediments(contract:any,logistics:any,orders:any[]=[],availableOperators=Infinity):string[]{
  if(contract.status==='rival_active')return ['Em execução por rival'+(contract.rival?.name?' · '+contract.rival.name:'')]
  if(!['available','accepted'].includes(contract.status))return []
  const reasons:string[]=[]
  if(contract.diplomacy?.restricted)reasons.push('Aceite bloqueado por restrição diplomática')
+ const missing=Math.max(2,contract.minimumOperators??2)-availableOperators
+ if(missing>0)reasons.push(missing===1?'Falta 1 operador disponível':'Faltam '+missing+' operadores disponíveis')
  if(!logistics)return reasons
  const reservedKits=new Set(orders.flatMap(order=>order.kind==='start'?order.command?.equipmentIds??[]:[]))
  const inventory=logistics.inventory??[]

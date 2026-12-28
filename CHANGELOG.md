@@ -2,6 +2,8 @@
 
 ## Não publicado — 2026-12-28
 
+- O card do contrato mostra a faixa de risco, a duração sem atrasos e se a equipe disponível está preparada, no limite ou abaixo da dificuldade estimada.
+- A lista separa "Posso fazer agora" de "O que falta para fazer". Falta de operadores disponíveis passa a contar como impedimento.
 - No celular, a preparação da missão ocupa a tela toda: avanço, navegação e saldo voltam ao sair ou agendar.
 - A equipe aparece em vagas com retratos, fixas no topo. As vagas seguem o maior transporte pronto, descontados os lugares reservados.
 - Tocar num retrato define o líder. A cada troca, a tela mostra os atributos que a missão pede, o mais fraco e as especialidades que faltam.
