@@ -5,6 +5,7 @@ import {campaignDateTime} from '../../../packages/rules/campaign-time'
 import {commandOperations,commandRosterNames,commandOperationPreview,type CommandOperation} from '../utils/commandOperations'
 import {commandMapSummary} from '../utils/commandMapSummary'
 import {commandMobilization} from '../utils/commandMobilization'
+import {endedSince} from '../utils/missionDebrief'
 const logisticsSummary=ref<any>(null)
 const mobilizationRows=computed(()=>commandMobilization(personnelSummary.value,logisticsSummary.value,operationsSummary.value.missions??[],command.value?.pendingOrders??[]))
 const browserStorage=useRuntimeConfig().public.storageMode==='browser'
@@ -102,7 +103,7 @@ function selectCommandCountry(id:string){
  contractRegion.value=id
  if(id){worldContext.value={...worldContext.value,[game.value.id]:id};commandMapExpanded.value=false}
 }
-watch(()=>game.value?.id,()=>{commandMapCountryId.value='';commandMapExpanded.value=false})
+watch(()=>game.value?.id,()=>{debriefQueue.value=[];commandMapCountryId.value='';commandMapExpanded.value=false})
 watch(tab,destination=>{if(destination!=='overview')commandMapExpanded.value=false})
 function openCountryContracts(regionId:string){
  commandDossierOpen.value=false
@@ -141,6 +142,12 @@ const interruptedDecision=computed(()=>result.value?.reason==='critical_decision
 function openOperationCard(section:string,id:string,report=false){
  operationTarget.value={id,report}
  navigate('operations',section)
+}
+const debriefQueue=ref<string[]>([])
+const debriefMission=computed(()=>(operationsSummary.value.missions??[]).find((mission:any)=>mission.id===debriefQueue.value[0]))
+function openDebriefReport(id:string){
+ debriefQueue.value=debriefQueue.value.filter(mission=>mission!==id)
+ openOperationCard('history','operations-m-'+id,true)
 }
 function openInterruptedDecision(){
  if(interruptedDecision.value)openOperationCard('missions','operations-d-'+interruptedDecision.value.id)
@@ -254,13 +261,13 @@ async function create(){
   error.value=e.data?.message||'Falha de conexão. Tente novamente para recuperar a mesma criação.';
  }finally{busy.value=false}
 }
-async function advance(){if(!game.value||busy.value||personnelWorking.value)return;busy.value=true;error.value='';try{const previousMissions=new Set((operationsSummary.value.missions??[]).map((mission:any)=>mission.id));const command=pendingAdvance.value||{requestId:crypto.randomUUID(),expectedVersion:game.value.stateVersion,turns:Number(batch.value),stopOnImportant:stop.value};pendingAdvance.value=command;const r=await api(`/games/${game.value.id}/advance`,{method:'POST',body:command});const id=game.value.id;result.value=r;if(!await select(id))return;result.value=r;pendingAdvance.value=null;const started=(operationsSummary.value.missions??[]).filter((mission:any)=>!previousMissions.has(mission.id));if(started.length===1)openOperationCard('missions','operations-m-'+started[0].id);else if(started.length>1)navigate('operations','missions')}catch(e:any){error.value=e.data?.message||'Falha de conexão. Tente novamente para consultar a mesma requisição.';if(e.status>=400&&e.status<500){pendingAdvance.value=null;await select(game.value.id);error.value=e.data?.message||'Revise as ordens antes de avançar.'}}finally{busy.value=false}}
+async function advance(){if(!game.value||busy.value||personnelWorking.value)return;busy.value=true;error.value='';try{const previousMissions=new Set((operationsSummary.value.missions??[]).map((mission:any)=>mission.id));const command=pendingAdvance.value||{requestId:crypto.randomUUID(),expectedVersion:game.value.stateVersion,turns:Number(batch.value),stopOnImportant:stop.value};pendingAdvance.value=command;const startTurn=game.value.currentTurn;const r=await api(`/games/${game.value.id}/advance`,{method:'POST',body:command});const id=game.value.id;result.value=r;if(!await select(id))return;result.value=r;pendingAdvance.value=null;debriefQueue.value=endedSince(operationsSummary.value.missions??[],startTurn);const started=(operationsSummary.value.missions??[]).filter((mission:any)=>!previousMissions.has(mission.id));if(started.length===1)openOperationCard('missions','operations-m-'+started[0].id);else if(started.length>1)navigate('operations','missions')}catch(e:any){error.value=e.data?.message||'Falha de conexão. Tente novamente para consultar a mesma requisição.';if(e.status>=400&&e.status<500){pendingAdvance.value=null;await select(game.value.id);error.value=e.data?.message||'Revise as ordens antes de avançar.'}}finally{busy.value=false}}
 async function cancelOrder(orderId:string){
  if(busy.value||personnelWorking.value)return;busy.value=true;error.value='';
  const request=cancelRequest.value||{orderId,body:{requestId:crypto.randomUUID(),expectedVersion:game.value.stateVersion}};cancelRequest.value=request;
  try{await api(`/games/${game.value.id}/orders/${request.orderId}/cancel`,{method:'POST',body:request.body});cancelRequest.value=null;await select(game.value.id)}catch(e:any){if(e.status>=400&&e.status<500){cancelRequest.value=null;await select(game.value.id)}error.value=e.data?.message||'Falha ao remover a ordem. Repita para recuperar a mesma solicitação.'}finally{busy.value=false}
 }
-async function resume(){if(!game.value||busy.value||personnelWorking.value||result.value?.status!=='failed')return;busy.value=true;error.value='';try{const r=await api(`/games/${game.value.id}/advances/${result.value.requestId}/resume`,{method:'POST',body:{expectedVersion:game.value.stateVersion}});result.value=r;if(!await select(game.value.id))return;result.value=r}catch(e:any){error.value=e.data?.message||'Não foi possível retomar.'}finally{busy.value=false}}
+async function resume(){if(!game.value||busy.value||personnelWorking.value||result.value?.status!=='failed')return;busy.value=true;error.value='';try{const startTurn=game.value.currentTurn;const r=await api(`/games/${game.value.id}/advances/${result.value.requestId}/resume`,{method:'POST',body:{expectedVersion:game.value.stateVersion}});result.value=r;if(!await select(game.value.id))return;result.value=r;debriefQueue.value=endedSince(operationsSummary.value.missions??[],startTurn)}catch(e:any){error.value=e.data?.message||'Não foi possível retomar.'}finally{busy.value=false}}
 async function home(){if(busy.value||personnelWorking.value)return;busy.value=true;error.value='';try{await load();game.value=null;financeOpen.value=false;agendaFocus?.();agendaOpen.value=false;personnelDestination.value=null;agendaContractId.value='';operationTarget.value=null;missionContext.value=null;visited.value=[];sectionRoutes.value={};tab.value='overview';showCreate.value=false;contractRegion.value='';if(typeof window!=='undefined'){await nextTick();window.scrollTo({top:0,left:0,behavior:'instant'})}}catch{error.value='Não foi possível carregar as companhias. Tente novamente.'}finally{busy.value=false}}
 onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sectionRoutes,financeSection,financeOpen,scrollContainer,select,home,isLocked:()=>busy.value||personnelWorking.value});try{await load();await restoreRoute()}catch{error.value='Não foi possível conectar. Atualize a página para tentar novamente.'}finally{loadingCampaign.value=false;startingApp.value=false}})
 </script>
@@ -436,7 +443,9 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
  </main>
  <CompanyFinanceSummary v-if="financeOpen" v-model:section="financeSection" :game="game" :command="command"
   :ledger="ledger" :operations="operationsSummary" :alerts="financeAlerts" :entry-name="entryName" @close="closeFinance" />
- <TurnDock v-model:agenda-open="agendaOpen" :game="game" :command="command" :busy="busy" :locked="personnelWorking" :turns="batch" :stop="stop" :pending="!!pendingAdvance" :result="result" :has-interrupted-decision="!!interruptedDecision" :error="error" @open-decision="openInterruptedDecision" @update:turns="batch=$event" @update:stop="stop=$event" @advance="advance" @resume="resume" @cancel="cancelOrder" @open-item="openAgendaItem" />
+ <MissionDebrief v-if="debriefMission" :key="debriefMission.id" :game-id="game.id" :mission="debriefMission" :ledger="ledger"
+  :operators="personnelSummary.operators??[]" :remaining="debriefQueue.length-1" @next="debriefQueue=debriefQueue.slice(1)" @report="openDebriefReport" />
+ <TurnDock v-model:agenda-open="agendaOpen" :game="game" :command="command" :operations="operationsSummary" :busy="busy" :locked="personnelWorking" :turns="batch" :stop="stop" :pending="!!pendingAdvance" :result="result" :has-interrupted-decision="!!interruptedDecision" :error="error" @open-decision="openInterruptedDecision" @update:turns="batch=$event" @update:stop="stop=$event" @advance="advance" @resume="resume" @cancel="cancelOrder" @open-item="openAgendaItem" />
 </div>
 </template>
 

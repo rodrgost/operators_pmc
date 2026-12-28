@@ -61,7 +61,7 @@ A dificuldade altera a frequência de crises, complicações em missões, a ativ
 
 ### Tempo e agenda
 
-Cada turno é um dia. É possível avançar até 31 dias de uma vez; a interface sugere avançar até o próximo compromisso.
+Cada turno é um dia. É possível avançar até 31 dias de uma vez; a interface sugere avançar até o próximo compromisso. Com vaga de operação livre, também para na véspera do vencimento das ofertas semanais e na chegada das novas.
 
 Contratações, compras, vendas, melhorias, análises e mobilizações entram na **Agenda** como ações agendadas. Elas só são cobradas e executadas no avanço seguinte e podem ser removidas antes disso. Outras ações valem na hora, como aceitar ou cancelar um contrato, responder a uma decisão, retirar uma equipe, iniciar descanso ou tratamento e dispensar um operador.
 

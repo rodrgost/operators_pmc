@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import {nextAdvance} from '../utils/turnSelection'
+import {offerMilestone,offerAdvanceNote,nothingUnderway,type OfferMilestone} from '../utils/offerMilestone'
 import {turnReview} from '../utils/turnReview'
 import {campaignDay,campaignDayOffset,campaignDuration,campaignTimeAt,daysToSameDayNextMonth} from '../../../packages/rules/campaign-time'
 import {formatCampaignInterval,formatCampaignTurn} from '../utils/campaignTime'
 import {rules} from '../../../packages/rules'
 import type {AgendaItem} from '../utils/agendaItem'
-const props=defineProps<{game:any;command:any;busy:boolean;locked:boolean;turns:number;stop:boolean;pending:boolean;result:any;hasInterruptedDecision?:boolean;error:string}>()
+const props=defineProps<{game:any;command:any;operations?:any;busy:boolean;locked:boolean;turns:number;stop:boolean;pending:boolean;result:any;hasInterruptedDecision?:boolean;error:string}>()
 const emit=defineEmits(['advance','resume','cancel','open-item','open-decision','update:turns','update:stop'])
 const agendaOpen=defineModel<boolean>('agendaOpen')
 const agendaView=ref<'list'|'week'>('list')
@@ -27,7 +28,15 @@ function setShowFinancialEvents(show:boolean){
 const deadlines=computed(()=>agenda.value.filter(item=>item.requiresAction))
 const agendaNeedsAttention=computed(()=>Boolean(orders.value.length||deadlines.value.length||props.command?.planningError))
 const upcoming=computed(()=>agenda.value.filter(item=>!item.requiresAction))
-const suggestion=computed(()=>nextAdvance(props.game.currentTurn,props.command))
+const offers=computed(()=>offerMilestone(props.game.currentTurn,props.operations))
+const suggestion=computed(()=>nextAdvance(props.game.currentTurn,offers.value?{...props.command,agenda:[...(props.command?.agenda??[]),offers.value]}:props.command))
+// Waiting is a fallback while nothing is underway: choosing a contract or a team comes first.
+const secondaryAdvance=computed(()=>!!offers.value&&nothingUnderway(props.operations)&&!orders.value.length
+ &&['contracts','finance'].includes(suggestion.value.item?.tab??'')&&!props.pending&&props.result?.status!=='failed')
+const offerNote=computed(()=>{
+ const {item,turns}=suggestion.value
+ return item?.id==='contract-offers'&&turns===props.turns?offerAdvanceNote(item as OfferMilestone):''
+})
 const review=computed(()=>turnReview(props.game.currentTurn,props.turns,props.command))
 const forecast=computed(()=>review.value.forecast)
 const totalExpensesCents=computed(()=>forecast.value?(props.command?.plannedExpensesCents??0)+forecast.value.obligationsCents:null)
@@ -105,9 +114,9 @@ watch(()=>props.busy,busy=>{if(!busy&&!props.pending)emit('update:turns',suggest
    <button type="button" class="secondary dock-agenda" aria-haspopup="dialog" :aria-expanded="agendaOpen" @click="agendaOpen=true">
     Agenda <NavigationBadge v-if="agendaNeedsAttention" status="attention" class="dock-agenda-indicator" />
    </button>
-   <button type="button" class="primary dock-advance" :disabled="blocked" @click="requestAdvance">
+   <button type="button" :class="[secondaryAdvance?'secondary':'primary','dock-advance']" :disabled="blocked" @click="requestAdvance">
     <span>{{busy?'Processando…':locked?'Ordem pendente':result?.status==='failed'?'Retomar lote':pending?'Consultar avanço':'Avançar '+campaignDuration(turns)}}</span>
-    <small v-if="!busy&&!locked&&!pending&&result?.status!=='failed'">Até {{dateAt(game.currentTurn+turns)}}</small>
+    <small v-if="!busy&&!locked&&!pending&&result?.status!=='failed'">Até {{dateAt(game.currentTurn+turns)}}<template v-if="offerNote"> · {{offerNote}}</template></small>
    </button>
   </div>
  </div>

@@ -4,6 +4,7 @@ import {runInNewContext} from 'node:vm'
 import ts from 'typescript'
 import {turnDuration,turnReview} from '../apps/web/utils/turnReview.ts'
 import {nextAdvance} from '../apps/web/utils/turnSelection.ts'
+import * as offers from '../apps/web/utils/offerMilestone.ts'
 import {rules} from '../packages/rules/index.ts'
 import * as campaignTime from '../packages/rules/campaign-time.ts'
 import {campaignAgendaWeek,formatCampaignEvent,formatCampaignInterval,formatCampaignReport,formatCampaignTurn} from '../apps/web/utils/campaignTime.ts'
@@ -11,9 +12,9 @@ function fixture(overrides:any={},storage=new Map<string,string>()){
  const props:any={game:{id:'g',date:'2030-01-31T18:00:00Z',currentTurn:0,stateVersion:1},command:{pendingOrders:[],agenda:[],advanceForecasts:[]},turns:1,busy:false,locked:false,pending:false,result:null,...overrides}
  const events:any[]=[],watchers:any[]=[],mounts:(()=>void)[]=[]
  const localStorage={getItem:(key:string)=>storage.get(key)??null,setItem:(key:string,value:string)=>storage.set(key,value)}
- const ctx:any={...campaignTime,formatCampaignTurn,rules,turnReview,nextAdvance,defineProps:()=>props,defineModel:()=>({value:false}),defineEmits:()=> (...args:any[])=>events.push(args),ref:(value:any)=>({value}),computed:(fn:any)=>({get value(){return fn()}}),watch:(...args:any[])=>watchers.push(args),nextTick:async()=>{},localStorage,ResizeObserver:class {},onMounted:(fn:()=>void)=>mounts.push(fn),onBeforeUnmount:()=>{}}
+ const ctx:any={...campaignTime,...offers,formatCampaignTurn,rules,turnReview,nextAdvance,defineProps:()=>props,defineModel:()=>({value:false}),defineEmits:()=> (...args:any[])=>events.push(args),ref:(value:any)=>({value}),computed:(fn:any)=>({get value(){return fn()}}),watch:(...args:any[])=>watchers.push(args),nextTick:async()=>{},localStorage,ResizeObserver:class {},onMounted:(fn:()=>void)=>mounts.push(fn),onBeforeUnmount:()=>{}}
  const source=readFileSync('apps/web/components/TurnDock.vue','utf8').split('<script setup lang="ts">')[1].split('</script>')[0].replace(/^import .*$/gm,'')
- runInNewContext(ts.transpileModule(source+';globalThis.h={requestAdvance,agenda,agendaOpen,agendaDays,deadlines,agendaNeedsAttention,openItem,eventTiming,dateAt,turnLabel,advanceReason,setShowFinancialEvents,suggestion};',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,ctx)
+ runInNewContext(ts.transpileModule(source+';globalThis.h={requestAdvance,agenda,agendaOpen,agendaDays,deadlines,agendaNeedsAttention,openItem,eventTiming,dateAt,turnLabel,advanceReason,secondaryAdvance,offerNote,setShowFinancialEvents,suggestion};',{compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.None}}).outputText,ctx)
  mounts.forEach(mount=>mount())
  return {h:ctx.h,props,events,watchers}
 }
@@ -156,4 +157,19 @@ it('não altera o período de uma requisição pendente',()=>{
  const f=fixture({pending:true,turns:28,command:{agenda:[{dueTurn:6}]}})
  f.watchers[0][1]()
  expect(f.events).toEqual([])
+})
+
+it('botão de avançar para antes de as ofertas vencerem e fica secundário sem nada em andamento',()=>{
+ const contracts=[{id:'c',source:'commercial',status:'available',expiresTurn:7}]
+ const operations={capacity:1,contracts,missions:[]}
+ const command={pendingOrders:[],agenda:[{id:'salary',dueTurn:31,tab:'finance',title:'Salário'}],advanceForecasts:[]}
+ const idle=fixture({operations,command,turns:6}).h
+ expect(idle.suggestion.value.turns).toBe(6)
+ expect(idle.offerNote.value).toBe('1 oferta a vencer')
+ expect(idle.secondaryAdvance.value).toBe(true)
+ const hiring=fixture({operations,command:{...command,pendingOrders:[{id:'h',kind:'hire',title:'Contratar Ana'}]}}).h
+ expect(hiring.suggestion.value.turns).toBe(1)
+ expect(hiring.secondaryAdvance.value).toBe(false)
+ const running=fixture({operations:{...operations,missions:[{status:'active'}]},command:{...command,agenda:[{id:'mission-m',dueTurn:1,tab:'operations',title:'Próxima etapa'}]}}).h
+ expect(running.secondaryAdvance.value).toBe(false)
 })
