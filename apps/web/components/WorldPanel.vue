@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { estimateHistory, estimateTrend, rankRivals } from "../utils/worldPresentation"
+import { estimateHistory, estimateTrend, rankRivals, rivalOfferGraceTurns } from "../utils/worldPresentation"
 const props=defineProps<{game:any;inCommand?:boolean}>(),emit=defineEmits(['open-contracts','changed','processing'])
 const dateAt=(turn:number|null|undefined,includeYear=false)=>formatCampaignTurn(props.game,turn,includeYear)
 const navigationNews=useNavigationNews()
@@ -155,7 +155,7 @@ onMounted(refresh)
  <template v-if="section==='rivals'">
   <section class="world-section-heading">
    <h2>Ranking de reputação</h2>
-   <p>Rivais disputam ofertas disponíveis após 1 dia de exposição. Contratos já aceitos pela companhia ficam protegidos.</p>
+   <p>Rivais disputam ofertas disponíveis após {{formatCampaignDuration(rivalOfferGraceTurns)}} de exposição. Contratos já aceitos pela companhia ficam protegidos.</p>
    <p>Condição financeira estimada, sem acesso aos saldos.</p>
   </section>
   <div class="world-card-grid">

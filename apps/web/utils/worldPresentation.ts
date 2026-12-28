@@ -1,3 +1,7 @@
+import worldRules from '../../../packages/rules/world.json' with {type:'json'}
+
+export const rivalOfferGraceTurns = worldRules.offerGraceTurns
+
 export type PublicEstimate = { min: number; max: number }
 type Bulletin = { collectedTurn: number; indicators: Record<string, PublicEstimate>; history: { turn: number; indicators: Record<string, PublicEstimate> }[] }
 

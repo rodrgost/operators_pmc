@@ -14,7 +14,7 @@ Tratamento recupera saúde por período até 100, com previsão variável e mín
 
 A sugestão de avanço considera prazos ativos e conclusões/etapas de ordens planejadas. Compromissos sem duração (ou ordens antigas sem previsão) sugerem um período; não existe período adicional de confirmação. A agenda inclui o prazo de mobilização dos contratos aceitos. A sugestão para prazos que exigem ação para um período antes do vencimento, deixando uma oportunidade de decisão.
 
-O painel de avanço mostra compromissos financeiros conhecidos para os 1–28 períodos selecionados: ordens confirmadas, salários, sede, dívidas atuais e devoluções de adiantamento de missões já em retorno. Usa pessoal e logística projetados, incluindo contratações e melhorias pendentes. Receitas incertas de missões são excluídas; saldo após compromissos é capacidade financeira estimada, podendo ser negativo, e não promessa de pagamentos efetivos ou duração integral do lote. Planejamento inválido mantém suas ordens visíveis e desabilita a previsão financeira até correção.
+O painel de avanço mostra compromissos financeiros conhecidos para os 1–31 períodos selecionados: ordens confirmadas, salários, sede, dívidas atuais e devoluções de adiantamento de missões já em retorno. Usa pessoal e logística projetados, incluindo contratações e melhorias pendentes. Receitas incertas de missões são excluídas; saldo após compromissos é capacidade financeira estimada, podendo ser negativo, e não promessa de pagamentos efetivos ou duração integral do lote. Planejamento inválido mantém suas ordens visíveis e desabilita a previsão financeira até correção.
 
 ## Revisão em 2026-11-11 — execução desde o primeiro avanço
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {nextAdvance} from '../utils/turnSelection'
 import {turnReview} from '../utils/turnReview'
-import {campaignDay,campaignDayOffset,campaignDuration,campaignTimeAt} from '../../../packages/rules/campaign-time'
+import {campaignDay,campaignDayOffset,campaignDuration,campaignTimeAt,daysToSameDayNextMonth} from '../../../packages/rules/campaign-time'
 import {formatCampaignInterval,formatCampaignTurn} from '../utils/campaignTime'
 import {rules} from '../../../packages/rules'
 import type {AgendaItem} from '../utils/agendaItem'
@@ -64,12 +64,13 @@ function requestAdvance(){
  emit('advance')
 }
 function openItem(item:AgendaItem){agendaOpen.value=false;emit('open-item',item)}
-const fixedDurations=[1,rules.turnsPerWeek,rules.turnsPerMonth]
-const turnOptions=computed(()=>[...new Set([...fixedDurations,suggestion.value.turns,props.turns])].sort((a,b)=>a-b))
+const monthTurns=computed(()=>daysToSameDayNextMonth(today.value))
+const fixedDurations=computed(()=>[1,rules.turnsPerWeek,monthTurns.value])
+const turnOptions=computed(()=>[...new Set([...fixedDurations.value,suggestion.value.turns,props.turns])].sort((a,b)=>a-b))
 function setTurns(event:Event){emit('update:turns',Number((event.target as HTMLSelectElement).value))}
 function turnLabel(turns:number){
  if(turns===suggestion.value.turns&&suggestion.value.item)return campaignDuration(turns)+' · próximo compromisso'
- if(turns===rules.turnsPerMonth)return '1 mês · '+campaignDuration(turns)
+ if(turns===monthTurns.value)return '1 mês · '+campaignDuration(turns)
  return campaignDuration(turns)
 }
 const advanceReason=computed(()=>{

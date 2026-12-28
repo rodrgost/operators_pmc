@@ -13,7 +13,7 @@ Implementar primeiro Fase 0 e base da Fase 1, conforme o primeiro pedido recomen
 - Hash e sorteios SHA-256 com componentes serializados em JSON e versão de regras. IDs aleatórios de partida são identidades, não resultados da simulação.
 - Um commit por turno com estado, eventos, resumo e progresso do lote. Nenhuma agregação financeira por lote.
 - Partidas não têm ações críticas nesta base. O suporte a decisões críticas e fallback será implementado com missões, sem alegar aceite desse requisito nesta fase.
-- API síncrona para lotes curtos (máximo 28). UI indica processamento sem progresso simulado. Em falha de rede, reutiliza requestId; em falha do motor, retoma explicitamente.
+- API síncrona para lotes curtos (máximo 31; ver ADR 0020). UI indica processamento sem progresso simulado. Em falha de rede, reutiliza requestId; em falha do motor, retoma explicitamente.
 - Ao reiniciar, lotes ainda marcados processing tornam-se failed com reason process_interrupted, preservando os turnos confirmados.
 
 Limitação: a serialização é garantida em um único processo. Escala horizontal exigirá lock persistido/lease e recuperação coordenada antes de suportar mais de um processo.
