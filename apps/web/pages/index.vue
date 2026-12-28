@@ -30,6 +30,8 @@ const sectionRoutes=useState<Record<string,string>>('campaign-sections',()=>({})
 const activeScope=useState('campaign-active-scope',()=> 'overview')
 const visited=ref<string[]>([])
 const missionContext=useState<any>('mission-preparation',()=>null)
+// While a team is being assembled on a small screen, the planner takes the place of the campaign bars.
+const preparingMission=computed(()=>tab.value==='contracts'&&!!game.value&&missionContext.value?.gameId===game.value.id&&!agendaContractId.value&&!agendaOpen.value&&!pendingAdvance.value&&result.value?.status!=='failed')
 const kitNavigation=ref<{category:string;catalogId?:string}|null>(null)
 const personnelDestination=ref<{section:string}|null>(null)
 const area=computed(()=>['contracts','operations'].includes(tab.value)?'missions':['operators','infrastructure','finance'].includes(tab.value)?'company':tab.value==='world'?'overview':tab.value)
@@ -299,7 +301,7 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
  </FocusDialog>
  </main>
 </div>
-<div v-else class="shell planned-shell pmc-mobile" :class="{'has-campaign-area-nav':showAreaTabs}">
+<div v-else class="shell planned-shell pmc-mobile" :class="{'has-campaign-area-nav':showAreaTabs,'preparing-mission':preparingMission}">
  <header class="account-bar">
   <div class="account-identity">
    <CompanyDetails>
@@ -538,6 +540,9 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
 .command-details>summary{min-height:44px;display:list-item;padding:10px 0;cursor:pointer;font-weight:600}
 .command-overview>.command-details:not([open]){padding-block:0}
 .command-contracts{justify-self:start}
+@media(max-width:999px){
+ .preparing-mission>:is(.account-bar,.campaign-area-nav,.mobile-bottom-nav,.turn-dock){display:none!important}
+}
 .preparation-return-link{grid-column:1/-1;display:flex;align-items:center;gap:var(--space-2);min-width:0;min-height:44px;text-align:left;padding:6px 10px;font-size:var(--text-caption)}
 .preparation-return-link strong{min-width:0;white-space:normal;overflow-wrap:anywhere}
 .preparation-return-link>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--command-info)}
