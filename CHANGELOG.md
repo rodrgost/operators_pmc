@@ -2,6 +2,7 @@
 
 ## Não publicado — 2026-12-28
 
+- A decisão durante a missão mostra o motivo concreto, os operadores envolvidos, o andamento e o que cada resposta põe em jogo: risco, pagamento, adiantamento e reputação.
 - O card do contrato mostra a faixa de risco, a duração sem atrasos e se a equipe disponível está preparada, no limite ou abaixo da dificuldade estimada.
 - A lista separa "Posso fazer agora" de "O que falta para fazer". Falta de operadores disponíveis passa a contar como impedimento.
 - A imagem da missão ocupa toda a largura do card de contrato, sem o corte vertical de antes. O aviso "Sem kit obrigatório" sai do card; kits exigidos continuam visíveis.

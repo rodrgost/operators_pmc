@@ -6,6 +6,7 @@ import {specialtyEffects} from '../../../packages/engine/specialties.ts'
 import {operationStage} from '../../../packages/engine/operation-stages.ts'
 import {evaluateSurveyPreparation} from '../../../packages/engine/survey-recommendations.ts'
 import {assignedMissionResources} from '../utils/operationPresentation'
+import {decisionBrief} from '../utils/decisionBrief'
 import {contractFit,contractRisk,contractTurns,fitLabels,riskBandLabels} from '../utils/contractFit'
 import {formationSeats,missingSpecialties,teamStrengths} from '../utils/formationTeam'
 import OperationOverviewCard from './OperationOverviewCard.vue'
@@ -923,7 +924,7 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     <template #urgent>
      <OperationDecision :game="game" v-if="missionDecisions.has(m.id)" inline
       :id="'operations-d-'+missionDecisions.get(m.id).id" tabindex="-1"
-      :decision="missionDecisions.get(m.id)" :orders="scheduled(missionDecisions.get(m.id).id)" :disabled="locked"
+      :decision="missionDecisions.get(m.id)" :brief="decisionBrief(missionDecisions.get(m.id),m,contractsById.get(m.contractId),people.operators)" :orders="scheduled(missionDecisions.get(m.id).id)" :disabled="locked"
       @choose="resolveDecision(missionDecisions.get(m.id).id,$event)" @remove-order="run('/orders/'+$event+'/cancel')" />
      <PendingOrderNotice :orders="scheduled(m.id)" label-kind="mission" :label-code="m.contractType" :disabled="locked" @remove="run('/orders/'+$event+'/cancel')" />
     </template>
