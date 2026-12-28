@@ -5,6 +5,7 @@ import {clientReturnVehicle,supportsMission,vehicleCatalog} from './garage.ts';
 import {missionLoad,transportLoadCapacity,transportOperatorCapacity} from './logistics.ts';
 import {returnCapacity,type ReturnObjective,type TransportMode} from './return-transport.ts';
 import {extraSecurityTurns,securityCoverageFromIntel} from './security-coverage.ts';
+import {riskBand} from './risk-band.ts';
 import type {Digest} from './personnel.ts';
 import type {Operations} from './operations.ts';
 import type {World} from './world.ts';
@@ -48,9 +49,7 @@ async function completeOperationalAnalysis(i:Intelligence,contract:any,turn:numb
  const estimates=Object.fromEntries(i.newRecords.slice(firstRecord).map(record=>[
   record.topic,{estimate:JSON.parse(record.estimate_json),confidence:record.confidence,validUntilTurn:record.valid_until_turn},
  ]));
- const risk=estimates.risk.estimate;
- const estimatedRisk=(risk.min+risk.max)/2;
- const concern=estimatedRisk>=60?'high':estimatedRisk>=35?'moderate':'low';
+ const concern=riskBand(estimates.risk.estimate);
  const returnObjective:ReturnObjective|null=intel.returnObjective??null;
  const requiredEquipment=missionKitRequirements(contract.type,returnObjective).required;
  const minimumKitLoad=missionLoad(requiredEquipment.map(category=>({
