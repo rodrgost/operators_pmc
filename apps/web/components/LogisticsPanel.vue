@@ -222,8 +222,7 @@ const upgradeDisabled=computed(()=>locked.value||!!data.value?.headquarters.arre
 const preparationUsage=computed(()=>{
  const active=(data.value?.inventory??[]).filter((kit:any)=>kit.status==='maintenance')
  const queued=(data.value?.pendingOrders??[]).filter((order:any)=>order.scope==='logistics'&&Object.hasOwn(serviceLabels,order.kind))
- return active.reduce((slots:number,kit:any)=>slots+(kit.task==='refurbish'?2:1),0)
-  +queued.reduce((slots:number,order:any)=>slots+(order.kind==='refurbish'?2:1),0)
+ return active.length+queued.length
 })
 function cancelQueued(id:string){return run('/orders/'+id+'/cancel')}
 async function run(path=pending.value?.path,body:Record<string,unknown>={}){

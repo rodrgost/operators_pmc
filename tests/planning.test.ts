@@ -51,7 +51,7 @@ it('planejamento: preserva o preço de uma análise agendada antes do reajuste',
    .toEqual([expect.objectContaining({amountCents:-25000})]);
  }finally{s.db.close();}
 });
-it('planejamento: reparo e reposição juntos exigem duas vagas e cobram uma vez',async()=>{
+it('planejamento: reparo e reposição juntos usam uma vaga e cobram apenas o trabalho executado',async()=>{
  const s=await fixture();
  try{
   expect((await s.action('/equipment/purchases','buy-kits',{catalogId:'medical-1',quantity:2})).status).toBe(201);
@@ -60,27 +60,13 @@ it('planejamento: reparo e reposição juntos exigem duas vagas e cobram uma vez
   const view=async()=>(await s.call(s.path+'/logistics')).data;
   const [kit,other]=(await view()).inventory;
   const cost=kit.maintenanceCostCents+kit.resupplyCostCents;
-  const route='/equipment/'+kit.id+'/refurbish';
+  const route='/equipment/'+kit.id+'/refurbish',otherRepair='/equipment/'+other.id+'/maintenance';
   const capacityError={code:'PREPARATION_CAPACITY',message:'Todas as vagas do Depósito para reparo e reposição de kits estão ocupadas.'};
   expect((await view()).preparationCapacity).toBe(1);
-  expect((await s.action(route,'only-one-slot')).data).toMatchObject(capacityError);
-  expect((await view()).pendingOrders).toEqual([]);
-
-  const depot=(await view()).modules.find((m:any)=>m.type==='depot');
-  expect((await s.action('/headquarters/modules/depot/upgrade','upgrade-depot')).status).toBe(201);
-  expect((await s.pass('upgrade-finish',depot.upgradeTurns)).data.status).toBe('completed');
-  expect((await view()).preparationCapacity).toBe(2);
-  s.db.prepare("UPDATE online_equipment SET status='available',task=NULL,due_turn=NULL,condition=50,supplies=20").run();
-  const otherRepair='/equipment/'+other.id+'/maintenance';
-  expect((await s.action(otherRepair,'single-service')).status).toBe(201);
-  expect((await s.action(route,'one-slot-left')).data).toMatchObject(capacityError);
-  expect((await s.action('/orders/single-service/cancel','cancel-single')).status).toBe(200);
-
   const before=(await s.call(s.path)).data;
-  const dueTurn=before.currentTurn+Math.ceil(logisticsConfig.serviceTurns/1.4);
+  const dueTurn=before.currentTurn+4;
   const command={requestId:'combined',expectedVersion:before.stateVersion};
   expect(kit.refurbishCostCents).toBe(cost);
-
   const queued=await s.call(s.path+route,command);
   expect(queued.status).toBe(201);
   expect(queued.data).toMatchObject({queued:true,costCents:0,dueTurn,cashCents:before.cashCents});
@@ -88,21 +74,19 @@ it('planejamento: reparo e reposição juntos exigem duas vagas e cobram uma vez
   expect((await view()).pendingOrders).toMatchObject([{id:'combined',kind:'refurbish',costCents:0}]);
   expect((await s.action(otherRepair,'blocked-by-queued-service')).data).toMatchObject(capacityError);
   expect((await view()).inventory[0]).toMatchObject({status:'available',condition:50,supplies:20});
-
   expect((await s.pass('service-start',2)).data.status).toBe('completed');
-  expect((await view()).inventory[0]).toMatchObject({status:'maintenance',task:'refurbish',dueTurn,condition:86,supplies:76});
+  expect((await view()).inventory[0]).toMatchObject({status:'maintenance',task:'refurbish',dueTurn,condition:80,supplies:90});
   expect((await s.action(otherRepair,'blocked-by-active-service')).data).toMatchObject(capacityError);
   expect((await s.call(s.path+'/command-center')).data.agenda.some((item:any)=>item.id===kit.id)).toBe(false);
-  expect((await s.pass('service-finish')).data.status).toBe('completed');
+  expect((await s.pass('service-finish',2)).data.status).toBe('completed');
   expect((await view()).inventory[0]).toMatchObject({status:'available',condition:100,supplies:100,refurbishCostCents:0});
   expect((await s.call(s.path)).data.cashCents).toBe(before.cashCents-cost);
-  const ledger=(await s.call(s.path+'/finances/ledger')).data;
-  expect(ledger.filter((e:any)=>e.entryType==='equipment_refurbish')).toEqual(expect.arrayContaining([
-   expect.objectContaining({amountCents:-Math.ceil(cost*1.4/logisticsConfig.serviceTurns),turn:before.currentTurn+1}),
-   expect.objectContaining({turn:dueTurn}),
-  ]));
+  const ledger=(await s.call(s.path+'/finances/ledger')).data.filter((e:any)=>e.entryType==='equipment_refurbish');
+  expect(ledger).toHaveLength(4);
+  expect(ledger).toEqual(expect.arrayContaining([expect.objectContaining({amountCents:-14500,turn:before.currentTurn+1}),expect.objectContaining({amountCents:-2500,turn:dueTurn})]));
+  expect(ledger.reduce((n:number,e:any)=>n-e.amountCents,0)).toBe(cost);
   expect((await view()).inventory[1]).toMatchObject({status:'maintenance',task:'refurbish'});
-  await s.pass('finish-automatic',logisticsConfig.serviceTurns);
+  await s.pass('finish-automatic',4);
   expect((await s.action(route,'unnecessary')).data.code).toBe('SERVICE_UNNECESSARY');
  }finally{s.db.close()}
 });

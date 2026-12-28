@@ -4,7 +4,7 @@ import {restFatiguePerTurn,recoveryHealthPerTurn,restTurns,emptyPersonnel} from 
 import {seedLogistics,facilityRestRate,facilityHealingRate,facilitySpeed,config,equipmentServiceTurns,equipmentServiceSlots,startEquipmentService,facilityTurn,automaticOperatorTreatment} from '../packages/engine/logistics.ts';
 import {vehicleCatalog,startVehicleMaintenance} from '../packages/engine/garage.ts';
 
-describe('balanceamento de recuperação (fase 2)',()=>{
+describe('balanceamento de recuperação (fase 3)',()=>{
  it('ativa a fadiga aprovada e preserva as taxas de cura e a escala das instalações',()=>{
   const l=seedLogistics(0);
   expect(restFatiguePerTurn).toBe(12);
@@ -20,13 +20,13 @@ describe('balanceamento de recuperação (fase 2)',()=>{
    expect(facilitySpeed(l,'garage')).toBe([1,1.4,1.8,2.4,3][level-1]);
   }
  });
- it.each(['maintenance','resupply','refurbish'] as const)('preserva o prazo e as vagas do serviço %s',task=>{
+ it.each(['maintenance','resupply','refurbish'] as const)('calcula o prazo proporcional e uma vaga para %s',task=>{
   const kit={catalog_id:'combat-1',condition:88,supplies:68,status:'available',task:null,due_turn:null,service_json:null};
-  expect(equipmentServiceTurns(task)).toBe(4);
-  expect(equipmentServiceSlots(task)).toBe(task==='refurbish'?2:1);
+  expect(equipmentServiceTurns(kit,task)).toBe(1);
+  expect(equipmentServiceSlots(task)).toBe(1);
   startEquipmentService(kit,task,10);
-  expect(kit.due_turn).toBe(14);
-  expect(JSON.parse(kit.service_json!)).toMatchObject({remaining:4,prepaid:false});
+  expect(kit.due_turn).toBe(11);
+  expect(JSON.parse(kit.service_json!)).toMatchObject({remaining:1,prepaid:false,mode:'kit-points'});
  });
  it('mantém os prazos por categoria de veículo, inclusive na criação do serviço',()=>{
   for(const vehicle of vehicleCatalog){

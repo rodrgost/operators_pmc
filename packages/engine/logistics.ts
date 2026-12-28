@@ -7,7 +7,6 @@ import {rules} from '../rules/index.ts';
 const recovery=recoveryRules.active;
 // Preserve the public configuration shape for existing projections and tests.
 export const config={...logisticsRules,
- serviceTurns:recovery.kitRepairBaseDays,
  seriousRecoveryTurns:recovery.seriousTreatmentMinimumDays,
  restFatiguePerTurn:recovery.restFatiguePerDay,
  infirmaryHealing:recovery.facilitySpeedPercent.map(percent=>recovery.infirmaryHealingPerDay*percent/100),
@@ -67,16 +66,22 @@ export function retireLogisticsKits(l:Logistics,turn:number){
  return ledger
 }
 type EquipmentService='maintenance'|'resupply'|'refurbish';
-// In phase 1 the work is still fixed-duration, with independent service parameters.
-export function equipmentServiceTurns(task:EquipmentService){
- if(task==='maintenance')return recovery.kitRepairBaseDays;
- if(task==='resupply')return recovery.kitResupplyBaseDays;
- return Math.max(recovery.kitRepairBaseDays,recovery.kitResupplyBaseDays);
+// Both channels run independently in parallel. Multipliers produce integral
+// rates at all five depot levels; round to avoid floating-point artifacts.
+function kitServiceRates(speed:number){
+ return {condition:Math.round(recovery.kitRepairConditionPerDay*speed),supplies:Math.round(recovery.kitResupplySuppliesPerDay*speed)};
+}
+export function equipmentServiceTurns(kit:any,task:EquipmentService,speed=1){
+ const rates=kitServiceRates(speed);
+ return Math.max(
+  task==='resupply'?0:Math.ceil(Math.max(0,100-kit.condition)/rates.condition),
+  task==='maintenance'?0:Math.ceil(Math.max(0,100-kit.supplies)/rates.supplies),
+ );
 }
 const depotPreparations=config.modules.find(m=>m.id==='depot')!.preparations!;
 export const depotServiceCapacity=(l:Logistics)=>depotPreparations[moduleLevel(l,'depot')-1];
 export const nextDepotServiceCapacity=(l:Logistics)=>depotPreparations[moduleLevel(l,'depot')]??null;
-export const equipmentServiceSlots=(task:string|null)=>task==='refurbish'?2:1;
+export const equipmentServiceSlots=(_task:string|null)=>1;
 export const occupiedDepotSlots=(l:Logistics)=>l.equipment.reduce((slots,kit)=>slots+(kit.status==='maintenance'?equipmentServiceSlots(kit.task):0),0);
 export const occupiedGarageSlots=(l:Logistics)=>l.vehicles.filter(vehicle=>vehicle.status==='maintenance').length;
 export function isEquipmentService(task:string):task is EquipmentService{return task==='maintenance'||task==='resupply'||task==='refurbish'}
@@ -85,12 +90,20 @@ export function serviceCost(k:any,task:EquipmentService):number{
  const c=itemType(k);
  return Math.ceil(c.priceCents*(100-(task==='maintenance'?k.condition:k.supplies))/(task==='maintenance'?200:500));
 }
-export function startEquipmentService(kit:any,task:EquipmentService,turn:number){
+// The day's charge is the difference between the cost of the outstanding
+// deficits before and after work. This telescopes exactly across interruptions.
+function equipmentServiceStep(kit:any,task:EquipmentService,speed:number){
+ const rates=kitServiceRates(speed);
+ const condition=task==='resupply'?kit.condition:Math.min(100,kit.condition+rates.condition);
+ const supplies=task==='maintenance'?kit.supplies:Math.min(100,kit.supplies+rates.supplies);
+ const updated={...kit,condition,supplies};
+ return {condition,supplies,charge:serviceCost(kit,task)-serviceCost(updated,task),days:equipmentServiceTurns(updated,task,speed)};
+}
+export function startEquipmentService(kit:any,task:EquipmentService,turn:number,speed=1){
  kit.status='maintenance';
  kit.task=task;
- const duration=equipmentServiceTurns(task);
- kit.service_json=JSON.stringify({remaining:duration,budget:serviceCost(kit,task),prepaid:false});
- kit.due_turn=turn+duration;
+ kit.service_json=JSON.stringify({mode:'kit-points',remaining:equipmentServiceTurns(kit,task),budget:serviceCost(kit,task),prepaid:false});
+ kit.due_turn=turn+equipmentServiceTurns(kit,task,speed);
 }
 
 export function automaticLogisticsServices(l:Logistics,turn:number,cash:number){
@@ -106,10 +119,9 @@ export function automaticLogisticsServices(l:Logistics,turn:number,cash:number){
   const tasks:EquipmentService[]=kit.condition<=kit.supplies?['maintenance','resupply']:['resupply','maintenance'];
   if(kit.condition<100&&kit.supplies<100)tasks.unshift('refurbish');
   for(const task of tasks){
-   const slots=equipmentServiceSlots(task),cost=serviceCost(kit,task),duration=equipmentServiceTurns(task);
-   if(slots>depotSlots||cost<=0||Math.ceil(cost*Math.min(duration,facilitySpeed(l,'depot'))/duration)>cash)continue;
-   startEquipmentService(kit,task,turn);
-   kit.due_turn=turn+Math.ceil(duration/facilitySpeed(l,'depot'));
+   const slots=equipmentServiceSlots(task),cost=serviceCost(kit,task),speed=facilitySpeed(l,'depot');
+   if(slots>depotSlots||cost<=0||equipmentServiceStep(kit,task,speed).charge>cash)continue;
+   startEquipmentService(kit,task,turn,speed);
    depotSlots-=slots;
 
    const title={maintenance:'Reparo automático iniciado',resupply:'Reposição automática iniciada',refurbish:'Reparo e reposição automáticos iniciados'}[task];
@@ -133,7 +145,7 @@ export function automaticLogisticsServices(l:Logistics,turn:number,cash:number){
  }
  return {cash,ledger,events};
 }
-type ServiceState={remaining:number;budget:number;prepaid:boolean};
+type ServiceState={remaining:number;budget:number;prepaid:boolean;mode?:'kit-points'};
 function serviceState(item:any,turn:number,quote:number):ServiceState{
  // Existing maintenance was paid in advance. Preserve its unused credit.
  return item.service_json?JSON.parse(item.service_json):{remaining:Math.max(1,item.due_turn-turn+1),budget:quote,prepaid:true};
@@ -155,6 +167,26 @@ export function logisticsServiceTurn(l:Logistics,turn:number,cash:number){
   const task=vehicle?'vehicle_maintenance':item.task;
   const quote=vehicle?vehicleMaintenanceCost(item):serviceCost(item,task);
   const state=serviceState(item,turn,quote),speed=facilitySpeed(l,vehicle?'garage':'depot');
+  if(!vehicle&&state.mode==='kit-points'){
+   const step=equipmentServiceStep(item,task,speed);
+   if(cash<step.charge||l.headquarters.arrears_cents>0){
+    item.due_turn=turn+equipmentServiceTurns(item,task,speed);
+    continue;
+   }
+   if(step.charge){cash-=step.charge;ledger.push({sourceId:'service:'+turn+':'+item.id,entryType:'equipment_'+task,turn,amountCents:-step.charge});}
+   item.condition=step.condition;item.supplies=step.supplies;
+   if(step.days===0){
+    item.status='available';item.due_turn=null;item.service_json=null;item.task=null;
+    events.push({type:'equipment_ready',title:'Kit disponível',description:itemType(item).name,important:false});
+   }else{
+    item.due_turn=turn+step.days;
+    state.remaining=equipmentServiceTurns(item,task);state.budget=serviceCost(item,task);
+    item.service_json=JSON.stringify(state);
+   }
+   continue;
+  }
+  // Grandfather in-flight fixed-duration jobs (including prepaid credits)
+  // and preserve the existing vehicle service algorithm until phase 4.
   const work=Math.min(state.remaining,speed),charge=Math.min(state.budget,Math.ceil(state.budget*work/state.remaining));
   if(!state.prepaid&&(cash<charge||l.headquarters.arrears_cents>0)){
    item.due_turn=turn+Math.ceil(state.remaining/speed);

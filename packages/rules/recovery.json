@@ -5,8 +5,8 @@
     "infirmaryHealingPerDay": 5,
     "seriousTreatmentMinimumDays": 8,
     "facilitySpeedPercent": [100, 140, 180, 240, 300],
-    "kitRepairBaseDays": 4,
-    "kitResupplyBaseDays": 4,
+    "kitRepairConditionPerDay": 15,
+    "kitResupplySuppliesPerDay": 35,
     "vehicleMaintenanceBaseDays": {
       "car": 4,
       "helicopter": 6,
@@ -14,8 +14,6 @@
     }
   },
   "planned": {
-    "kitRepairConditionPerDay": 15,
-    "kitResupplySuppliesPerDay": 35,
     "vehicleRepairConditionPerDay": {
       "car": 15,
       "helicopter": 10,
