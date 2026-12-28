@@ -71,22 +71,77 @@ it('avanço público persiste admissão, ocupação, cura, histórico e débito 
   const p=(await s.call(path+'/personnel')).data;
   await s.call(path+'/recruitment/hire',{requestId:'hire',expectedVersion:p.stateVersion,candidateId:p.candidates[0].id});
   await s.call(path+'/advance',{requestId:'commit-hire',expectedVersion:(await s.call(path)).data.stateVersion,turns:1,stopOnImportant:false});
-  s.db.prepare('UPDATE online_operators SET health=90 WHERE game_id=?').run(game.id);
+  s.db.prepare('UPDATE online_operators SET health=90,fatigue=60 WHERE game_id=?').run(game.id);
   const before=(await s.call(path)).data;
   const command={requestId:'admit',expectedVersion:before.stateVersion,turns:1,stopOnImportant:false};
   const first=await s.call(path+'/advance',command);
   expect(first.data.status).toBe('completed');
   expect((await s.call(path+'/advance',command)).data).toEqual(first.data);
   const admitted=(await s.call(path+'/personnel')).data.operators[0];
-  expect(admitted).toMatchObject({health:90,availability:'recovery',missionAvailable:true,reservation:{kind:'recovery'}});
+  expect(admitted).toMatchObject({health:90,fatigue:48,availability:'recovery',missionAvailable:true,reservation:{kind:'recovery'}});
   expect((await s.call(path+'/logistics')).data.facilityOccupancy.infirmary).toBe(1);
   expect((await s.call(path)).data.cashCents).toBe(before.cashCents-config.treatmentCostCents);
   expect(s.db.prepare("SELECT count(*) AS n FROM online_personnel_history WHERE game_id=? AND title='Tratamento automático iniciado'").get(game.id)).toEqual({n:1});
   await s.call(path+'/advance',{requestId:'heal',expectedVersion:first.data.stateVersion,turns:2,stopOnImportant:false});
-  expect((await s.call(path+'/personnel')).data.operators[0]).toMatchObject({health:100,reservation:null});
+  expect((await s.call(path+'/personnel')).data.operators[0]).toMatchObject({health:100,fatigue:24,reservation:null});
   expect((await s.call(path+'/logistics')).data.facilityOccupancy.infirmary).toBe(0);
   const ledger=(await s.call(path+'/finances/ledger')).data;
   expect(ledger.filter((entry:any)=>entry.entryType==='operator_treatment')).toHaveLength(1);
   expect(ledger.reduce((sum:number,entry:any)=>sum+entry.amountCents,0)).toBe((await s.call(path)).data.cashCents);
  }finally{s.db.close()}
+});
+
+it('recupera saúde e fadiga uma vez por dia e libera a vaga mesmo com fadiga restante',async()=>{
+ const l=seedLogistics(0);
+ let p=roster([95,95,99]);
+ p.operators[0].fatigue=48;
+ p.operators[1].fatigue=6;
+ automaticOperatorTreatment(l,p,1,100000);
+ const managed=facilityTurn(l,p,2);
+ // Even a stale routine must not apply a second recovery on the discharge day.
+ p=(await personnelTurn(p,2,100000,'seed',10,async()=>'',managed,{resting:['op-0','op-1'],training:[]})).personnel;
+ expect(p.operators.slice(0,2)).toMatchObject([{health:100,fatigue:36},{health:100,fatigue:0}]);
+ expect(p.reservations).toHaveLength(0);
+ automaticOperatorTreatment(l,p,2,100000);
+ expect(p.reservations).toMatchObject([{operator_id:'op-2',kind:'recovery',start_turn:2}]);
+ expect(l.activities.find(a=>a.operator_id==='op-0').status).toBe('completed');
+ p=(await personnelTurn(p,3,100000,'seed',10,async()=>'',facilityTurn(l,p,3))).personnel;
+ expect(p.operators[0]).toMatchObject({health:100,fatigue:24});
+});
+
+it('ferimento grave mantém oito dias mínimos, mesmo que saúde e fadiga atinjam o limite antes',async()=>{
+ const l=seedLogistics(0);
+ l.modules.find(m=>m.type==='infirmary').level=5;
+ let p=roster([65]);p.operators[0].fatigue=48;
+ automaticOperatorTreatment(l,p,1,100000);
+ for(let day=2;day<=8;day++){
+  p=(await personnelTurn(p,day,100000,'seed',10,async()=>'',facilityTurn(l,p,day))).personnel;
+  expect(p.reservations).toMatchObject([{kind:'recovery',end_turn:9}]);
+  expect(missionEligible(p,p.operators[0],day,l.activities)).toBe(false);
+ }
+ expect(p.operators[0]).toMatchObject({health:100,fatigue:0});
+ p=(await personnelTurn(p,9,100000,'seed',10,async()=>'',facilityTurn(l,p,9))).personnel;
+ expect(p.reservations).toHaveLength(0);
+ expect(missionEligible(p,p.operators[0],9,l.activities)).toBe(true);
+});
+
+it('tratamento legado sem atividade gerenciada recupera fadiga e mantém cura de quatro pontos',async()=>{
+ const p=roster([92]);p.operators[0].fatigue=30;
+ p.reservations.push({operator_id:'op-0',source_id:'legacy',kind:'recovery',start_turn:1,end_turn:3});
+ const result=await personnelTurn(p,2,100000,'seed',10,async()=>'',[],{resting:['op-0'],training:[]});
+ expect(result.personnel.operators[0]).toMatchObject({health:96,fatigue:18});
+ expect(result.personnel.reservations).toMatchObject([{kind:'recovery',end_turn:3}]);
+});
+
+it('tratamento utiliza a taxa do alojamento e preserva décimos sem acumular erros',async()=>{
+ const l=seedLogistics(0);
+ l.modules.find(m=>m.type==='administration').level=2;
+ let p=roster([80]);p.operators[0].fatigue=50.4;
+ automaticOperatorTreatment(l,p,1,100000);
+ for(const [day,fatigue] of [[2,33.6],[3,16.8],[4,0]]){
+  p=(await personnelTurn(p,day,100000,'seed',10,async()=>'',facilityTurn(l,p,day),undefined,undefined,0,16.8)).personnel;
+  expect(p.operators[0].fatigue).toBe(fatigue);
+ }
+ expect(p.operators[0].health).toBe(95);
+ expect(p.reservations).toHaveLength(1);
 });

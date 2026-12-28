@@ -42,7 +42,7 @@ describe('Visão geral da sede',()=>{
   expect(modules.map((item:any)=>h.facilityMetrics(item)[0].value)).toEqual([3,2,5,5,1,2])
   expect(h.facilityMetrics(modules[2])).toEqual([
    {label:'Armazenagem',value:5,maximum:6},
-   {label:'Vagas de serviço ocupadas',value:3,maximum:7},
+   {label:'Vagas de serviço ocupadas',value:2,maximum:7},
   ])
   expect(h.facilityMetrics(modules[3])[0].label).toBe('Vagas de análise restantes')
   expect(h.detailMetrics(modules[2])[0]).toEqual({label:'Armazenagem comprometida',value:5,maximum:6})

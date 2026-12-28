@@ -1,9 +1,10 @@
 import type {ReturnObjective} from './return-transport.ts';
+import recoveryRules from '../rules/recovery.json' with {type:'json'};
 
 const vehicleFamilies={
- car:{name:'Carro',deliveryTurns:4,maintenanceTurns:4,missionTypes:null},
- helicopter:{name:'Helicóptero',deliveryTurns:6,maintenanceTurns:6,missionTypes:['reconnaissance','extraction','rescue']},
- airplane:{name:'Avião',deliveryTurns:8,maintenanceTurns:8,missionTypes:['extraction','recovery']},
+ car:{name:'Carro',deliveryTurns:4,repairConditionPerDay:recoveryRules.active.vehicleRepairConditionPerDay.car,missionTypes:null},
+ helicopter:{name:'Helicóptero',deliveryTurns:6,repairConditionPerDay:recoveryRules.active.vehicleRepairConditionPerDay.helicopter,missionTypes:['reconnaissance','extraction','rescue']},
+ airplane:{name:'Avião',deliveryTurns:8,repairConditionPerDay:recoveryRules.active.vehicleRepairConditionPerDay.airplane,missionTypes:['extraction','recovery']},
 }
 
 export type VehicleFamily=keyof typeof vehicleFamilies
@@ -74,15 +75,27 @@ export function clientReturnVehicle(objective?:ReturnObjective|null){
  return objective?.kind==='passengers'&&objective.clientVehicleCatalogId?vehicleType(objective.clientVehicleCatalogId):undefined;
 }
 
+// Condition is tracked in tenths to keep fractional garage bonuses exact.
+function deficitTenths(vehicle:Vehicle){return Math.max(0,Math.round((100-vehicle.condition)*10))}
+function repairRateTenths(vehicle:Vehicle,speed:number){return Math.round(vehicleType(vehicle.catalog_id)!.repairConditionPerDay*speed*10)}
 export function vehicleMaintenanceCost(vehicle:Vehicle){
- const price=vehicleType(vehicle.catalog_id)!.priceCents
- return Math.ceil(price*Math.max(0.02,(100-vehicle.condition)/200))
+ const price=vehicleType(vehicle.catalog_id)!.priceCents,deficit=deficitTenths(vehicle)
+ // Legacy prepaid services without state still need their original credit.
+ if(!deficit&&!(vehicle.status==='maintenance'&&!vehicle.service_json))return 0
+ return Math.ceil(price*Math.max(40,deficit)/2000)
 }
-
-export function startVehicleMaintenance(vehicle:Vehicle,turn:number){
+export function vehicleMaintenanceTurns(vehicle:Vehicle,speed=1){
+ return Math.ceil(deficitTenths(vehicle)/repairRateTenths(vehicle,speed))
+}
+export function vehicleMaintenanceStep(vehicle:Vehicle,speed:number,budget=vehicleMaintenanceCost(vehicle)){
+ const deficit=deficitTenths(vehicle),rate=repairRateTenths(vehicle,speed),restored=Math.min(deficit,rate)
+ return {condition:(1000-deficit+restored)/10,days:Math.ceil((deficit-restored)/rate),charge:deficit?Math.min(budget,Math.ceil(budget*restored/deficit)):0}
+}
+export function startVehicleMaintenance(vehicle:Vehicle,turn:number,speed=1){
+ const budget=vehicleMaintenanceCost(vehicle)
  vehicle.status='maintenance'
- vehicle.service_json=JSON.stringify({remaining:vehicleType(vehicle.catalog_id)!.maintenanceTurns,budget:vehicleMaintenanceCost(vehicle),prepaid:false})
- vehicle.due_turn=turn+vehicleType(vehicle.catalog_id)!.maintenanceTurns
+ vehicle.service_json=JSON.stringify({mode:'vehicle-points',remaining:vehicleMaintenanceTurns(vehicle),budget,prepaid:false})
+ vehicle.due_turn=turn+vehicleMaintenanceTurns(vehicle,speed)
 }
 
 export function completeVehicleOrders(fleet:Vehicle[],turn:number){
@@ -111,6 +124,6 @@ export function useMissionVehicle(fleet:Vehicle[],missionId:string,stage:number,
  const vehicle=fleet.find(item=>item.mission_id===missionId)
  if(!vehicle||vehicle.condition<=0)return null
  const model=vehicleType(vehicle.catalog_id)!
- vehicle.condition=Math.max(0,vehicle.condition-vehicleStageWear)
+ vehicle.condition=Math.max(0,Math.round((vehicle.condition-vehicleStageWear)*10)/10)
  return {name:model.name,condition:vehicle.condition,fatigueReduction:Math.min(stageFatigue,model.fatigueReduction)}
 }

@@ -6,6 +6,7 @@ type Model=(typeof vehicleCatalog)[number]
 type FleetVehicle=Model&{
  catalogId:string
  maintenanceCostCents:number
+ serviceEstimate?:{days:number;projectedDueTurn:number|null;readyInDays:number|null;remainingCostCents:number;nextDayCostCents:number;prepaid:boolean;legacy:boolean;blocked:'arrears'|'cash'|null}|null
  condition:number
  status:'in_delivery'|'available'|'maintenance'|'in_mission'
  dueTurn:number|null
@@ -18,7 +19,7 @@ interface GarageOrder {
  command:{catalogId?:string}
 }
 const props=defineProps<{
- garage:{catalog:Model[];fleet:FleetVehicle[];level:number;serviceCapacity:number;occupiedServiceSlots:number;minimumCondition?:number}
+ garage:{catalog:Model[];fleet:FleetVehicle[];level:number;serviceCapacity:number;occupiedServiceSlots:number;minimumCondition?:number;repairSpeed?:number}
  orders:GarageOrder[]
  locked:boolean
  arrears:boolean
@@ -38,11 +39,13 @@ const view=ref<'owned'|'catalog'>('owned')
 const pendingPurchases=computed(()=>props.orders.filter(order=>order.kind==='vehicle_purchase'))
 const ownedCount=(id:string)=>props.garage.fleet.filter(vehicle=>vehicle.catalogId===id).length
 const statuses={available:'Disponível',in_delivery:'Em entrega',maintenance:'Em manutenção',in_mission:'Em missão'}
+function repairRate(model:Model){return new Intl.NumberFormat('pt-BR',{maximumFractionDigits:1}).format(Math.round(model.repairConditionPerDay*(props.garage.repairSpeed??1)*10)/10)}
 const minimumCondition=computed(()=>props.garage.minimumCondition??20)
 function fleetBadgeStatus(vehicle:FleetVehicle){
  return vehicle.status==='available'?(vehicle.condition>=minimumCondition.value?'ready':'unready'):vehicle.status==='in_mission'?'in_use':vehicle.status
 }
 function fleetBadgeLabel(vehicle:FleetVehicle){
+ if(vehicle.status==='maintenance')return statuses.maintenance+(vehicle.condition>=minimumCondition.value?' · apto para envio':' · não apto')
  if(vehicle.status==='available'&&vehicle.condition<minimumCondition.value)
   return vehicle.condition===0?'Requer manutenção':'Condição insuficiente'
  return statuses[vehicle.status]
@@ -79,11 +82,16 @@ const spendable=computed(()=>props.cashCents-props.orders.reduce((total,order)=>
     <template #metrics>
      <div><dt>Operadores</dt><dd>Até {{vehicle.operatorCapacity}}</dd></div>
      <div><dt>Capacidade de carga</dt><dd>{{transportLoadCapacity(vehicle.catalogId)}}</dd></div>
+     <div><dt>Reparo na garagem</dt><dd>{{repairRate(vehicle)}} pts/dia</dd></div>
     </template>
     <template #details>
      <p>{{vehicle.description}}</p>
-     <p v-if="vehicle.dueTurn!==null">{{vehicle.status==='maintenance'?'Conclusão estimada do serviço':'Entrega prevista'}} em {{dateAt(vehicle.dueTurn)}}</p>
-     <p v-else-if="vehicle.status==='available'&&vehicle.condition<100&&!maintenance(vehicle.id).length">Aguardando manutenção automática · estimativa {{money(vehicle.maintenanceCostCents)}}</p>
+     <p v-if="vehicle.status==='in_delivery'&&vehicle.dueTurn!==null">Entrega prevista em {{dateAt(vehicle.dueTurn)}}</p>
+     <template v-if="vehicle.serviceEstimate">
+      <p v-if="vehicle.status==='available'">Aguardando manutenção automática</p>
+      <p v-else-if="vehicle.serviceEstimate.projectedDueTurn!==null&&!vehicle.serviceEstimate.blocked">Conclusão estimada em {{dateAt(vehicle.serviceEstimate.projectedDueTurn)}}</p>
+      <RecoveryServiceEstimate :estimate="vehicle.serviceEstimate" :active="vehicle.status==='maintenance'" :money="money" />
+     </template>
     </template>
     <template #actions>
      <button type="button" class="secondary action-block" :disabled="locked||vehicle.status!=='available'||!!maintenance(vehicle.id).length" @click="emit('sell',vehicle)">Vender · {{money(Math.floor(vehicle.priceCents*vehicle.condition/200))}}</button>
@@ -111,7 +119,8 @@ const spendable=computed(()=>props.cashCents-props.orders.reduce((total,order)=>
      <div><dt>Operadores</dt><dd>Até {{model.operatorCapacity}}</dd></div>
      <div><dt>Capacidade de carga</dt><dd>{{transportLoadCapacity(model.id)}}</dd></div>
      <div><dt>Entrega</dt><dd>{{formatCampaignDuration(model.deliveryTurns)}}</dd></div>
-     <div><dt>Manutenção</dt><dd>{{formatCampaignDuration(model.maintenanceTurns)}}</dd></div>
+     <div><dt>Reparo base</dt><dd>{{model.repairConditionPerDay}} pts/dia</dd></div>
+     <div v-if="model.requiredGarageLevel<=garage.level"><dt>Reparo na garagem</dt><dd>{{repairRate(model)}} pts/dia</dd></div>
     </template>
     <template #details>
      <p>{{model.description}}</p>

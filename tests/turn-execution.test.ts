@@ -13,15 +13,15 @@ async function fixture(logistics=true){
 }
 for(const logistics of [true,false])it(`descanso progressivo conta o primeiro avanço e termina ao zerar (logística=${logistics})`,async()=>{
  const s=await fixture(logistics);try{
-  s.db.prepare('UPDATE online_operators SET fatigue=12 WHERE game_id=?').run(s.g.id);
+  s.db.prepare('UPDATE online_operators SET fatigue=27 WHERE game_id=?').run(s.g.id);
   const started=await s.action('/operators/'+s.operatorId+'/activities','rest',{type:'rest'});
   expect(started.data).toMatchObject({action:'activity',currentTurn:1,dueTurn:4});
-  expect((await s.people()).operators[0]).toMatchObject({fatigue:12,reservation:{start_turn:1,end_turn:4},restTurns:3});
+  expect((await s.people()).operators[0]).toMatchObject({fatigue:27,reservation:{start_turn:1,end_turn:4},restTurns:3});
   const center=(await s.call(s.path+'/command-center')).data;
   expect(center.pendingOrders).toHaveLength(0);
   expect(center.agenda).toContainEqual(expect.objectContaining({id:'activity-'+s.operatorId,dueTurn:4,firstPeriodPending:true}));
-  await s.pass('first');expect((await s.people()).operators[0]).toMatchObject({fatigue:7,availability:'rest',reservation:{end_turn:4}});
-  await s.pass('second');expect((await s.people()).operators[0].fatigue).toBe(2);
+  await s.pass('first');expect((await s.people()).operators[0]).toMatchObject({fatigue:15,availability:'rest',reservation:{end_turn:4}});
+  await s.pass('second');expect((await s.people()).operators[0].fatigue).toBe(3);
   await s.pass('third');expect((await s.people()).operators[0]).toMatchObject({fatigue:0,availability:'available',reservation:null});
  }finally{s.db.close()}
 });
@@ -34,7 +34,7 @@ it('descanso interrompe imediatamente, preserva recuperação e permite nova ord
   expect(stopped.data).toMatchObject({action:'activity_cancel',currentTurn:2});
   // Repeating the same command must return its original result after the reservation is gone.
   expect((await s.call(s.path+'/operators/'+s.operatorId+'/activities/cancel',body)).data).toEqual(stopped.data);
-  expect((await s.people()).operators[0]).toMatchObject({fatigue:35,reservation:null});
+  expect((await s.people()).operators[0]).toMatchObject({fatigue:28,reservation:null});
   expect((await s.call(s.path+'/orders')).data.orders).toHaveLength(0);
   expect((await s.action('/operators/'+s.operatorId+'/activities','resume-rest',{type:'rest'})).data).toMatchObject({action:'activity',currentTurn:2});
  }finally{s.db.close()}
@@ -50,13 +50,13 @@ it('descanso desnecessário é recusado e descanso curto termina no primeiro ava
 });
 it('desfazer descanso libera o operador; a rotina automática recupera fadiga no avanço',async()=>{
  const s=await fixture(false);try{
-  s.db.prepare('UPDATE online_operators SET fatigue=12 WHERE game_id=?').run(s.g.id);
+  s.db.prepare('UPDATE online_operators SET fatigue=24 WHERE game_id=?').run(s.g.id);
   const url='/operators/'+s.operatorId+'/activities';
   const started=await s.action(url,'rest',{type:'rest'});
   const undone=await s.action(url+'/cancel','undo');
   expect(undone.data).toMatchObject({activityUndone:true,refundedCents:0,cashCents:started.data.cashCents,currentTurn:1});
   await s.pass('after-undo');
-  expect((await s.people()).operators[0]).toMatchObject({fatigue:7,reservation:null});
+  expect((await s.people()).operators[0]).toMatchObject({fatigue:12,reservation:null});
  }finally{s.db.close()}
 });
 it('descanso antigo estende a previsão até zerar sem perder progresso',async()=>{
@@ -64,7 +64,7 @@ it('descanso antigo estende a previsão até zerar sem perder progresso',async()
   s.db.prepare('UPDATE online_operators SET fatigue=40 WHERE game_id=?').run(s.g.id);
   await s.action('/operators/'+s.operatorId+'/activities','rest',{type:'rest'});await s.pass('first');
   s.db.prepare('UPDATE online_reservations SET end_turn=3 WHERE game_id=?').run(s.g.id);
-  await s.pass('old-end');expect((await s.people()).operators[0]).toMatchObject({fatigue:30,availability:'rest',reservation:{end_turn:9}});
+  await s.pass('old-end');expect((await s.people()).operators[0]).toMatchObject({fatigue:16,availability:'rest',reservation:{end_turn:5}});
  }finally{s.db.close()}
 });
 it('contratar, selecionar formação, aceitar e enviar missão no mesmo planejamento',async()=>{
@@ -122,5 +122,25 @@ it('rotina recupera fadiga sem reservar operador sem treino automático',async()
   expect(after.operators.find((o:any)=>o.id===ids[0])).toMatchObject({availability:'available',baseActivity:null,fatigue:0});
   expect(after.familiarity).toEqual([]);
   expect(after.operators.map((o:any)=>o.xp)).toEqual(before.operators.map((o:any)=>o.xp));
+ }finally{s.db.close()}
+});
+
+it('tratamento manual libera vaga e persiste fadiga fracionária; descanso automático continua só no dia seguinte',async()=>{
+ const s=await fixture();try{
+  s.db.prepare("UPDATE online_hq_modules SET level=2 WHERE type='administration' AND game_id=?").run(s.g.id);
+  s.db.prepare('UPDATE online_operators SET health=95,fatigue=50 WHERE id=?').run(s.operatorId);
+  const started=await s.action('/operators/'+s.operatorId+'/activities','care',{type:'recovery'});
+  expect(started.status).toBe(200);
+  expect((await s.call(s.path+'/logistics')).data.facilityOccupancy.infirmary).toBe(1);
+  await s.pass('discharge');
+  expect((await s.people()).operators[0]).toMatchObject({health:100,fatigue:33.2,reservation:null,baseActivity:'rest',restTurns:2});
+  expect((await s.call(s.path+'/logistics')).data.facilityOccupancy.infirmary).toBe(0);
+  expect(s.db.prepare('SELECT fatigue FROM online_operators WHERE id=?').get(s.operatorId)).toMatchObject({fatigue:33.2});
+  await s.pass('rest-next-day');
+  expect((await s.people()).operators[0]).toMatchObject({health:100,fatigue:16.4,reservation:null,restTurns:1});
+  await s.pass('rest-finish');
+  expect((await s.people()).operators[0]).toMatchObject({health:100,fatigue:0,reservation:null,restTurns:0});
+  const ledger=(await s.call(s.path+'/finances/ledger')).data;
+  expect(ledger.filter((entry:any)=>entry.entryType==='operator_treatment')).toHaveLength(1);
  }finally{s.db.close()}
 });

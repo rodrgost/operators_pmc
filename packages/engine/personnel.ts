@@ -1,12 +1,19 @@
 import {isMonthStart,nextMonthTurn} from '../rules/campaign-time.ts';
 import {operatorIdentity,uniqueOperatorName,operatorAppearance} from './content.ts';
-import balance from '../rules/personnel.json' with { type:'json' };
+import personnelRules from '../rules/personnel.json' with { type:'json' };
+import recoveryRules from '../rules/recovery.json' with { type:'json' };
 import operationsRules from '../rules/operations.json' with { type:'json' };
 import {rules} from '../rules/index.ts';
-export { balance };
-export const restFatiguePerTurn=balance.restFatigue/balance.activityTurns;
-export const restTurns=(fatigue:number,rate=restFatiguePerTurn)=>Math.max(1,Math.ceil(fatigue/rate));
-export const recoveryHealthPerTurn=balance.recoveryHealth/balance.activityTurns;
+// Compatibility fields are derived; daily recovery no longer depends on activityTurns.
+export const balance={...personnelRules,
+ restFatigue:recoveryRules.active.restFatiguePerDay*personnelRules.activityTurns,
+ recoveryHealth:recoveryRules.active.legacyHealingPerDay*personnelRules.activityTurns,
+};
+export const restFatiguePerTurn=recoveryRules.active.restFatiguePerDay;
+// Recovery is measured in tenths of a point; avoid floating-point noise in dates and state.
+export const fatigueAfterRest=(fatigue:number,rate=restFatiguePerTurn)=>Math.max(0,Math.round((fatigue-rate)*10)/10);
+export const restTurns=(fatigue:number,rate=restFatiguePerTurn)=>Math.max(1,Math.ceil(Math.round(fatigue*10)/Math.round(rate*10)));
+export const recoveryHealthPerTurn=recoveryRules.active.legacyHealingPerDay;
 export const maximumCandidateLevel=operationsRules.maximumLevel-1;
 export const attributes=['combat','stealth','technical','perception','endurance','leadership'] as const;
 export const specializations=['assault','sniper','explosives','drone','medic'] as const;
@@ -146,14 +153,17 @@ export async function personnelTurn(original:Personnel,turn:number,cash:number,s
    add('salary_paid','Salário pago',JSON.parse(op.profile_json).name+' · pagamento confirmado.');record('salary:'+c.id+':'+turn,'salary_paid','Salário pago',{operatorId:op.id,amountCents:amount});
   }else if(due){op.morale=clamp(op.morale-balance.missedPayMorale);op.loyalty=clamp(op.loyalty-balance.missedPayLoyalty);add('salary_unpaid','Salário em atraso',JSON.parse(op.profile_json).name+' · caixa insuficiente.');record('unpaid:'+c.id+':'+turn,'salary_unpaid','Salário em atraso',{operatorId:op.id,arrearsCents:c.arrears_cents});}
  }
+ const recovered=new Set(managedIds);
  for(const r of p.reservations.filter(r=>r.kind==='rest')){
   const op=p.operators.find(o=>o.id===r.operator_id);if(!op)continue;
-  if(!managedIds.includes(op.id))op.fatigue=clamp(op.fatigue-restRate);
+  if(!recovered.has(op.id)){op.fatigue=fatigueAfterRest(op.fatigue,restRate);recovered.add(op.id);}
   r.end_turn=turn+(op.fatigue>0?restTurns(op.fatigue,restRate):0);
  }
- for(const r of p.reservations.filter(r=>r.kind==='recovery'&&!managedIds.includes(r.operator_id))){
+ for(const r of p.reservations.filter(r=>r.kind==='recovery'&&!recovered.has(r.operator_id))){
   const op=p.operators.find(o=>o.id===r.operator_id);if(!op)continue;
   op.health=clamp(op.health+recoveryHealthPerTurn);
+  op.fatigue=fatigueAfterRest(op.fatigue,restRate);
+  recovered.add(op.id);
   r.end_turn=turn+Math.ceil((100-op.health)/recoveryHealthPerTurn);
  }
  const ended=p.reservations.filter(r=>r.kind!=='mission'&&r.end_turn<=turn);
@@ -162,7 +172,11 @@ export async function personnelTurn(original:Personnel,turn:number,cash:number,s
  }
  for(const id of routine.resting){
   const op=p.operators.find(o=>o.id===id);
-  if(op)op.fatigue=clamp(op.fatigue-restRate);
+  // The routine was selected before missions and facility processing. Never rest twice
+  // or recover while still reserved, including on the day of discharge.
+  if(op&&!recovered.has(id)&&!p.reservations.some(r=>r.operator_id===id)){
+   op.fatigue=fatigueAfterRest(op.fatigue,restRate);recovered.add(id);
+  }
  }
  if(ended.length)add('activity_completed','Atividades concluídas',ended.length+' operador(es) concluíram atividades.');
  p.reservations=p.reservations.filter(r=>!ended.includes(r));

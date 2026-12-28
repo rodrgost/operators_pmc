@@ -9,5 +9,5 @@ withDefaults(defineProps<{
 </script>
 
 <template>
-  <MetricBar class="hq-condition" :label="label" :value="value" :maximum="100" :display-value="value+'%'" :tone="tone" size="standard" />
+  <MetricBar class="hq-condition" :label="label" :value="value" :maximum="100" :display-value="new Intl.NumberFormat('pt-BR',{maximumFractionDigits:1}).format(value)+'%'" :tone="tone" size="standard" />
 </template>

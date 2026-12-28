@@ -8,13 +8,14 @@ it('cobra apenas os dias trabalhados, melhora gradualmente e pausa sem caixa',()
  const quote=serviceCost(kit,'refurbish');
  startEquipmentService(kit,'refurbish',0);
  expect(ready(kit)).toBe(true);
- expect(occupiedDepotSlots(l)).toBe(2);
+ expect(occupiedDepotSlots(l)).toBe(1);
  const noCash=logisticsServiceTurn(l,1,0);
  expect(noCash.ledger).toEqual([]);expect(kit.condition).toBe(50);expect(kit.due_turn).toBe(5);
  let cash=quote,total=0;
  for(let day=2;day<=5;day++){
   const result=logisticsServiceTurn(l,day,cash);cash=result.cash;total+=result.ledger.reduce((n,e)=>n-e.amountCents,0);
-  if(day===2){expect(kit.condition).toBeGreaterThan(50);expect(kit.condition).toBeLessThan(100);}
+  if(day===2)expect(kit).toMatchObject({condition:65,supplies:85});
+  if(day===3)expect(kit).toMatchObject({condition:80,supplies:100,status:'maintenance'});
  }
  expect(total).toBe(quote);expect(cash).toBe(0);
  expect(kit).toMatchObject({condition:100,supplies:100,status:'available',due_turn:null,service_json:null});
