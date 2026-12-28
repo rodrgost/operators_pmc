@@ -16,6 +16,7 @@
   "trainingProgressPerTurn": 28,
   "restFatiguePerTurn": 5,
   "overflowMonthlyCents": 2000,
+  "minimumBillingDays": 15,
   "trainingEfficiency": [
     100,
     110,

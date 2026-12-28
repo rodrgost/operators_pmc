@@ -3,6 +3,7 @@ import operationsConfig from '../rules/operations.json' with {type:'json'};
 import {completeVehicleOrders,startVehicleMaintenance,vehicleMaintenanceCost,vehicleType,type Vehicle} from './garage.ts';
 import {employment,injurySeverity,type Personnel} from './personnel.ts';
 import {rules} from '../rules/index.ts';
+import {campaignTimeAt,currentMonthTurn,isMonthStart,nextMonthTurn,type CampaignCalendar} from '../rules/campaign-time.ts';
 export {config};
 export interface Logistics {headquarters:any;modules:any[];equipment:any[];vehicles:Vehicle[];assignments:any[];progress:any[];activities:any[]}
 export const catalog=[...config.categories,...config.legacyCategories].flatMap(category=>[1,2,3].map(quality=>({
@@ -34,7 +35,8 @@ export function ensureLogisticsModules(l:Logistics){
  }
 }
 export function moduleUpgradeScale(type:string,level:number){return type==='intelligence'?level+1:level;}
-export function seedLogistics(turn:number):Logistics{return {headquarters:{name:'Sede central',activated_turn:turn,arrears_cents:0,last_bill_turn:Math.floor(turn/rules.turnsPerMonth)*rules.turnsPerMonth},modules:config.modules.map(m=>initialModule(m.id)),equipment:[],vehicles:[],assignments:[],progress:[],activities:[]}}
+const defaultCalendar:CampaignCalendar={startDate:rules.startDate};
+export function seedLogistics(turn:number,calendar=defaultCalendar):Logistics{return {headquarters:{name:'Sede central',activated_turn:turn,arrears_cents:0,last_bill_turn:currentMonthTurn(calendar,turn)},modules:config.modules.map(m=>initialModule(m.id)),equipment:[],vehicles:[],assignments:[],progress:[],activities:[]}}
 export function ready(k:any){return ['available','maintenance'].includes(k.status)&&!k.mission_id&&k.condition>=config.minimumCondition&&k.supplies>=config.minimumSupplies}
 export function missionLoad(kits:any[]){return kits.reduce((n,k)=>n+itemType(k).missionWeight,0)}
 export function transportLoadCapacity(catalogId?:string){
@@ -243,10 +245,19 @@ export function facilityTurn(l:Logistics,p:Personnel,turn:number){const managed:
   if(r.end_turn<=turn)a.status='completed';
  }return managed;
 }
-export function facilitiesFinance(l:Logistics,turn:number,cash:number){const ledger:any[]=[],events:any[]=[];const h=l.headquarters;
- if(turn%rules.turnsPerMonth===0&&turn>h.last_bill_turn&&turn>h.activated_turn){h.arrears_cents+=monthlyMaintenance(l);h.last_bill_turn=turn;}
+// Saves from the 28-day cycle may have paid days before the first; that payment also covers the coming month.
+export function nextHeadquartersBill(headquarters:{activated_turn:number;last_bill_turn:number},turn:number,calendar=defaultCalendar){
+ const {activated_turn,last_bill_turn}=headquarters;
+ const day=(value:number)=>campaignTimeAt(calendar.startDate,0,value,calendar.dailyFromTurn).getTime()/86_400_000;
+ let next=nextMonthTurn(calendar,turn);
+ while(next<=activated_turn||next<=last_bill_turn||(last_bill_turn>0&&day(next)-day(last_bill_turn)<config.minimumBillingDays))next=nextMonthTurn(calendar,next);
+ return next;
+}
+export function facilitiesFinance(l:Logistics,turn:number,cash:number,calendar=defaultCalendar){const ledger:any[]=[],events:any[]=[];const h=l.headquarters;
+ const monthStart=isMonthStart(calendar,turn);
+ if(monthStart&&nextHeadquartersBill(h,turn-1,calendar)===turn){h.arrears_cents+=monthlyMaintenance(l);h.last_bill_turn=turn;}
  if(h.arrears_cents>0&&cash>=h.arrears_cents){const cost=h.arrears_cents;cash-=cost;h.arrears_cents=0;ledger.push({sourceId:'hq:'+turn,entryType:'headquarters_maintenance',turn,amountCents:-cost});events.push({type:'hq_maintenance_paid',title:'Manutenção da sede paga',description:'Custos de infraestrutura quitados.',important:false})}
- else if(turn%rules.turnsPerMonth===0&&h.arrears_cents>0)events.push({type:'hq_maintenance_unpaid',title:'Manutenção da sede em atraso',description:'Dívida acumulada. Novos investimentos e missões suspensos; retornos e tratamento preservados.',important:false});
+ else if(monthStart&&h.arrears_cents>0)events.push({type:'hq_maintenance_unpaid',title:'Manutenção da sede em atraso',description:'Dívida acumulada. Novos investimentos e missões suspensos; retornos e tratamento preservados.',important:false});
  return {cash,ledger,events};
 }
 export function logisticsCanonical(l:Logistics){return {headquarters:l.headquarters,...Object.fromEntries(['modules','equipment','assignments','progress','activities',...(l.vehicles.length?['vehicles']:[])].map(k=>[k,[...(l as any)[k]].filter((a:any)=>k!=='assignments'||a.status==='assigned').sort((a:any,b:any)=>JSON.stringify(a).localeCompare(JSON.stringify(b),'en'))]))}}

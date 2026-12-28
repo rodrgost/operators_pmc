@@ -6,7 +6,7 @@ import {turnDuration,turnReview} from '../apps/web/utils/turnReview.ts'
 import {nextAdvance} from '../apps/web/utils/turnSelection.ts'
 import {rules} from '../packages/rules/index.ts'
 import * as campaignTime from '../packages/rules/campaign-time.ts'
-import {campaignAgendaWeek,nextCampaignMonth,formatCampaignEvent,formatCampaignInterval,formatCampaignReport,formatCampaignTurn} from '../apps/web/utils/campaignTime.ts'
+import {campaignAgendaWeek,formatCampaignEvent,formatCampaignInterval,formatCampaignReport,formatCampaignTurn} from '../apps/web/utils/campaignTime.ts'
 function fixture(overrides:any={},storage=new Map<string,string>()){
  const props:any={game:{id:'g',date:'2030-01-31T18:00:00Z',currentTurn:0,stateVersion:1},command:{pendingOrders:[],agenda:[],advanceForecasts:[]},turns:1,busy:false,locked:false,pending:false,result:null,...overrides}
  const events:any[]=[],watchers:any[]=[],mounts:(()=>void)[]=[]
@@ -86,8 +86,9 @@ it('mostra a duração e identifica o próximo compromisso no seletor',()=>{
  const f=fixture({command:{agenda:[{dueTurn:7,title:'Entrega'}]},turns:7})
  expect(f.h.turnLabel(7)).toBe('1 semana · próximo compromisso')
  expect(f.h.advanceReason.value).toBe('Próximo compromisso · Entrega')
- expect([0,7,27,28].map(nextCampaignMonth)).toEqual([28,28,28,56])
- expect(f.h.turnLabel(28)).toBe('1 mês · 28 dias')
+ expect(f.h.turnLabel(28)).toBe('1 mês · 28 dias') // 31 de janeiro a 28 de fevereiro.
+ const midJanuary=fixture({game:{id:'g',date:'2030-01-15T00:00:00Z',currentTurn:14,stateVersion:1}})
+ expect(midJanuary.h.turnLabel(31)).toBe('1 mês · 31 dias')
 })
 it('a visão semanal reúne os compromissos visíveis de domingo a sábado e permite consultar a semana seguinte',()=>{
  const game={id:'g',currentTurn:8,date:'2030-01-05T12:00:00Z'}

@@ -8,6 +8,8 @@
   "rivalJobTurns": 4,
   "rivalFailureRewardIncrease": 0.20,
   "rivalReofferTurns": 28,
+  "eventOfferTurns": 28,
+  "publicHistoryTurns": 28,
   "rivalCostCents": 50000,
   "rivalMonthlyCents": 200000,
   "rivalBudgetCapCents": 50000000,

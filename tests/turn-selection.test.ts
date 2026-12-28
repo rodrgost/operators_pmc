@@ -15,7 +15,7 @@ it('sugere um dia para confirmar contratações pendentes',()=>{
 });
 it('ignora prazos vencidos e respeita o limite do lote',()=>{
  expect(nextTurnCount(5,{agenda:[{dueTurn:4},{dueTurn:5},{dueTurn:9}]})).toBe(4);
- expect(nextTurnCount(0,{agenda:[{dueTurn:60}]})).toBe(28);
+ expect(nextTurnCount(0,{agenda:[{dueTurn:60}]})).toBe(31);
 });
 it('planejamento com duração sugere o próximo acontecimento, contando o primeiro período',()=>{
  expect(nextTurnCount(1,{pendingOrders:[{dueTurn:4}],agenda:[{dueTurn:28}]})).toBe(3);
@@ -29,7 +29,7 @@ it('prazos que exigem decisão param antes de vencer, mantendo um período para 
 it('explica a parada antes do prazo e só associa eventos alcançáveis',()=>{
  const deadline={dueTurn:8,requiresAction:true,title:'Mobilizar contrato'};
  expect(nextAdvance(0,{agenda:[{dueTurn:7,title:'Salários'},deadline]})).toEqual({turns:7,item:deadline,beforeDeadline:true});
- expect(nextAdvance(0,{agenda:[{dueTurn:29,title:'Entrega'}]})).toEqual({turns:28});
+ expect(nextAdvance(0,{agenda:[{dueTurn:32,title:'Entrega'}]})).toEqual({turns:31});
  expect(nextAdvance(7,{agenda:[deadline]})).toEqual({turns:1,item:deadline,beforeDeadline:false});
 });
 

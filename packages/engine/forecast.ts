@@ -1,4 +1,4 @@
-import {monthlyMaintenance,type Logistics} from './logistics.ts';
+import {monthlyMaintenance,nextHeadquartersBill,type Logistics} from './logistics.ts';
 import {nextRecruitmentTurn,type Personnel} from './personnel.ts';
 import type {Operations} from './operations.ts';
 
@@ -14,7 +14,7 @@ export function financialForecast(turn:number,cashCents:number,personnel:Personn
   for(const c of contracts)if(c.status==='active'&&c.start_turn<current&&c.next_pay_turn<=current){salaryCents+=c.salary_cents;c.next_pay_turn=nextRecruitmentTurn(startDate,current,dailyFromTurn);}
   if(l){
    for(const m of l.modules)if(m.target_level&&m.due_turn<=current){m.level=m.target_level;m.target_level=null;}
-   if(current%rules.turnsPerMonth===0&&current>l.headquarters.last_bill_turn&&current>l.headquarters.activated_turn){headquartersCents+=monthlyMaintenance(l);l.headquarters.last_bill_turn=current;}
+   if(nextHeadquartersBill(l.headquarters,current-1,{startDate,dailyFromTurn})===current){headquartersCents+=monthlyMaintenance(l);l.headquarters.last_bill_turn=current;}
   }
   const refundCents=(operations?.missions??[]).filter(m=>m.status==='returning'&&m.stage_due_turn<=current).reduce((n,m)=>n+m.advance_cents,0);
   const obligationsCents=debtCents+salaryCents+headquartersCents+refundCents;

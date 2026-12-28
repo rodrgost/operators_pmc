@@ -1,4 +1,4 @@
-import {campaignTimeAt} from '../rules/campaign-time.ts';
+import {isMonthStart,nextMonthTurn} from '../rules/campaign-time.ts';
 import {operatorIdentity,uniqueOperatorName,operatorAppearance} from './content.ts';
 import balance from '../rules/personnel.json' with { type:'json' };
 import operationsRules from '../rules/operations.json' with { type:'json' };
@@ -32,12 +32,10 @@ export function uniqueCandidateNames(candidates:any[],operators:any[]=[]){
  });
 }
 export const recruitmentCycleOffset=1_000_000_000;
-export function recruitmentMonth(date:Date){return date.getUTCFullYear()*12+date.getUTCMonth();}
+// Campaigns saved before calendar months store recruitment as a 28-turn cycle number.
+export const legacyRecruitmentCycleTurns=28;
 export function nextRecruitmentTurn(startDate:string,turn:number,dailyFromTurn=0){
- const current=recruitmentMonth(campaignTimeAt(startDate,0,turn,dailyFromTurn));
- let next=turn+1;
- while(recruitmentMonth(campaignTimeAt(startDate,0,next,dailyFromTurn))===current)next++;
- return next;
+ return nextMonthTurn({startDate,dailyFromTurn},turn);
 }
 export function candidateLevel(reputation:number,roll:number){
  const bands=balance.recruitmentReputationBands;
@@ -168,6 +166,6 @@ export async function personnelTurn(original:Personnel,turn:number,cash:number,s
  }
  if(ended.length)add('activity_completed','Atividades concluídas',ended.length+' operador(es) concluíram atividades.');
  p.reservations=p.reservations.filter(r=>!ended.includes(r));
- if(recruitmentMonth(campaignTimeAt(startDate,0,turn,dailyFromTurn))!==recruitmentMonth(campaignTimeAt(startDate,0,turn-1,dailyFromTurn))){p.candidates=await market(seed,recruitmentCycleOffset+turn,reputation,digest,p.operators);add('recruitment_refreshed','Mercado renovado','Novos candidatos disponíveis para contratação.');}
+ if(isMonthStart({startDate,dailyFromTurn},turn)){p.candidates=await market(seed,recruitmentCycleOffset+turn,reputation,digest,p.operators);add('recruitment_refreshed','Mercado renovado','Novos candidatos disponíveis para contratação.');}
  return {personnel:p,cash,ledger,events,history,status:p.contracts.some(c=>c.arrears_cents>0)?'financial_crisis' as const:'active' as const};
 }

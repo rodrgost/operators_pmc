@@ -5,6 +5,7 @@ import {NORMAL_V1,eventProbability,rivalActs,rivalWindow,reward,type DifficultyP
 import config from '../rules/world.json' with {type:'json'};
 
 import {countries,organizations,rules} from '../rules/index.ts';
+import {isMonthStart,type CampaignCalendar} from '../rules/campaign-time.ts';
 
 import {config as operationConfig,type Operations} from './operations.ts';
 
@@ -109,11 +110,11 @@ export function worldEvent(w:World,r:any,turn:number,type:string,category:string
 
 function change(r:any,effects:any){for(const m of metrics)r[m]=clamp(r[m]+(effects[m]??0));}
 
-async function updateDiplomacy(w:World, turn:number, seed:string, digest:Digest) {
+async function updateDiplomacy(w:World, turn:number, seed:string, digest:Digest, monthStart:boolean) {
  const rivalry=w.relations.find(r=>r.org_low==='gov-norvik'&&r.org_high==='gov-solmar');
  if(!rivalry)return;
  rivalry.value=diplomaticValue(rivalry);
- if(turn%rules.turnsPerMonth!==0 || w.conflicts.some(c=>c.status==='active'&&c.cause_id.startsWith('world-border_incident-')))return;
+ if(!monthStart || w.conflicts.some(c=>c.status==='active'&&c.cause_id.startsWith('world-border_incident-')))return;
 
  const [solmar,norvik]=['solmar','norvik'].map(id=>w.regions.find(r=>r.country_id===id));
  if(!solmar||!norvik)return;
@@ -136,7 +137,8 @@ async function updateDiplomacy(w:World, turn:number, seed:string, digest:Digest)
  }
 }
 
-export async function worldTurn(original:World,operations:Operations,turn:number,seed:string,digest:Digest,profile:DifficultyProfile=NORMAL_V1){
+export async function worldTurn(original:World,operations:Operations,turn:number,seed:string,digest:Digest,profile:DifficultyProfile=NORMAL_V1,calendar:CampaignCalendar={startDate:rules.startDate}){
+ const monthStart=isMonthStart(calendar,turn);
 
  const w:World=structuredClone(original),o:Operations=structuredClone(operations);
 
@@ -218,7 +220,7 @@ export async function worldTurn(original:World,operations:Operations,turn:number
 
   const governor=w.organizations.find(o=>o.id==='gov-'+r.country_id)!;
 
-  if(turn%rules.turnsPerMonth===0){governor.resources=clamp(governor.resources+(r.stability>=50?1:-1));}
+  if(monthStart){governor.resources=clamp(governor.resources+(r.stability>=50?1:-1));}
 
   const activeEvents=w.events.filter(e=>e.region_id===r.id&&e.status==='active').length;
 
@@ -272,9 +274,9 @@ export async function worldTurn(original:World,operations:Operations,turn:number
 
  }
 
- if(turn%rules.turnsPerMonth===0)for(const org of w.organizations.filter(o=>o.type==='corporation'))org.resources=clamp(org.resources+(w.regions.reduce((n,r)=>n+r.economy,0)/w.regions.length>=55?1:-1));
+ if(monthStart)for(const org of w.organizations.filter(o=>o.type==='corporation'))org.resources=clamp(org.resources+(w.regions.reduce((n,r)=>n+r.economy,0)/w.regions.length>=55?1:-1));
 
- if(turn%rules.turnsPerMonth===0)for(const r of w.rivals)r.budget_cents=Math.max(0,r.budget_cents-config.rivalMonthlyCents);
+ if(monthStart)for(const r of w.rivals)r.budget_cents=Math.max(0,r.budget_cents-config.rivalMonthlyCents);
 
  if(rivalActs(turn,config.rivalCadence,profile)){
 
@@ -298,7 +300,7 @@ export async function worldTurn(original:World,operations:Operations,turn:number
 
  }
 
- await updateDiplomacy(w,turn,seed,digest);
+ await updateDiplomacy(w,turn,seed,digest,monthStart);
  validateWorld(w);return {world:w,operations:o};
 
 }
@@ -428,7 +430,7 @@ export async function publishWorldContracts(w:World,o:Operations,seed:string,tur
 
   const estimate=(v:number,i:number)=>{const center=clamp(v+parseInt(h.slice(i,i+4),16)%9-4);return {min:Math.max(1,center-12),max:Math.min(100,center+12)}};
 
-  o.contracts.push({id,type:template.type,title:content.title+' · '+r.name,region_id:r.id,client_id:'gov-'+r.country_id,source:'world_event',origin_event_id:e.id,offered_turn:turn,expires_turn:turn+rules.turnsPerMonth,difficulty,risk,intel_json:JSON.stringify({estimatedDifficulty:estimate(difficulty,0),estimatedRisk:estimate(risk,4),confidence:45,source:'Contratante / notícia do país',collectedTurn:turn,narrative:content,returnObjective:scope?.objective,securityCoverage:security?.coverage}),reward_cents:reward(Math.round(template.rewardCents*(1+r.tension/200))+(scope?.premiumCents??0)+(security?.premiumCents??0),profile),minimum_operators:security?.coverage.minimumOperators??2,status:'available'});e.contract_id=id;
+  o.contracts.push({id,type:template.type,title:content.title+' · '+r.name,region_id:r.id,client_id:'gov-'+r.country_id,source:'world_event',origin_event_id:e.id,offered_turn:turn,expires_turn:turn+config.eventOfferTurns,difficulty,risk,intel_json:JSON.stringify({estimatedDifficulty:estimate(difficulty,0),estimatedRisk:estimate(risk,4),confidence:45,source:'Contratante / notícia do país',collectedTurn:turn,narrative:content,returnObjective:scope?.objective,securityCoverage:security?.coverage}),reward_cents:reward(Math.round(template.rewardCents*(1+r.tension/200))+(scope?.premiumCents??0)+(security?.premiumCents??0),profile),minimum_operators:security?.coverage.minimumOperators??2,status:'available'});e.contract_id=id;
 
  }
 

@@ -1,5 +1,4 @@
 import {campaignDateTime,campaignDayOffset,campaignDuration,campaignTimeAt} from '../../../packages/rules/campaign-time.ts'
-import {rules} from '../../../packages/rules/index.ts'
 import operationsConfig from '../../../packages/rules/operations.json' with {type:'json'}
 
 type CampaignClock = {date:string;currentTurn:number;dailyFromTurn?:number}
@@ -58,10 +57,6 @@ export function formatCampaignReport(description:string|undefined) {
   ?.replace('O andamento desta fase exigiu um turno adicional.','O andamento desta fase exigiu mais tempo.')
   .replace('O objetivo desta fase não foi resolvido dentro do turno previsto.','O prazo previsto para esta fase terminou com o objetivo pendente.')
   .replace(/ Consulte as condições atuais da formação\.$/,'')
-}
-
-export function nextCampaignMonth(turn:number) {
- return (Math.floor(turn/rules.turnsPerMonth)+1)*rules.turnsPerMonth
 }
 
 export function nextCommercialContractRefresh(turn:number) {

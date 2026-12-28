@@ -3,6 +3,9 @@
 ## Não publicado — 2026-12-28
 
 - PMCs rivais podem assumir ofertas após 1 dia de exposição, em vez de 4. O ritmo de um contrato a cada 4 dias no Normal não muda.
+- O mês do jogo passa a ser o do calendário. Manutenção da sede, vagas de Inteligência, custo mensal das rivais, recursos de governos e empresas, diplomacia e fechamento mensal viram no dia 1º, como salários e candidatos.
+- A opção "1 mês" avança até o mesmo dia do mês seguinte, e o limite por avanço sobe de 28 para 31 dias.
+- Em campanhas salvas, a sede só volta a cobrar no primeiro dia 1º que esteja a pelo menos 15 dias da última cobrança.
 
 ## Não publicado — 2026-12-12
 

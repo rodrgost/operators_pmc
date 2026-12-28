@@ -113,22 +113,22 @@ it('resposta e retirada são registradas agora; execução e devolução do adia
 });
 it('comando sugere duração da compra e prevê folha, sede e ordens no intervalo selecionado',async()=>{
  const s=await fixture();try{
-  await s.pass('to-27',23);
+  await s.pass('to-30',26);
   await s.action('/equipment/purchases','extra-kit',{catalogId:'combat-1',quantity:1});
   const before=await s.state(),center=(await s.call(s.path+'/command-center')).data,f=center.advanceForecasts[0];
-  expect(nextTurnCount(27,center)).toBe(1); // Payroll and headquarters fall before the delivery.
-  expect(f.salaryCents).toBe(0);expect(f.headquartersCents).toBe(50000);
+  expect(nextTurnCount(30,center)).toBe(1); // Payroll and headquarters fall before the delivery.
+  expect(f.salaryCents).toBeGreaterThan(0);expect(f.headquartersCents).toBe(50000);
   expect(f.cashAfterObligationsCents).toBe(before.cashCents-180000-f.salaryCents-f.headquartersCents);
   await s.pass('pay');expect((await s.state()).cashCents).toBe(f.cashAfterObligationsCents);
  }finally{s.db.close()}
 });
 it('novas previsões incluem contratação planejada, dívida uma vez e melhoria que conclui no fechamento',async()=>{
  const s=await fixture();try{
-  await s.pass('to-27',23);
+  await s.pass('to-30',26);
   const p=await s.people(),candidate=p.candidates[0];
   await s.action('/recruitment/hire','new-hire',{candidateId:candidate.id,weeks:4});
   s.db.prepare('UPDATE online_employment SET arrears_cents=100 WHERE operator_id=?').run(s.ids[0]);
-  s.db.prepare('UPDATE online_hq_modules SET target_level=2,due_turn=28 WHERE type=?').run('depot');
+  s.db.prepare('UPDATE online_hq_modules SET target_level=2,due_turn=31 WHERE type=?').run('depot');
   const center=(await s.call(s.path+'/command-center')).data,a=center.advanceForecasts[0],b=center.advanceForecasts[1];
   expect(a.debtCents).toBe(100);expect(b.debtCents).toBe(100);expect(a.headquartersCents).toBeGreaterThan(50000);
   const known=(await s.state()).cashCents-candidate.signingBonusCents-a.obligationsCents;expect(a.cashAfterObligationsCents).toBe(known);

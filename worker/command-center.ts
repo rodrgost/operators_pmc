@@ -8,9 +8,8 @@ import {type Database,type Campaign,ApiError,snapshot} from './persistence.ts';
 import {readPersonnel} from './personnel.ts';
 import {readOperations} from './operations.ts';
 import {readLogistics} from './logistics.ts';
-import {monthlyMaintenance,itemType,ready,config as logisticsConfig} from '../packages/engine/logistics.ts';
+import {monthlyMaintenance,nextHeadquartersBill,itemType,ready,config as logisticsConfig} from '../packages/engine/logistics.ts';
 import {employment,missionEligible,type Digest} from '../packages/engine/personnel.ts';
-import {rules} from '../packages/rules/index.ts';
 import {nextRecruitmentTurn} from '../packages/engine/personnel.ts';
 const automaticTypes=['salary_payment','mission_completion','advance_refund','headquarters_maintenance','logistics_kit_refund'];
 export async function advanceSummary(db:Database,g:Campaign,requestId:string){const {entry}=await snapshot(db,g.id,g.owner,requestId);if(!entry)throw new ApiError(404,'NOT_FOUND','Avanço não encontrado.');const end=entry.result.currentTurn,start=end-entry.processed;
@@ -36,13 +35,13 @@ export async function commandCenter(db:Database,g:Campaign,digest:Digest){const 
  if(salaryDebt)alert('salary-debt','Salários em atraso','Dívida salarial pendente; a quitação exige caixa e ocorre ao avançar.','finance','critical');if(hqDebt)alert('hq-debt','Manutenção da sede em atraso','Novos investimentos, missões suspensas até a quitação.','infrastructure','critical');
  const unfit=p?.operators.filter(op=>employment(p,op.id,g.state.turn)&&!committedPeople.has(op.id)&&!p.reservations.some(r=>r.operator_id===op.id&&r.kind==='mission')&&!missionEligible(p,op,g.state.turn,l?.activities)).length??0;if(unfit)alert('unfit','Operadores precisam de recuperação',unfit+' operador(es) sem condições para novo envio. Consulte saúde, fadiga e atividades.','operators');
  const readyKits=l?.equipment.filter(k=>ready(k))??[];const unprepared=l?o?.contracts.filter(c=>c.status==='accepted'&&(!pendingCancellations.has(c.id)||planningError)&&(!pendingStarts.has(c.id)||planningError)&&!missionKitRequirements(c.type,JSON.parse(c.intel_json).returnObjective).required.every(category=>readyKits.some(k=>itemType(k).category===category)))??[]:[];if(unprepared.length)alert('equipment','Prepare equipamento para os contratos',unprepared.length+' contrato(s) aceito(s) sem todas as categorias obrigatórias aptas. Confira entrega, reparo e suprimentos.','infrastructure');
- if(total>0&&g.state.cashCents-debt<total)alert('runway','Caixa abaixo de uma mês de despesas','A estimativa considera salários, infraestrutura e dívida, sem receitas futuras ou despesas pontuais.','finance','critical');
+ if(total>0&&g.state.cashCents-debt<total)alert('runway','Caixa abaixo de um mês de despesas','A estimativa considera salários, infraestrutura e dívida, sem receitas futuras ou despesas pontuais.','finance','critical');
  if(p)for(const r of p.reservations.filter(r=>r.kind!=='mission'))agenda.push({id:'activity-'+r.operator_id,title:JSON.parse(p.operators.find(op=>op.id===r.operator_id)!.profile_json).name+' · '+({rest:'descanso',training:'treino',recovery:'tratamento'} as any)[r.kind],dueTurn:r.end_turn,firstPeriodPending:r.start_turn===g.state.turn,tab:'operators',targetId:r.operator_id});
  for(const c of active){const name=JSON.parse(p!.operators.find(op=>op.id===c.operator_id)!.profile_json).name;agenda.push({id:'salary-'+c.id,title:'Salário · '+name,dueTurn:c.next_pay_turn,tab:'finance'});}
  if(l){for(const k of l.equipment.filter(k=>k.due_turn!==null&&k.task==='delivery'&&itemType(k).category!=='logistics')){
   const kit=itemType(k);
   agenda.push({id:k.id,title:'Kit '+kit.name+' · entrega',dueTurn:k.due_turn,tab:'infrastructure',targetId:k.id,labelIcon:{kind:'kit',code:kit.category}});
- }for(const m of l.modules.filter(m=>m.due_turn!==null))agenda.push({id:'module-'+m.type,title:'Melhoria · '+logisticsConfig.modules.find(rule=>rule.id===m.type)!.name,dueTurn:m.due_turn,tab:'infrastructure',targetId:m.type});agenda.push({id:'hq-maintenance',title:'Pagamento mensal da infraestrutura',dueTurn:(Math.floor(g.state.turn/rules.turnsPerMonth)+1)*rules.turnsPerMonth,tab:'finance'});}
+ }for(const m of l.modules.filter(m=>m.due_turn!==null))agenda.push({id:'module-'+m.type,title:'Melhoria · '+logisticsConfig.modules.find(rule=>rule.id===m.type)!.name,dueTurn:m.due_turn,tab:'infrastructure',targetId:m.type});agenda.push({id:'hq-maintenance',title:'Pagamento mensal da infraestrutura',dueTurn:nextHeadquartersBill(l.headquarters,g.state.turn,g),tab:'finance'});}
  if(o)for(const m of o.missions.filter(m=>['active','returning'].includes(m.status))){
   const contract=o.contracts.find(c=>c.id===m.contract_id);
   agenda.push({id:'mission-'+m.id,title:(m.status==='returning'?'Retorno · ':'Próxima etapa · ')+(contract?.title??'Missão'),dueTurn:m.stage_due_turn,tab:'operations',targetId:m.id,labelIcon:{kind:'mission',code:contract?.type}});

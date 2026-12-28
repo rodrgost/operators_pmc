@@ -74,7 +74,7 @@ async function advance(db:Database,owner:string,id:string,command:any,resume=fal
     if(g.operationsInitialized){
      if(g.operationsVersion!==opsConfig.version)throw new ApiError(422,'OPERATIONS_RULES_MISMATCH','Regras de operações indisponíveis.');
      let operations=planned?.context.o??await readOperations(db,id);
-     if(g.worldInitialized){if(g.worldVersion!==worldConfig.version)throw new ApiError(422,'WORLD_RULES_MISMATCH','Regras mundiais indisponíveis.');const resolved=await worldTurn(await readWorld(db,id),operations,next.state.turn,g.seed,digest,g.difficultyProfile);worldEffects=resolved.world;operations=resolved.operations;}
+     if(g.worldInitialized){if(g.worldVersion!==worldConfig.version)throw new ApiError(422,'WORLD_RULES_MISMATCH','Regras mundiais indisponíveis.');const resolved=await worldTurn(await readWorld(db,id),operations,next.state.turn,g.seed,digest,g.difficultyProfile,g);worldEffects=resolved.world;operations=resolved.operations;}
      if(intelligence)intelligenceEvents.push(...await resolveAnalyses(intelligence,worldEffects,operations,next.state.turn,g.seed,digest));
      opEffects=await operationsTurn(operations,p,next.state.turn,next.state.cashCents,next.state.reputation,g.seed,digest,logistics??undefined,intelligence??undefined,g.difficultyProfile);
      if(worldEffects)applyMissionResults(worldEffects,opEffects.operations,next.state.turn);
@@ -91,7 +91,7 @@ async function advance(db:Database,owner:string,id:string,command:any,resume=fal
     effects=await personnelTurn(turnPersonnel,next.state.turn,next.state.cashCents,g.seed,next.state.reputation,digest,managed,routine,g.startDate,g.dailyFromTurn,logistics?facilityRestRate(logistics):undefined);
     next.state.cashCents=effects.cash;
     if(logistics){
-     const finance=facilitiesFinance(logistics,next.state.turn,next.state.cashCents);
+     const finance=facilitiesFinance(logistics,next.state.turn,next.state.cashCents,g);
      const treatment=automaticOperatorTreatment(logistics,effects.personnel,next.state.turn,finance.cash);
      effects.history.push(...treatment.history);
      const services=automaticLogisticsServices(logistics,next.state.turn,treatment.cash);

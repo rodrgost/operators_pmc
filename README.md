@@ -61,7 +61,7 @@ A dificuldade altera a frequência de crises, complicações em missões, a ativ
 
 ### Tempo e agenda
 
-Cada turno é um dia. É possível avançar até 28 dias de uma vez; a interface sugere avançar até o próximo compromisso.
+Cada turno é um dia. É possível avançar até 31 dias de uma vez; a interface sugere avançar até o próximo compromisso.
 
 Contratações, compras, vendas, melhorias, análises e mobilizações entram na **Agenda** como ações agendadas. Elas só são cobradas e executadas no avanço seguinte e podem ser removidas antes disso. Outras ações valem na hora, como aceitar ou cancelar um contrato, responder a uma decisão, retirar uma equipe, iniciar descanso ou tratamento e dispensar um operador.
 
@@ -99,7 +99,7 @@ O início cobra US$ 200 por operador e paga um adiantamento de 20% do contrato. 
 
 ### Sede, kits e veículos
 
-A sede tem seis instalações, com nível máximo 5: Enfermaria, Depósito, Centro de operações, Alojamento, Garagem e Inteligência. A Inteligência começa no nível 0, e as demais no nível 1. A manutenção é cobrada a cada 28 dias. Se ficar em atraso, impede compras de kits e veículos, melhorias e novas missões.
+A sede tem seis instalações, com nível máximo 5: Enfermaria, Depósito, Centro de operações, Alojamento, Garagem e Inteligência. A Inteligência começa no nível 0, e as demais no nível 1. A manutenção é cobrada no primeiro dia de cada mês, junto com os salários. Se ficar em atraso, impede compras de kits e veículos, melhorias e novas missões.
 
 - **Kits:** seis categorias (combate, precisão, explosivos, drone, médico e comunicação), cada uma em três níveis. Eles se desgastam e consomem suprimentos em missão. Reparo e reposição são automáticos, limitados pelas vagas do Depósito e pelo caixa. A maioria dos contratos apenas recomenda kits; recuperações com ameaça explosiva exigem o de explosivos.
 - **Veículos:** nove modelos, entre carros, helicópteros e aviões, liberados pelo nível da Garagem. Definem lugares, carga e acesso. Alguns contratos exigem um tipo de transporte, e outros incluem o do cliente.
