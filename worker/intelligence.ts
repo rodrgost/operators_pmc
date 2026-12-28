@@ -4,7 +4,7 @@ import {ensureWorld,readWorld} from './world.ts';
 import {readOperations} from './operations.ts';
 import {config,contactAnalysisPrefix,isContactAnalysis,operationalReport,operationalAnalysisTurns,analysisJobId,isOperationalAnalysis,emptyIntelligence,collectSources,dossier,topicsFor,recordProjection,type Intelligence} from '../packages/engine/intelligence.ts';
 import {moduleCapacity} from '../packages/engine/logistics.ts';
-import {rules} from '../packages/rules/index.ts';
+import {currentMonthTurn,nextMonthTurn} from '../packages/rules/campaign-time.ts';
 import {readLogistics} from './logistics.ts';
 import type {Digest} from '../packages/engine/personnel.ts';
 export const analysisSchema=z.object({requestId:z.string().min(1).max(100).regex(/^[a-zA-Z0-9_-]+$/),expectedVersion:z.number().int().nonnegative(),targetType:z.enum(['region','contract']),targetId:z.string().min(1).max(180),topic:z.enum(['stability','security','economy','tension','difficulty','risk','operational']),operational:z.literal(true).optional(),payment:z.enum(['cash','contact']).optional()}).strict();
@@ -44,15 +44,15 @@ export function intelligenceWrites(db:Database,g:Campaign,i:Intelligence,guard:s
 export async function ensureIntelligence(db:Database,id:string,owner:string,digest:Digest){await ensureWorld(db,id,owner,digest);for(let n=0;n<30;n++){const g=await getGame(db,id,owner);if(g.intelligenceVersion!==config.version)throw new ApiError(422,'INTELLIGENCE_RULES_MISMATCH','Regras de inteligência indisponíveis.');if(g.intelligenceInitialized)return;if(g.activeRequest)throw new ApiError(409,'LOCKED','Conclua o lote antes de abrir a inteligência.');const i=emptyIntelligence();await collectSources(i,await readWorld(db,id),await readOperations(db,id),g.state.turn,digest,true);if(await mutate(db,g,{...g,intelligenceInitialized:true},(guard,args)=>intelligenceWrites(db,g,i,guard,args)))return;}throw new ApiError(409,'BUSY','Tente novamente.');}
 export async function targetExists(db:Database,g:Campaign,type:string,id:string,active=false){if(type==='region')return !!await db.prepare('SELECT id FROM online_world_regions WHERE game_id=? AND id=?').bind(g.id,id).first();return !!await db.prepare('SELECT id FROM online_contracts WHERE game_id=? AND id=?'+(active?" AND (expires_turn>? OR status IN ('accepted','active'))":'')).bind(g.id,id,...(active?[g.state.turn]:[])).first();}
 export async function intelligenceContacts(db:Database,g:Campaign,scheduled=0){
- const monthStart=Math.floor(g.state.turn/rules.turnsPerMonth)*rules.turnsPerMonth;
+ const monthStart=currentMonthTurn(g,g.state.turn),renewalTurn=nextMonthTurn(g,g.state.turn);
  const total=g.logisticsInitialized?moduleCapacity(await readLogistics(db,g.id),'intelligence'):0;
  const ids=new Set<string>();
  if(total){
-  const rows=await db.prepare('SELECT id FROM online_intel_analyses WHERE game_id=? AND requested_turn>=? AND requested_turn<? AND id GLOB ?').bind(g.id,monthStart,monthStart+rules.turnsPerMonth,contactAnalysisPrefix+'*').all();
+  const rows=await db.prepare('SELECT id FROM online_intel_analyses WHERE game_id=? AND requested_turn>=? AND requested_turn<? AND id GLOB ?').bind(g.id,monthStart,renewalTurn,contactAnalysisPrefix+'*').all();
   for(const row of rows.results)ids.add(row.id);
-  for(const job of db.planning?.i?.jobs??[])if(isContactAnalysis(job.id)&&job.requested_turn>=monthStart&&job.requested_turn<monthStart+rules.turnsPerMonth)ids.add(job.id);
+  for(const job of db.planning?.i?.jobs??[])if(isContactAnalysis(job.id)&&job.requested_turn>=monthStart&&job.requested_turn<renewalTurn)ids.add(job.id);
  }
- return {total,remaining:Math.max(0,total-ids.size-scheduled),renewalTurn:monthStart+rules.turnsPerMonth};
+ return {total,remaining:Math.max(0,total-ids.size-scheduled),renewalTurn};
 }
 // Completed operational jobs funded by headquarters still count toward its monthly quota.
 export const visibleAnalysesFilter="(status='pending' OR (id NOT GLOB 'analysis-operational/*' AND id NOT GLOB 'analysis-contact/*'))";

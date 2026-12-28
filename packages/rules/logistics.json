@@ -13,6 +13,7 @@
   "treatmentCostCents": 3000,
   "trainingProgressPerTurn": 28,
   "overflowMonthlyCents": 2000,
+  "minimumBillingDays": 15,
   "trainingEfficiency": [
     100,
     110,

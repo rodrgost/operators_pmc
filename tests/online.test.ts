@@ -4,7 +4,7 @@ import { it, expect } from 'vitest';
 import { handleApi } from '../worker/api.ts';
 import { advanceTurn } from '../packages/engine/index.ts';
 it('online: isolamento por identidade, idempotência e determinismo com motor local',async()=>{const {db,call}=setup();try{const {data:g}=await call('/games',{requestId:'c',name:'Online PMC',seed:'asterra'});expect((await call('/games/'+g.id,undefined,'other')).status).toBe(404);const cmd={requestId:'a',expectedVersion:0,turns:4,stopOnImportant:false};const {data:r}=await call(`/games/${g.id}/advance`,cmd);expect(r.currentTurn).toBe(4);expect((await call(`/games/${g.id}/advance`,cmd)).data).toEqual(r);const summary=(await call(`/games/${g.id}/turns/4/summary`)).data;let state:State={turn:0,cashCents:10000000,reputation:10,status:'active'};let local:any;for(let i=0;i<4;i++){local=advanceTurn(state,'asterra',g.date);state=local.state}expect(summary).toEqual(local.summary);expect((await call(`/games/${g.id}/advance`,{...cmd,turns:5})).status).toBe(409);expect((await call('/games/'+g.id)).data.seed).toBeUndefined()}finally{db.close()}});
-it('online: requisições concorrentes com mesmo ID não duplicam turnos',async()=>{const {db,call}=setup();try{const {data:g}=await call('/games',{requestId:'c',name:'Online PMC',seed:'x'});const command={requestId:'same',expectedVersion:0,turns:28,stopOnImportant:false};const [a,b]=await Promise.all([call(`/games/${g.id}/advance`,command),call(`/games/${g.id}/advance`,command)]);expect(a.data).toEqual(b.data);expect(a.data.currentTurn).toBe(28);const entries=(await call(`/games/${g.id}/timeline?limit=100`)).data;expect(entries.filter((e:any)=>e.type==='monthly_close')).toHaveLength(1)}finally{db.close()}});
+it('online: requisições concorrentes com mesmo ID não duplicam turnos',async()=>{const {db,call}=setup();try{const {data:g}=await call('/games',{requestId:'c',name:'Online PMC',seed:'x'});const command={requestId:'same',expectedVersion:0,turns:31,stopOnImportant:false};const [a,b]=await Promise.all([call(`/games/${g.id}/advance`,command),call(`/games/${g.id}/advance`,command)]);expect(a.data).toEqual(b.data);expect(a.data.currentTurn).toBe(31);const entries=(await call(`/games/${g.id}/timeline?limit=100`)).data;expect(entries.filter((e:any)=>e.type==='monthly_close')).toHaveLength(1)}finally{db.close()}});
 it('online: exige identidade de usuário',async()=>{const {db,DB}=setup();try{expect((await handleApi(new Request('https://pmc.example/api/v1/games'),{DB})).status).toBe(401)}finally{db.close()}});
 
 it('online: IDs herdados são comandos válidos e consultas ausentes retornam 404',async()=>{
@@ -26,7 +26,7 @@ it('online: falha no turno 17 preserva 16, libera lock e retoma os restantes',as
  const {db,call}=setup((sql,args)=>{if(sql.startsWith('INSERT INTO online_turn_summaries')&&args[1]===17&&fail)throw Error('injected');});
  try{
   const {data:g}=await call('/games',{requestId:'c',name:'Recovery PMC',seed:'x'});
-  const command={requestId:'a',expectedVersion:0,turns:28,stopOnImportant:false};
+  const command={requestId:'a',expectedVersion:0,turns:31,stopOnImportant:false};
   const failed=await call(`/games/${g.id}/advance`,command);
   expect(failed.data).toMatchObject({status:'failed',processedTurns:16,currentTurn:16,reason:'turn_failed'});
   const stored=db.prepare('SELECT * FROM online_games WHERE id=?').get(g.id) as any;
@@ -34,8 +34,8 @@ it('online: falha no turno 17 preserva 16, libera lock e retoma os restantes',as
   expect(db.prepare('SELECT turn FROM online_events WHERE game_id=? AND turn=17').get(g.id)).toBeUndefined();
   expect((await call(`/games/${g.id}/advance`,command)).data).toEqual(failed.data);
   fail=false;
-  expect((await call(`/games/${g.id}/advances/a/resume`,{expectedVersion:16})).data).toMatchObject({status:'completed',processedTurns:28,currentTurn:28});
-  expect((await call(`/games/${g.id}/advances/a/resume`,{expectedVersion:28})).status).toBe(409);
+  expect((await call(`/games/${g.id}/advances/a/resume`,{expectedVersion:16})).data).toMatchObject({status:'completed',processedTurns:31,currentTurn:31});
+  expect((await call(`/games/${g.id}/advances/a/resume`,{expectedVersion:31})).status).toBe(409);
   expect((await call(`/games/${g.id}/timeline?limit=100`)).data.filter((e:any)=>e.type==='monthly_close')).toHaveLength(1);
  }finally{db.close()}
 });

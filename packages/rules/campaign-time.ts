@@ -13,6 +13,38 @@ export function campaignTimeAt(date: string, currentTurn: number, targetTurn: nu
  return new Date(Date.parse(date) + (elapsedHours(targetTurn, dailyFromTurn) - elapsedHours(currentTurn, dailyFromTurn)) * 3_600_000)
 }
 
+// Every monthly commitment falls on the first turn of a calendar month.
+export type CampaignCalendar = { startDate: string; dailyFromTurn?: number }
+
+function monthIndex(calendar: CampaignCalendar, turn: number) {
+ const date = campaignTimeAt(calendar.startDate, 0, turn, calendar.dailyFromTurn)
+ return date.getUTCFullYear() * 12 + date.getUTCMonth()
+}
+
+export function isMonthStart(calendar: CampaignCalendar, turn: number) {
+ return turn > 0 && monthIndex(calendar, turn) !== monthIndex(calendar, turn - 1)
+}
+
+export function nextMonthTurn(calendar: CampaignCalendar, turn: number) {
+ let next = turn + 1
+ while (!isMonthStart(calendar, next)) next++
+ return next
+}
+
+export function currentMonthTurn(calendar: CampaignCalendar, turn: number) {
+ let first = turn
+ while (first > 0 && !isMonthStart(calendar, first)) first--
+ return first
+}
+
+// Same day next month, or its last day when that month is shorter.
+export function daysToSameDayNextMonth(date: Date) {
+ const year = date.getUTCFullYear(), month = date.getUTCMonth()
+ const lastDay = new Date(Date.UTC(year, month + 2, 0)).getUTCDate()
+ const target = Date.UTC(year, month + 1, Math.min(date.getUTCDate(), lastDay))
+ return Math.round((target - Date.UTC(year, month, date.getUTCDate())) / dayMs)
+}
+
 export function campaignDay(date: Date) {
  return `${weekday.format(date).replace('.', '')}, ${date.getUTCDate()} ${month.format(date).replace('.', '')}`
 }

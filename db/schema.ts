@@ -15,7 +15,7 @@ export const games=sqliteTable('online_games',{
 export const commands=sqliteTable('online_commands',{
  gameId:text('game_id').notNull().references(()=>games.id,{onDelete:'cascade'}),requestId:text('request_id').notNull(),payload:text('payload_json').notNull(),
  requestedTurns:integer('requested_turns').notNull(),processedTurns:integer('processed_turns').notNull(),status:text('status').notNull(),reason:text('reason'),lastTurn:integer('last_turn').notNull(),resultVersion:integer('result_version').notNull(),
-},t=>[primaryKey({columns:[t.gameId,t.requestId]}),check('online_command_progress',sql`${t.processedTurns} BETWEEN 0 AND ${t.requestedTurns} AND ${t.requestedTurns} BETWEEN 1 AND 28`),check('online_command_status',sql`${t.status} IN ('processing','completed','interrupted','failed')`)]);
+},t=>[primaryKey({columns:[t.gameId,t.requestId]}),check('online_command_progress',sql`${t.processedTurns} BETWEEN 0 AND ${t.requestedTurns} AND ${t.requestedTurns} BETWEEN 1 AND 31`),check('online_command_status',sql`${t.status} IN ('processing','completed','interrupted','failed')`)]);
 export const events=sqliteTable('online_events',{
  gameId:text('game_id').notNull().references(()=>games.id,{onDelete:'cascade'}),turn:integer('turn').notNull(),sequence:integer('sequence').notNull(),type:text('event_type').notNull(),title:text('title').notNull(),description:text('description').notNull(),important:integer('important').notNull(),
 },t=>[primaryKey({columns:[t.gameId,t.turn,t.sequence]}),check('online_event_order',sql`${t.turn} >= 1 AND ${t.sequence} >= 0`),check('online_event_important',sql`${t.important} IN (0,1)`)]);
