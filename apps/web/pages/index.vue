@@ -4,6 +4,8 @@ import type {AgendaItem} from '../utils/agendaItem'
 import {campaignDateTime} from '../../../packages/rules/campaign-time'
 import {commandOperations,commandRosterNames,commandOperationPreview,type CommandOperation} from '../utils/commandOperations'
 import {commandMapSummary} from '../utils/commandMapSummary'
+import {countrySituation} from '../utils/countrySituation'
+import type {Headline} from '../../../packages/domain/headlines'
 import {commandMobilization} from '../utils/commandMobilization'
 import {endedSince} from '../utils/missionDebrief'
 const logisticsSummary=ref<any>(null)
@@ -128,6 +130,8 @@ const commandCards=computed(()=>commandOperations(operationsSummary.value,comman
 const commandPreview=computed(()=>commandOperationPreview(commandCards.value.current))
 const commandScheduledPreview=computed(()=>commandCards.value.current.filter(item=>item.tone==='preparation'&&item.scheduled).slice(0,2))
 const mapSummary=computed(()=>commandMapSummary(world.value,operationsSummary.value.contracts??[],commandCards.value,game.value?.currentTurn??0))
+const mapSituations=computed(()=>Object.fromEntries(world.value.map(country=>[country.id,countrySituation(country)])))
+const commandHeadlines=computed<Headline[]>(()=>command.value?.latestAdvance?.headlines??[])
 const mapCounts=computed(()=>Object.fromEntries(Object.entries(mapSummary.value.byCountry).map(([id,scope])=>[id,scope.counts])))
 const commandCountryScope=computed(()=>commandMapCountryId.value?mapSummary.value.byCountry[commandMapCountryId.value]??mapSummary.value.global:mapSummary.value.global)
 const operationEndLabels:Record<string,string>={completed:'Concluído',failed:'Fracassado',withdrawn:'Retirada concluída'}
@@ -189,6 +193,16 @@ function focusAgendaCard(id:string){
  observer=new MutationObserver(()=>{window.cancelAnimationFrame(frame);frame=window.requestAnimationFrame(check)})
  observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['style']})
  frame=window.requestAnimationFrame(check)
+}
+function openHeadline(headline:Headline){
+ if(headline.kind==='treatment_finished'){
+  navigate('operators','roster')
+  if(headline.operatorId)focusAgendaCard('personnel-o-'+headline.operatorId)
+  return
+ }
+ if(headline.kind==='rival_claimed'){contractRegion.value='';agendaContractId.value='';return navigate('contracts')}
+ const country=world.value.find(item=>item.id===headline.regionId||item.regions?.some((region:any)=>region.id===headline.regionId))
+ if(country)selectCommandCountry(country.id)
 }
 function openAgendaItem(item:AgendaItem){
  const target=item.targetId
@@ -353,11 +367,12 @@ onMounted(async()=>{const restoreRoute=useCampaignRoutes({game,tab,sections:sect
  <main ref="scrollContainer" class="campaign-scroll" :class="{'campaign-scroll--command-map-expanded':tab==='overview'&&commandMapExpanded,'personnel-scroll-snap':tab==='operators'&&!agendaOpen,'world-scroll-snap':tab==='world'&&!agendaOpen}" tabindex="0" aria-label="Área da campanha">
  <section v-if="tab==='overview'&&world.length" class="command-workspace" :class="{'command-workspace--map-expanded':commandMapExpanded}">
   <h1 class="sr-only">Comando</h1>
+  <CommandHeadlines v-if="commandHeadlines.length&&!commandMapExpanded" :headlines="commandHeadlines" :date-at="dateAt" :disabled="busy||personnelWorking" @open="openHeadline" />
   <div class="command-map command-map--workspace">
-   <OperationsMap v-model:expanded="commandMapExpanded" :key="game.id" :countries="world" :counts="mapCounts" :selected-country-id="commandCountry?.id" :disabled="busy||personnelWorking" @select="selectCommandCountry" />
+   <OperationsMap v-model:expanded="commandMapExpanded" :key="game.id" :countries="world" :counts="mapCounts" :situations="mapSituations" :selected-country-id="commandCountry?.id" :disabled="busy||personnelWorking" @select="selectCommandCountry" />
   </div>
   <template v-if="!commandMapExpanded">
-   <CommandCountryContext v-if="commandCountry" :name="commandCountry.name" :counts="commandCountryScope.counts" :disabled="busy||personnelWorking" @close="selectCommandCountry('')" @contracts="openCountryContracts(commandCountry.id)" @dossier="commandDossierOpen=true" />
+   <CommandCountryContext v-if="commandCountry" :name="commandCountry.name" :counts="commandCountryScope.counts" :situation="mapSituations[commandCountry.id]" :disabled="busy||personnelWorking" @close="selectCommandCountry('')" @contracts="openCountryContracts(commandCountry.id)" @dossier="commandDossierOpen=true" />
    <section class="command-activity" aria-label="Resumo de operações">
     <div class="command-overview-stats">
      <button type="button" class="command-stat visual-panel visual-focus" :disabled="busy||personnelWorking" @click="navigate('operations','missions')"><strong>{{activeOperations.length}}</strong><span>Em curso</span></button>
