@@ -1,3 +1,4 @@
+import {decisionBrief} from '../apps/web/utils/decisionBrief.ts';
 import {createHash} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {mkdtempSync,rmSync} from 'node:fs';
@@ -450,6 +451,9 @@ it.each(['complete_partial','wait_transport',null])('extração com transporte d
   expect((await s.advance(8,'until-delay')).data).toMatchObject({currentTurn:4,reason:'critical_decision'});
   const [decision]=(await s.call(s.path+'/decisions')).data;
   expect(decision).toMatchObject({stageIndex:3,fallbackAction:'complete_partial',description:expect.stringContaining('1 de 3')});
+  const view=(await s.call(s.path+'/operations')).data;
+  const pending=view.missions.find((mission:any)=>mission.id===started.data.missionId);
+  const brief=decisionBrief(decision,pending,view.contracts.find((contract:any)=>contract.id===s.contract.id),[]);
   if(choice)expect((await s.action('/decisions/'+decision.id+'/resolve','decision',{choice})).status).toBe(200);
   expect((await s.advance(2,'return')).data.status).toBe('completed');
   const missionRoute='/missions/'+started.data.missionId;
@@ -457,6 +461,8 @@ it.each(['complete_partial','wait_transport',null])('extração com transporte d
   const full=choice==='wait_transport';
   expect(ending).toMatchObject({outcome:'completed',earlyPartial:!full,returnObjective:{returned:full?3:1,delivered:full}});
   if(!full)expect(ending.totalPaidCents).toBe(Math.round(s.contract.rewardCents/3));
+  // The amount shown before the choice is the amount paid.
+  if(!full)expect(brief.options.complete_partial).toContain(new Intl.NumberFormat('pt-BR',{style:'currency',currency:'USD',maximumFractionDigits:0}).format(ending.totalPaidCents/100));
  }finally{s.db.close()}
 });
 
