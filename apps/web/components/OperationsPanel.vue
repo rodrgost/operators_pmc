@@ -799,6 +799,11 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
     <article v-for="c in group.contracts" :key="c.id" :id="'operations-c-'+c.id" data-action-card tabindex="-1"
      class="contract-list-card visual-panel visual-focus" :class="{'contract-rival-active':c.status==='rival_active','contract-has-impediment':impediments(c).length>0}">
      <MissionThumbnail :region-id="c.regionId" :type="c.type" />
+     <p v-if="contractOutlook.get(c.id)" class="contract-outlook">
+      <span v-if="contractOutlook.get(c.id).risk" :class="'risk-'+contractOutlook.get(c.id).risk.band">{{riskBandLabels[contractOutlook.get(c.id).risk.band as keyof typeof riskBandLabels]}}</span>
+      <span v-else>Risco sem estimativa</span>
+      <span v-if="contractOutlook.get(c.id).fit" :class="'fit-'+contractOutlook.get(c.id).fit.level">{{fitLabels[contractOutlook.get(c.id).fit.level as keyof typeof fitLabels]}}</span>
+     </p>
      <div class="contract-list-copy">
       <div class="contract-list-heading">
        <h2><button type="button" class="contract-card-open" @click="showDossier(c.id)">{{contractCardTitle(c)}}</button></h2>
@@ -809,16 +814,10 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
        <strong class="contract-list-pay">Até {{money(c.rewardCents)}}</strong>
        <span v-if="contractDeadline(c)" class="contract-list-deadline">{{contractDeadline(c)}}</span>
       </div>
-      <p v-if="contractOutlook.get(c.id)" class="contract-outlook">
-       <span v-if="contractOutlook.get(c.id).risk" :class="'risk-'+contractOutlook.get(c.id).risk.band">{{riskBandLabels[contractOutlook.get(c.id).risk.band as keyof typeof riskBandLabels]}}</span>
-       <span v-else>Risco sem estimativa</span>
-       <span v-if="contractOutlook.get(c.id).fit" :class="'fit-'+contractOutlook.get(c.id).fit.level">{{fitLabels[contractOutlook.get(c.id).fit.level as keyof typeof fitLabels]}}</span>
-      </p>
       <p class="contract-list-requirements">
        <span v-if="contractOutlook.get(c.id)"><span class="sr-only">Duração </span>{{formatCampaignDuration(contractOutlook.get(c.id).turns)}}</span>
        <span>{{c.minimumOperators}} {{c.minimumOperators===1?'operador':'operadores'}}</span>
        <span v-for="category in c.requiredEquipment" :key="category"><GameLabel kind="kit" :code="category" /></span>
-       <span v-if="!c.requiredEquipment?.length">Sem kit obrigatório</span>
       </p>
       <p v-if="impediments(c).length" class="contract-impediment"><span aria-hidden="true">&#128274;</span> {{impediments(c)[0]}}<span v-if="impediments(c).length>1"> · +{{impediments(c).length-1}} {{impediments(c).length===2?'impedimento':'impedimentos'}}</span></p>
       <StateBadge v-if="c.status!=='available'||scheduled(c.id).length" :status="scheduled(c.id).length?'planned':c.status" :label="scheduled(c.id).length?'Ação agendada':statusNames[c.status]||c.status" />
@@ -1117,8 +1116,8 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .contract-list-options{margin-bottom:var(--space-2)}
 .contract-list{display:grid;gap:var(--space-2)}
 .contract-list-card{
- position:relative;display:grid;grid-template-columns:clamp(88px,30%,160px) minmax(0,1fr) auto;align-items:center;
- gap:var(--space-2);min-width:0;padding:var(--space-2);border:1px solid var(--command-line);background:var(--command-surface)
+ position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;align-content:start;
+ min-width:0;padding:0;border:1px solid var(--command-line);background:var(--command-surface)
 }
 .contract-list-card:is(:hover,:focus-within){border-color:var(--command-warning);background:var(--command-raised)}
 .contract-list-card.contract-has-impediment{border-color:var(--status-danger-border)}
@@ -1126,15 +1125,18 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 .contract-list-copy p.contract-impediment,.contract-impediments{color:var(--command-danger)}
 .contract-impediment{padding-block-start:4px}
 .contract-impediments ul{margin:0;padding-inline-start:20px}
-.contract-list-card>.mission-thumbnail{align-self:stretch;min-height:82px}
+.contract-list-card>.mission-thumbnail{grid-area:1/1/2/-1;aspect-ratio:16/7;border-width:0 0 1px}
+.contract-list-card>.contract-list-copy{padding:var(--space-2)}
+.contract-list-card>.contract-card-chevron{padding-inline-end:var(--space-2)}
+@media(min-width:760px){.contract-list{grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}.contract-group-title{grid-column:1/-1}}
 .contract-list-copy{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
 .contract-list-copy p{margin:0;color:var(--color-text-muted);font-size:var(--text-caption);line-height:1.22}
 .contract-list-copy>.state-badge{justify-self:start;max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .contract-list+.contract-list{margin-top:var(--space-4)}
 .contract-group-title{margin:0;font-size:var(--text-subtitle);line-height:1.3}
 .contract-group-title>span{color:var(--color-text-muted);font-weight:400}
-.contract-list-copy p.contract-outlook{display:flex;flex-wrap:wrap;gap:3px 6px;margin-block:2px}
-.contract-outlook>span{padding:1px 6px;border:1px solid var(--command-line);color:var(--color-text)}
+.contract-outlook{grid-area:1/1/2/-1;align-self:end;position:relative;display:flex;flex-wrap:wrap;gap:3px 6px;margin:0;padding:var(--space-2);font-size:var(--text-caption);line-height:1.3}
+.contract-outlook>span{padding:2px 6px;background:var(--command-bg);border:1px solid var(--command-line);color:var(--color-text)}
 .contract-outlook>:is(.risk-low,.fit-ready){border-color:var(--command-accent);color:var(--command-accent)}
 .contract-outlook>:is(.risk-moderate,.fit-close){border-color:var(--command-warning);color:var(--command-warning)}
 .contract-outlook>:is(.risk-high,.fit-below){border-color:var(--command-danger);color:var(--command-danger)}
@@ -1205,11 +1207,9 @@ onMounted(async()=>{emit('processing',!!pending.value);await refresh()})
 }
 @media(max-width:420px){
  .contract-filters{grid-template-columns:1fr}
- .contract-list-card{grid-template-columns:clamp(70px,24%,100px) minmax(0,1fr) auto}
  .contract-card-chevron{font-size:var(--text-section)}
 }
 @media(max-width:360px){
- .contract-list-card{grid-template-columns:64px minmax(0,1fr) auto;gap:var(--space-1)}
  .mission-planner .preparation-nav{grid-template-columns:repeat(2,minmax(0,1fr))}
  .formation-operator{grid-template-columns:20px 36px minmax(0,1fr) auto;gap:var(--space-1)}
  .formation-operator :deep(.operator-portrait){width:36px;height:43px}
